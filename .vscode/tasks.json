@@ -1,0 +1,96 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Dependencies: Download Environment",
+            "type": "process",
+            "command": "bash",
+            "args": ["${workspaceFolder}/src_backend/scripts/download-env.sh"],
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/src_backend/scripts/download-env.ps1"
+                ]
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "CMake: Build Release",
+            "type": "process",
+            "command": "bash",
+            "args": ["${workspaceFolder}/src_backend/scripts/build-release.sh"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/src_backend/scripts/build-release.ps1"
+                ],
+                "problemMatcher": ["$gcc", "$msCompile"]
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "CMake: Test Release",
+            "type": "process",
+            "command": "bash",
+            "args": ["${workspaceFolder}/src_backend/scripts/test-release.sh"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/src_backend/scripts/test-release.ps1"
+                ]
+            },
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Run Game Server (Release)",
+            "type": "process",
+            "command": "${workspaceFolder}/src_backend/build/release/bin/LycanMASX",
+            "windows": {
+                "command": "${workspaceFolder}/src_backend/build/release/bin/LycanMASX.exe"
+            },
+            "options": {
+                "cwd": "${workspaceFolder}/src_backend"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

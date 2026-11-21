@@ -1,0 +1,5 @@
+{
+    "cmake.sourceDirectory": "${workspaceFolder}/src_backend",
+    "cmake.useCMakePresets": "always",
+    "cmake.configureOnOpen": true
+}

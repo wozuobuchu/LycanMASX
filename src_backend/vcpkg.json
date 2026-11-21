@@ -1,0 +1,22 @@
+{
+    "name": "lycanmasx",
+    "version-string": "0.1.0",
+    "dependencies": [
+        "boost-algorithm",
+        "boost-asio",
+        "boost-beast",
+        "boost-container",
+        "boost-headers",
+        "boost-intrusive",
+        "boost-lockfree",
+        "boost-program-options",
+        "boost-regex",
+        "boost-static-string",
+        "boost-system",
+        "boost-unordered",
+        "boost-uuid",
+        "curl",
+        "drogon",
+        "nlohmann-json"
+    ]
+}

@@ -1,0 +1,47 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 21,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "release",
+            "displayName": "Release (Ninja, C++20)",
+            "generator": "Ninja",
+            "toolchainFile": "${sourceDir}/cmake/dependencies-toolchain.cmake",
+            "binaryDir": "${sourceDir}/build/release/cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+                "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/release/bin",
+                "BUILD_TESTING": true
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "release",
+            "configurePreset": "release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "release-full",
+            "configurePreset": "release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "jobs": 32,
+                "noTestsAction": "error"
+            }
+        },
+        {
+            "name": "release",
+            "inherits": "release-full",
+            "filter": {"exclude": {"label": "^extended_websocket$"}}
+        }
+    ]
+}

@@ -1,0 +1,181 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "game_types.hpp"
+#include "rules/resolution_state.hpp"
+
+namespace game_logic {
+    /** @brief Election type, independent of tie rounds or restarted voting windows. */
+    enum class VoteKind : std::uint8_t {
+        sheriff, // Elect a sheriff.
+        exile,   // Choose a player for exile.
+        SIZE     // Number of entries; not a valid value.
+    };
+    /** @brief Tracks whether a ballot is pending, counts as an abstention, or names a target. */
+    enum class VoteSubmission : std::uint8_t {
+        pending,   // No vote has been submitted.
+        abstained, // Explicit abstention or a ballot invalidated by a departure.
+        cast,      // A vote for a target was submitted.
+        SIZE       // Number of entries; not a valid value.
+    };
+    /** @brief Why the match stopped; aborts are not normal victories. */
+    enum class EndReason : std::uint8_t {
+        victory,             // A configured victory condition was met.
+        administrator_abort, // An authorized administrator aborted the match.
+        room_closed,         // The containing room closed.
+        no_participants,     // No valid playing members remain.
+        resource_failure,    // The match stopped because of a resource failure.
+        SIZE                 // Number of entries; not a valid value.
+    };
+
+    /** @brief Resources for one skill object; distinct objects may have the same skill ID. */
+    struct SkillState {
+        std::uint64_t instance_id{}; // Internal settlement order.
+        std::uint64_t wire_id{};
+        RoleId origin_role = RoleId::invalid;
+        SeatTargets used_helpers;
+        SkillId skill_id = SkillId::invalid;
+        SkillOrigin origin = SkillOrigin::role;
+        std::optional<SeatId> granted_by;
+        std::shared_ptr<const SkillParameters> parameters; // Frozen limits travel with gifts and borrowed abilities.
+        // Runtime balance initialized from effective max_uses_per_game; null means unlimited.
+        std::optional<std::uint16_t> remaining_uses;
+        // Uses consumed in last_used_window, checked against effective max_uses_per_window.
+        std::uint16_t uses_in_window = 0;
+        std::optional<WindowId> last_used_window;
+        std::optional<std::uint16_t> last_used_night;
+        SeatTargets previous_targets;
+        // The effect history follows the skill's resources. The visible history belongs to its holder.
+        SeatTargets selected_previous;
+        SeatTargets selected_used;
+        std::optional<std::uint16_t> last_selected_night;
+        // Distinct targets consumed by this instance for SkillParameters::once_per_target.
+        SeatTargets used_targets;
+        // Whether this skill entry is currently suppressed.
+        bool suppressed = false;
+        std::optional<std::uint32_t> disabled_from_night;
+        bool effect_spent = false; // One-shot triggered effects are independent of repeated target selection.
+        bool enhanced = false;     // Copied guard blocks poison; copied inspections never gain faction victory.
+        std::optional<std::uint16_t> enabled_from_night;
+        std::optional<std::uint16_t> expires_after_night;
+        // Borrowed instances return their resource/history state through this internal weak link.
+        std::weak_ptr<SkillState> borrowed_from;
+    };
+
+    /** @brief Private information learned by one participant, not an outgoing snapshot. */
+    struct Knowledge {
+        SeatId target{};
+        std::optional<RoleId> observed_role;
+        std::optional<FactionId> observed_faction;
+        WindowId learned_in{};
+        std::optional<SeatId> paired_target{}; // A joint result never discloses either individual alignment.
+        std::optional<bool> contains_wolf{};
+    };
+
+    /** @brief Private attack information for a rescue window. An empty target means no ordinary wolf attack. */
+    struct WolfAttackKnowledge {
+        WindowId window_id{};
+        std::optional<SeatId> target;
+        SeatTargets targets; // All rescue-eligible attack selections, including amplification.
+    };
+
+    /**
+     * @brief One match participant, retained after elimination or room departure.
+     * Seat assignments are maintained by an external map.
+     */
+    struct PlayerState {
+        PlayerId player_id{};
+        RoleId dealt_role = RoleId::invalid;
+        RoleId current_role = RoleId::invalid;
+        FactionId faction = UNASSIGNED_FACTION;
+        VictoryGroup victory_group = VictoryGroup::none;
+        LifeState life = LifeState::alive;
+        Availability availability = Availability::present;
+        DeathCause death_cause = DeathCause::none;
+        std::optional<std::uint64_t> death_order;
+        bool death_at_night = false;
+        bool role_revealed = false;
+        bool can_vote = true;
+        bool can_speak = true;
+        RoleId observed_role = RoleId::invalid;
+        FactionId winning_faction = UNASSIGNED_FACTION;
+        SeatTargets known_wolves;
+        // Successful native and merchant protections share a cooldown across sources.
+        SeatTargets previous_guards;
+        SeatTargets current_guards;
+        std::optional<SeatId> idol;
+        std::optional<SeatId> selected_idol;
+        std::optional<SeatId> copy_source;
+        std::optional<std::uint16_t> delayed_until_night;
+        std::optional<std::uint32_t> delayed_until_day;
+        bool death_skills_disabled = false;
+        std::optional<std::uint64_t> last_command_sequence;
+        // Each instance has its own object; moving list entries does not move skill state.
+        std::vector<std::shared_ptr<SkillState>> skills;
+        std::vector<Knowledge> knowledge;
+        std::optional<WolfAttackKnowledge> wolf_attack_knowledge;
+    };
+
+    /** @brief Submitted vote and its weight at the current voting window. */
+    struct VoteRecord {
+        SeatId voter{};
+        VoteSubmission submission = VoteSubmission::pending;
+        std::optional<SeatId> target;
+        std::uint16_t weight_units = 0;
+    };
+
+    /** @brief Current vote only; repeated votes use new window IDs. */
+    struct VoteState {
+        VoteKind kind = VoteKind::exile;
+        WindowId window_id{};
+        std::uint16_t round = 0;
+        SeatTargets candidates;
+        std::vector<VoteRecord> votes;
+    };
+
+    /** @brief Ordered speaking positions and current cursor; no speech content is stored. */
+    struct SpeechState {
+        SeatTargets order;
+        std::uint8_t next_index = 0;
+    };
+
+    /** @brief Sheriff badge ownership, independent of the holder's role. */
+    struct SheriffState {
+        std::optional<SeatId> holder;
+        bool discarded = false;
+    };
+
+    /** @brief Active phase timing; no deadline means no timer has been established. */
+    struct PhaseState {
+        Phase phase = Phase::preparation;
+        WindowId window_id{};
+        std::uint16_t day = 0;
+        std::uint16_t night = 0;
+        std::optional<TimePoint> deadline;
+    };
+
+    /** @brief Terminal result supports multiple winning factions and individual winners. */
+    struct GameOutcome {
+        EndReason reason = EndReason::administrator_abort;
+        std::vector<FactionId> winning_factions;
+        std::vector<PlayerId> winning_players;
+        std::optional<std::uint64_t> decisive_death_order;
+    };
+
+    /** @brief Worker-confined match state; contains no spectators, endpoints, locks, or player agents. */
+    struct GameState {
+        GameId game_id{};
+        GameStatus status = GameStatus::preparing;
+        PhaseState phase;
+        std::vector<PlayerState> players;
+        SheriffState sheriff;
+        std::optional<VoteState> voting;
+        std::optional<SpeechState> speaking;
+        ResolutionState resolution;
+        std::optional<GameOutcome> outcome;
+    };
+} // namespace game_logic

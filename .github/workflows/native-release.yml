@@ -1,0 +1,66 @@
+name: Native Release verification
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    release:
+        name: ${{ matrix.name }}
+        runs-on: ${{ matrix.runner }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - name: Windows / MSVC
+                      runner: windows-latest
+                      cc: cl
+                      cxx: cl
+                    - name: Linux / GCC
+                      runner: ubuntu-latest
+                      cc: gcc
+                      cxx: g++
+                    - name: macOS / Apple Clang
+                      runner: macos-latest
+                      cc: clang
+                      cxx: clang++
+        env:
+            CC: ${{ matrix.cc }}
+            CXX: ${{ matrix.cxx }}
+        steps:
+            - uses: actions/checkout@v4
+            - name: Install native build tools on Linux
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y ninja-build autoconf automake libtool pkg-config
+            - name: Install native build tools on macOS
+              if: runner.os == 'macOS'
+              run: brew install ninja autoconf automake libtool pkgconf
+            - name: Install official dependencies on Windows
+              if: runner.os == 'Windows'
+              run: ./src_backend/scripts/download-env.ps1
+            - name: Install official dependencies on Unix
+              if: runner.os != 'Windows'
+              run: bash src_backend/scripts/download-env.sh
+            - name: Build Release on Windows
+              if: runner.os == 'Windows'
+              run: ./src_backend/scripts/build-release.ps1
+            - name: Build Release on Unix
+              if: runner.os != 'Windows'
+              run: bash src_backend/scripts/build-release.sh
+            - name: Run CTest on Windows
+              if: runner.os == 'Windows'
+              run: ./src_backend/scripts/test-release.ps1
+            - name: Run CTest on Unix
+              if: runner.os != 'Windows'
+              run: bash src_backend/scripts/test-release.sh
+            - name: Save dependency versions and CTest results
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: native-release-${{ matrix.runner }}
+                  path: |
+                      src_backend/build/dependencies/environment.json
+                      src_backend/build/release/cmake/Testing/Temporary/LastTest.log
+                      src_backend/build/release/cmake/Testing/Temporary/LastTestsFailed.log

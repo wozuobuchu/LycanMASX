@@ -1,0 +1,3 @@
+storeDir: build/dependencies/store
+virtualStoreDir: build/dependencies/packages
+cacheDir: build/dependencies/cache

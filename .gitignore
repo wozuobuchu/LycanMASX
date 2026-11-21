@@ -1,0 +1,24 @@
+/build/
+
+# All generated build files, executables, and test results.
+/src_backend/build/
+/src_frontend/build/
+
+# Frontend dependency links and local environment overrides.
+/src_frontend/node_modules/
+/src_frontend/.env.local
+/src_frontend/.env.*.local
+
+# Drogon upload storage and temporary cache.
+/uploads/
+/src_backend/uploads/
+
+# Developer-specific CMake presets and IDE state.
+/CMakeUserPresets.json
+/src_backend/CMakeUserPresets.json
+/.vs/
+/src_backend/.vs/
+
+# OS metadata.
+.DS_Store
+Thumbs.db
