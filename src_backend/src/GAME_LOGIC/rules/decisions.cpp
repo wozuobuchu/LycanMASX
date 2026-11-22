@@ -19,9 +19,10 @@ namespace game_logic {
             if (collaboration.decision_id == answer.decision_id) {
                 const auto found = collaboration.responses.find(actor);
                 if (found == collaboration.responses.end() || !alive(actor)) return {CommandError::wrong_phase, false};
-                if (found->second != Choice::none) return {CommandError::duplicate_action, false};
-                found->second = answer.choice;
-                if (const auto skill = collaboration.invocation->skill.lock()) skill->used_helpers.remember(actor);
+                auto& response = found->second;
+                if (response.choice != Choice::none) return {CommandError::duplicate_action, false};
+                response.choice = answer.choice;
+                if (const auto skill = collaboration.invocation->skill.lock()) skill->selections.used_helpers.remember(response.selected_seat);
                 return {CommandError::none, true};
             }
         return {CommandError::wrong_phase, false};
@@ -33,13 +34,14 @@ namespace game_logic {
             if (!owns_skill(invocation.actor, instance) || !instance_ready(invocation.actor, instance, true) ||
                 !alive(invocation.actor) || !alive(invocation.targets.seats[0])) continue;
             const bool approved = std::all_of(collaboration.responses.begin(), collaboration.responses.end(), [&](const auto& entry) {
-                return entry.second == Choice::accept && alive(entry.first);
+                return entry.second.choice == Choice::accept && alive(entry.first);
             });
             if (approved || !definition_.game_template.rules.cooperative_refund_on_rejection) {
                 --*instance->remaining_uses;
             }
             if (approved) {
                 apply_poison(invocation.actor, invocation.targets.seats[0], SkillId::cooperative_poison);
+                instance->selections.record_success(invocation.selected_targets.seats[0], invocation.night, instance->parameters->once_per_target);
                 // Resolve the response in its original window before settling another collaboration.
                 drain_skills();
                 if (state_.status != GameStatus::running) {

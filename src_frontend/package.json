@@ -9,13 +9,21 @@
     "scripts": {
         "dev": "vite",
         "build": "node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && node node_modules/vite/bin/vite.js build",
-        "test": "node --test tests/release.test.mjs"
+        "test": "node --test tests/release.test.mjs",
+        "test:browser": "node --test tests/browser.test.mjs",
+        "test:live": "node tests/live-probe.mjs"
     },
     "dependencies": {
-        "svelte": "^5.46.4"
+        "@ai-sdk/anthropic": "^4.0.106",
+        "@ai-sdk/deepseek": "^3.0.88",
+        "@ai-sdk/openai": "^4.0.121",
+        "ai": "^7.0.177",
+        "svelte": "^5.46.4",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@sveltejs/vite-plugin-svelte": "^7.0.0",
+        "playwright-core": "^1.65.1",
         "svelte-check": "^4.0.0",
         "typescript": "^6.0.0",
         "vite": "^8.0.0"

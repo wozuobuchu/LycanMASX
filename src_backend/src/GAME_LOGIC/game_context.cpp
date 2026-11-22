@@ -7,6 +7,7 @@
 
 #include "../GAME_NET/game_protocol.hpp"
 #include "../GAME_RT/olroom_model_roomcontext.hpp"
+#include "../GAME_SYNC/game_clock.hpp"
 #include "skills/skill_registry.hpp"
 #include "templates/template_config.hpp"
 
@@ -216,7 +217,7 @@ namespace olroom {
         if (!game_) return {CommandError::game_not_running, false};
         const auto window = game_->window();
         const auto phase = game_->phase();
-        const auto result = game_->process_command(command);
+        const auto result = game_->process_command(command, game_sync::game_now());
         if (result.state_changed) {
             const bool personal = (phase == Phase::night_actions && (std::holds_alternative<UseSkill>(command.action) || std::holds_alternative<PassAction>(command.action))) ||
                                   std::holds_alternative<CastVote>(command.action) ||
@@ -318,7 +319,7 @@ namespace olroom {
             if (action == "spectate" || action == "ready" || action == "unready" || action == "start") {
                 if (!fields(data, {"action"})) return INVALID;
                 if (action == "spectate") return process_lobby(actor, permission, Spectate{}, now);
-                if (action == "start") return process_lobby(actor, permission, Start{}, now);
+                if (action == "start") return process_lobby(actor, permission, Start{}, game_sync::game_now());
                 return process_lobby(actor, permission, SetReady{action == "ready"}, now);
             }
             PlayerCommand command;

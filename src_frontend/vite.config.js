@@ -5,8 +5,13 @@ export default defineConfig({
     plugins: [svelte()],
     cacheDir: 'build/dependencies/vite-cache',
     server: {
-        watch: { ignored: ['**/build/**'] },
+        fs: {
+            // This option replaces Vite's default deny list.
+            deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/apikey/**'],
+        },
+        watch: { ignored: ['**/build/**', '**/apikey/**'] },
     },
+    worker: { format: 'es' },
     build: {
         outDir: 'build/dist',
         emptyOutDir: true,

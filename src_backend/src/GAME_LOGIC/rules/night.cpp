@@ -15,6 +15,7 @@ namespace game_logic {
         intents_.clear();
         passed_.clear();
         wolf_target_.reset();
+        selected_wolf_target_.reset();
         team_knife_settled_ = false;
         dawn_committed_ = false;
         death_batch_.pending.clear();
@@ -67,16 +68,20 @@ namespace game_logic {
                 }
             }
         }
+        std::vector<std::shared_ptr<SkillState>> limited_votes;
         if (step == NightStep::wolves && team_attack_allowed()) {
             std::map<SeatId, std::size_t> totals;
             for (const auto& [seat, intent] : intents_) {
                 if (intent->window_id != window() || intent->skill_id != SkillId::wolf_attack || !alive(seat)) continue;
                 const auto skill = intent->skill.lock();
                 if (!instance_ready(seat, skill, true)) continue;
-                skill->selected_previous = intent->targets;
-                skill->last_selected_night = state_.phase.night;
+                skill->selections.previous_targets = intent->selected_targets;
+                skill->selections.last_selected_night = state_.phase.night;
                 const auto selected = intent->targets.seats[0];
-                if (alive(selected) && team_target_allowed(exchanged_target(selected))) ++totals[selected];
+                if (alive(selected) && team_target_allowed(exchanged_target(selected))) {
+                    ++totals[selected];
+                    if (skill->parameters->once_per_target || skill->parameters->target_cooldown_nights) limited_votes.push_back(skill);
+                }
             }
             std::size_t maximum = 0;
             std::vector<SeatId> candidates;
@@ -120,7 +125,13 @@ namespace game_logic {
                 if (intent->window_id == state_.phase.window_id && alive(seat)) queue_skill(intent);
         }
         drain_skills();
-        if (step == NightStep::wolves) team_knife_settled_ = true;
+        if (step == NightStep::wolves) {
+            team_knife_settled_ = true;
+            // A limited vote consumes only its holder's own selection when that seat wins and the attack succeeds.
+            for (const auto& skill : limited_votes)
+                if (selected_wolf_target_ && skill->selections.previous_targets.contains(*selected_wolf_target_))
+                    skill->selections.record_success(*selected_wolf_target_, state_.phase.night, skill->parameters->once_per_target);
+        }
         if (step == NightStep::modifiers) settle_modifiers();
         passed_.clear();
         ++night_index_;

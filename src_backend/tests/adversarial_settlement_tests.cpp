@@ -3,6 +3,138 @@
 namespace {
     using namespace rule_test;
 
+    void night_follow_before_departure() {
+        auto definition = *make_definition({TemplateId::six_player_open, 6});
+        definition.game_template.deck = {{RoleId::wolf_beauty, 1}, {RoleId::werewolf, 1}, {RoleId::villager, 1}, {RoleId::witch, 1}, {RoleId::seer, 2}};
+        definition.game_template.rules.victory_mode = VictoryMode::eliminate_wolves_or_good_group;
+        definition.game_template.rules.sheriff_enabled = true;
+        derive_windows(definition.game_template, definition.roles);
+        for (const bool departure : {false, true}) {
+            Match match(definition);
+            const auto beauty = match.who("wolf_beauty"), villager = match.who("villager"), wolf = match.who("werewolf");
+            match.until("night_actions", "bindings");
+            match.use(beauty, SkillId::charm, villager);
+            match.until("night_actions", "witch");
+            match.use(match.who("witch"), SkillId::poison, beauty);
+            match.until("sheriff_signup");
+            if (departure) match.remove(wolf);
+            match.until("finished");
+            check(!match.alive(beauty) && !match.alive(villager) && match.alive(wolf) != departure, "unexpected seats in the dawn batch");
+            const auto winners = Projection::outcome(*match.game).at("winning_factions");
+            check(winners == Json::array({departure ? GOOD_FACTION : WOLF_FACTION}),
+                  "under the current ruling the sheriff-signup departure counts before the charm follow");
+        }
+    }
+
+    void secret_body_on_night_follow() {
+        auto definition = *make_definition({TemplateId::six_player_open, 6});
+        definition.game_template.deck = {{RoleId::wolf_beauty, 1}, {RoleId::werewolf, 1}, {RoleId::awakened_fool, 1}, {RoleId::witch, 1}, {RoleId::villager, 2}};
+        derive_windows(definition.game_template, definition.roles);
+        for (const bool follow : {false, true}) {
+            Match match(definition);
+            const auto beauty = match.who("wolf_beauty"), fool = match.who("awakened_fool"), victim = match.who("villager");
+            match.until("night_actions", "guard");
+            match.use(fool, SkillId::secret_body, victim);
+            if (follow) {
+                match.until("night_actions", "bindings");
+                match.use(beauty, SkillId::charm, victim);
+            }
+            match.until("night_actions", "witch");
+            match.use(match.who("witch"), SkillId::poison, follow ? beauty : victim);
+            match.until("day_speech");
+            check(match.alive(beauty) != follow, "unexpected charm source life state");
+            const auto skills = match.self(fool).at("skills");
+            const int expected_remaining = follow ? 1 : 0;
+            check(match.alive(victim) == !follow, "under the current ruling the shield saves the poison target but the charm target follows");
+            check(skills.size() == 2 && std::ranges::all_of(skills, [expected_remaining](const auto& skill) { return skill.at("remaining") == expected_remaining; }),
+                  "the paired shield and exile immunity must retain their shared budget after a charm follow");
+        }
+    }
+
+    void amplified_reflected_inspection() {
+        auto definition = *make_definition({TemplateId::six_player_open, 6});
+        definition.game_template.deck = {{RoleId::time_wolf_consort, 2}, {RoleId::day_scholar, 1}, {RoleId::seer, 1}, {RoleId::villager, 2}};
+        derive_windows(definition.game_template, definition.roles);
+        for (const bool both_reflected : {false, true}) {
+            Match match(definition);
+            const auto seer = match.who("seer"), first = match.who("time_wolf_consort"), second = match.who("time_wolf_consort", 1);
+            match.until("night_actions", "redirect", 2);
+            match.use(second, SkillId::redirect_to_caster, first);
+            if (both_reflected) match.use(first, SkillId::redirect_to_caster, second);
+            match.until("night_actions", "modifiers");
+            match.use(match.who("day_scholar"), SkillId::amplify, seer);
+            match.until("night_actions", "seer");
+            match.act(seer, UseSkill{{}, SkillId::inspect_alignment, SeatTargets{{first, second}, 2}});
+            match.until("day_speech");
+            const auto reports = match.self(seer).at("knowledge");
+            check(reports.size() == 2 && reports[0].at("target") == first && reports[1].at("target") == second,
+                  "each originally selected seat must receive its own report");
+            check(reports[0].at("faction") == GOOD_FACTION && reports[1].at("faction") == (both_reflected ? GOOD_FACTION : WOLF_FACTION),
+                  "each reflected inspection must report the seer's alignment");
+        }
+    }
+
+    void exiled_beauty_charmed_puffer() {
+        Match match(TemplateId::animal_dream);
+        const auto beauty = match.who("wolf_beauty"), fish = match.who("pufferfish"), voter = match.who("alpaca");
+        match.until("night_actions", "bindings", 2);
+        match.use(beauty, SkillId::charm, fish);
+        match.until("exile_vote", "", 2);
+        match.act(voter, CastVote{fish});
+        match.act(match.who("alpaca", 1), CastVote{beauty});
+        match.act(match.who("alpaca", 2), CastVote{beauty});
+        match.tick();
+        // The rulebook leaves the relative order of the vote response and charm follow open.
+        check(!match.alive(beauty) && match.alive(fish) && match.game->phase() == Phase::after_vote,
+              "expected the current vote response before the queued charm follow");
+        match.accept(fish);
+        const auto deaths = match.events("death");
+        check(deaths.size() == 3 && deaths[0].at("seat") == beauty && deaths[1].at("seat") == voter && deaths[2].at("seat") == fish,
+              "expected exile, puffer retaliation, then charm follow under the current ordering");
+    }
+
+    void interrupted_speech_time() {
+        using namespace std::chrono_literals;
+        Match match(TemplateId::wolf_beauty_knight);
+        match.until("day_speech");
+        const auto knight = match.who("knight");
+        if (match.room().at("speaker") == knight) match.act(knight, EndSpeech{});
+        const auto speaker = match.room().at("speaker").get<SeatId>();
+        const auto original_deadline = Projection::deadline(*match.game).value();
+        match.now = original_deadline - 1s;
+        match.use(knight, SkillId::duel, match.who("villager"));
+        check(match.game->phase() == Phase::last_words && match.room().at("speaker") == knight,
+              "a missed duel must give the knight last words");
+        match.now += 10s;
+        match.act(knight, EndSpeech{});
+        check(match.game->phase() == Phase::day_speech && match.room().at("speaker") == speaker,
+              "the interrupted speaker must resume");
+        const auto remaining = Projection::deadline(*match.game).value() - match.now;
+        check(remaining == 150s, "the resumed speaker must receive the full ordinary speech duration under the current ruling");
+        std::puts("Pending ruling: the interrupted speaker had one second left and resumed with 150 seconds.");
+    }
+
+    void patrol_without_wolves() {
+        using namespace std::chrono_literals;
+        auto definition = *make_definition({TemplateId::six_player_open, 6});
+        definition.game_template.deck = {{RoleId::werewolf, 1}, {RoleId::awakened_hunter, 1}, {RoleId::witch, 1}, {RoleId::villager, 3}};
+        derive_windows(definition.game_template, definition.roles);
+        Match match(std::move(definition));
+        const auto wolf = match.who("werewolf"), hunter = match.who("awakened_hunter");
+        match.use(wolf, SkillId::wolf_attack, hunter);
+        match.use(match.who("witch"), SkillId::poison, wolf);
+        check(!match.alive(wolf) && !match.alive(hunter), "the last wolf and hunter must die at the same dawn");
+        check(match.game->phase() == Phase::death_skill, "the current ruling still opens the patrol window");
+        const auto actions = match.self(hunter).at("actions");
+        check(std::ranges::any_of(actions, [](const auto& action) { return action.value("skill", "") == "patrol"; }),
+              "expected the hunter's patrol decision");
+        check(Projection::deadline(*match.game).value() - match.now == 45s, "the patrol decision must retain its full timeout");
+        match.tick();
+        check(match.game->status() == GameStatus::finished && Projection::outcome(*match.game).at("winning_factions") == Json::array({GOOD_FACTION}),
+              "good must win when the unanswered patrol times out");
+        std::puts("Pending ruling: with no living wolf, an unanswered patrol delays victory by 45 seconds.");
+    }
+
     void last_words_departure() {
         for (const bool sheriff : {false, true}) {
             auto definition = *make_definition({TemplateId::six_player_open, 6});
@@ -272,7 +404,19 @@ int main(int argc, char** argv) {
     try {
         rule_test::check(argc == 2 && game_logic::SkillCatalog::initialize(), "expected one scenario and an initialized registry");
         const std::string_view scenario = argv[1];
-        if (scenario == "last_words_departure")
+        if (scenario == "night_follow_before_departure")
+            night_follow_before_departure();
+        else if (scenario == "secret_body_on_night_follow")
+            secret_body_on_night_follow();
+        else if (scenario == "amplified_reflected_inspection")
+            amplified_reflected_inspection();
+        else if (scenario == "exiled_beauty_charmed_puffer")
+            exiled_beauty_charmed_puffer();
+        else if (scenario == "interrupted_speech_time")
+            interrupted_speech_time();
+        else if (scenario == "patrol_without_wolves")
+            patrol_without_wolves();
+        else if (scenario == "last_words_departure")
             last_words_departure();
         else if (scenario == "collaboration_departure")
             collaboration_departure();

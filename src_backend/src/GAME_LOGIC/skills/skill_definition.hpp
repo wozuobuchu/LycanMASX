@@ -54,7 +54,7 @@ namespace game_logic {
         std::optional<std::uint16_t> max_uses_per_game;
         // Maximum uses of one instance within a single WindowId, not across all windows of a phase.
         std::optional<std::uint16_t> max_uses_per_window;
-        // Only resolved targets count toward this limit. The holder sees their original selections.
+        // A successful use consumes the holder's originally selected seats.
         bool once_per_target = false;
         std::uint16_t first_night = 1;
         std::uint16_t target_cooldown_nights = 0;

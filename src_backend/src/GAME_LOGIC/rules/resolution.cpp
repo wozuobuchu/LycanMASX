@@ -37,8 +37,8 @@ namespace game_logic {
                 (choice_actor_ != invocation->actor || choice_skill_ != instance)) continue;
             // A team attack is executed by a representative; only each voter's own selection is personal.
             if (invocation->trigger == SkillTrigger::active && invocation->skill_id != SkillId::wolf_attack) {
-                instance->last_selected_night = state_.phase.night;
-                instance->selected_previous = invocation->phase == Phase::night_actions ? invocation->selected_targets : invocation->targets;
+                instance->selections.last_selected_night = state_.phase.night;
+                instance->selections.previous_targets = invocation->selected_targets;
             }
             if (invocation->phase == Phase::night_actions && invocation->trigger == SkillTrigger::active) {
                 auto resolved = std::make_shared<SkillInvocation>(*invocation);
@@ -57,16 +57,10 @@ namespace game_logic {
             if (!targets_valid) continue;
             if (invocation->phase == Phase::night_actions && invocation->trigger == SkillTrigger::active) {
                 const auto& targets = invocation->targets;
-                if (std::any_of(targets.seats.begin(), targets.seats.begin() + targets.count, [&](SeatId target) { return !repeat_target_allowed(invocation->actor, *instance, target); })) continue;
-                if (shares_merchant_targets(invocation->actor, *instance) && targets.count > 1) {
-                    SeatTargets distinct;
-                    for (std::uint8_t i = 0; i < targets.count; ++i)
-                        distinct.remember(targets.seats[i]);
-                    if (distinct.count != targets.count) continue;
-                }
                 const auto id = invocation->skill_id;
                 if ((id == SkillId::charm || id == SkillId::disrupt_wolves) && player(targets.seats[0]).delayed_until_day) continue;
-                if (id == SkillId::awakened_attack && !instance->enhanced && instance->origin == SkillOrigin::granted && wolf_target_ == targets.seats[0]) continue;
+                if (id == SkillId::awakened_attack && !instance->enhanced && instance->origin == SkillOrigin::granted &&
+                    selected_wolf_target_ == invocation->selected_targets.seats[0]) continue;
             }
             if (invocation->skill_id == SkillId::wolf_witch_inspection && player(invocation->targets.seats[0]).faction == WOLF_FACTION) continue;
             const std::uint16_t cost = definition.charge == SkillCharge::per_target ? invocation->targets.count : 1;
@@ -81,16 +75,16 @@ namespace game_logic {
             instance->last_used_window = invocation->window_id;
             ++instance->uses_in_window;
             instance->last_used_night = state_.phase.night;
-            instance->previous_targets = invocation->targets;
-            if (instance->skill_id == SkillId::protect && (instance->origin == SkillOrigin::role || instance->origin == SkillOrigin::granted))
-                for (std::uint8_t i = 0; i < invocation->targets.count; ++i)
-                    player(invocation->actor).current_guards.remember(invocation->targets.seats[i]);
-            if (parameters->once_per_target) {
-                const auto& selected = invocation->phase == Phase::night_actions ? invocation->selected_targets : invocation->targets;
-                for (std::uint8_t i = 0; i < invocation->targets.count; ++i) {
-                    instance->used_targets.remember(invocation->targets.seats[i]);
-                    if (invocation->trigger == SkillTrigger::active) instance->selected_used.remember(selected.seats[i]);
-                }
+            instance->previous_effect_targets = invocation->targets;
+            // Team votes and cooperative poison record successful selections when their outcomes are known.
+            if (invocation->trigger != SkillTrigger::active || invocation->skill_id == SkillId::wolf_attack ||
+                invocation->skill_id == SkillId::cooperative_poison) continue;
+            const auto& selected = invocation->selected_targets;
+            for (std::uint8_t i = 0; i < selected.count; ++i) {
+                const auto seat = selected.seats[i];
+                instance->selections.record_success(seat, state_.phase.night, parameters->once_per_target);
+                if (instance->skill_id == SkillId::protect && (instance->origin == SkillOrigin::role || instance->origin == SkillOrigin::granted))
+                    player(invocation->actor).current_guards.remember(seat);
             }
         }
     }

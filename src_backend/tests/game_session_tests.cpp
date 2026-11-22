@@ -12,6 +12,14 @@ namespace allocation_test {
     void disarm() noexcept;
 }
 
+namespace game_sync {
+    // The room worker and request parser share game time. Session leases keep their real clock.
+    std::atomic<std::int64_t> session_game_offset_ms{0};
+    std::chrono::steady_clock::time_point game_now() noexcept {
+        return std::chrono::steady_clock::now() + std::chrono::milliseconds{session_game_offset_ms.load(std::memory_order_relaxed)};
+    }
+} // namespace game_sync
+
 namespace {
     using namespace game_def;
     using game_net::SessionService;
@@ -990,15 +998,8 @@ namespace {
         endpoint.close_outbox();
     }
 
-    void settlement_close_race() {
-        require(SessionService::initialize(), "session startup");
-        require(olroom::GameThreadMachine::initialize(), "runtime startup");
-        Client host(4000), admin(4001);
-        require(control(host, {{"op", "register"}, {"display_name", "Host"}}).at("ok") == true, "host registration");
-        require(control(admin, {{"op", "register"}, {"display_name", "Admin"}}, false, RequestPermission::ADMIN).at("ok") == true, "admin registration");
-        require(control(host, {{"op", "create_room"}}).at("ok") == true, "room creation");
+    std::vector<std::unique_ptr<Client>> prepare_six_seats(Client& host) {
         const auto handle = *host.selected_room;
-        auto room = handle.room.lock();
         await_host(host, host);
         const auto game = [&](Client& client, Json data) {
             return room_request(client, {{"op", "game_request"}, {"data", std::move(data)}}, handle).at("ok") == true;
@@ -1011,6 +1012,84 @@ namespace {
             require(join_room(*client, handle).at("ok") == true && game(*client, {{"action", "sit"}, {"seat", seat}}) && game(*client, {{"action", "ready"}}), "seat participant");
             members.push_back(std::move(client));
         }
+        return members;
+    }
+
+    Json match_snapshot(Client& client, const Json& game_id) {
+        client.messages.clear();
+        require(room_request(client, {{"op", "room_snapshot"}}).at("ok") == true, "snapshot request failed");
+        Json snapshot;
+        wait_for([&] {
+            client.drain();
+            for (const auto& frame : client.messages)
+                if (frame.value("event", "") == "private_snapshot" && frame.at("game_id") == game_id) snapshot = frame;
+            return !snapshot.is_null();
+        });
+        return snapshot;
+    }
+
+    void queued_window_time() {
+        require(SessionService::initialize() && olroom::GameThreadMachine::initialize(), "room runtime startup");
+        Client host(4000);
+        require(control(host, {{"op", "register"}, {"display_name", "Host"}}).at("ok") == true, "host registration");
+        require(control(host, {{"op", "create_room"}}).at("ok") == true, "room creation");
+        auto members = prepare_six_seats(host);
+        // Hold the room between requests while only the game clock advances.
+        const auto delayed_request = [&](Client& client, const Json& request) {
+            host.gate = std::make_shared<DeliveryGate>();
+            host.gate->armed.store(true);
+            enqueue_room(host, {{"op", "room_snapshot"}});
+            wait_for([&] { return host.gate->blocked.load(); });
+            enqueue_room(client, request);
+            game_sync::session_game_offset_ms.fetch_add(std::chrono::milliseconds{61s}.count(), std::memory_order_relaxed);
+            host.gate->released.store(true);
+            return await_response(client, Operation::game_request);
+        };
+        const auto start = delayed_request(host, {{"op", "game_request"}, {"data", {{"action", "start"}}}});
+        require(start.at("ok") == true, "match start");
+        const auto game_id = start.at("game_id"), wolves_window = start.at("window_id");
+        std::vector<Client*> wolves;
+        Client* seer = nullptr;
+        for (const auto& member : members) {
+            const auto view = match_snapshot(*member, game_id);
+            require(view.at("window_id") == wolves_window, "a queued start skipped the first night window");
+            const auto& role = view.at("current_game").at("role");
+            if (role == "werewolf") wolves.push_back(member.get());
+            if (role == "seer") seer = member.get();
+        }
+        require(wolves.size() == 2 && seer, "expected two wolves and a seer");
+        const Json pass{{"op", "game_request"}, {"data", {{"action", "pass"}, {"game_id", game_id}, {"window_id", wolves_window}, {"sequence", "1"}}}};
+        const auto first = room_request(*wolves.front(), pass);
+        require(first.at("ok") == true && first.at("window_id") == wolves_window, "first wolf should leave the window open");
+
+        const auto last = delayed_request(*wolves.back(), pass);
+        require(last.at("ok") == true && last.at("window_id") != wolves_window, "on-time final pass was not accepted");
+        const auto view = match_snapshot(*seer, game_id);
+        if (view.at("window_id") != last.at("window_id"))
+            throw std::runtime_error("the final wolf pass opened window " + last.at("window_id").dump() +
+                                     " but the seer's first subsequent snapshot was already in window " + view.at("window_id").dump());
+        const auto& actions = view.at("actions");
+        const auto inspect = std::ranges::find_if(actions, [](const auto& action) { return action.value("skill", "") == "inspect_alignment"; });
+        require(inspect != actions.end(), "seer must receive a live inspection action");
+        require(view.at("remaining_ms").get<std::int64_t>() > 55000, "queue delay shortened the new 60-second inspection window");
+        const Json use{{"action", "use_skill"}, {"game_id", game_id}, {"window_id", view.at("window_id")}, {"sequence", "1"},
+                       {"skill_instance_id", inspect->at("skill_instance_id")}, {"targets", {inspect->at("candidates").at(0)}}};
+        require(room_request(*seer, {{"op", "game_request"}, {"data", use}}).at("ok") == true, "seer could not use the inspection window");
+    }
+
+    void settlement_close_race() {
+        require(SessionService::initialize(), "session startup");
+        require(olroom::GameThreadMachine::initialize(), "runtime startup");
+        Client host(4000), admin(4001);
+        require(control(host, {{"op", "register"}, {"display_name", "Host"}}).at("ok") == true, "host registration");
+        require(control(admin, {{"op", "register"}, {"display_name", "Admin"}}, false, RequestPermission::ADMIN).at("ok") == true, "admin registration");
+        require(control(host, {{"op", "create_room"}}).at("ok") == true, "room creation");
+        const auto handle = *host.selected_room;
+        auto room = handle.room.lock();
+        auto members = prepare_six_seats(host);
+        const auto game = [&](Client& client, Json data) {
+            return room_request(client, {{"op", "game_request"}, {"data", std::move(data)}}, handle).at("ok") == true;
+        };
         // Observe the timeout via the public session clock before the next room tick.
         scan_time = Clock::now() + SessionPolicy{}.response_timeout + 1s;
         host.endpoint->touch(*scan_time);
@@ -1104,7 +1183,9 @@ namespace {
 int main(int argc, char* argv[]) {
     int result = 0;
     try {
-        if (argc == 2 && std::string_view(argv[1]) == "settlement_close_race") {
+        if (argc == 2 && std::string_view(argv[1]) == "queued_window_time") {
+            queued_window_time();
+        } else if (argc == 2 && std::string_view(argv[1]) == "settlement_close_race") {
             settlement_close_race();
         } else if (argc == 2 && std::string_view(argv[1]) == "authentication") {
             authentication_scenario();

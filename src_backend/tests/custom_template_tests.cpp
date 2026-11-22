@@ -778,6 +778,110 @@ namespace {
         repair.tick();
         check(repair.self(maiden).at("idol") == selected && skill(repair, maiden, "choose_idol").at("previous_targets") == Json::array({selected}), "mandatory fallback exposed replacement seat");
     }
+    void check_blocked_selection(Match& m, SeatId actor, S id, const char* key, SeatId seat) {
+        const auto before = m.self(actor);
+        const auto& actions = before.at("actions");
+        const auto action = std::find_if(actions.begin(), actions.end(), [&](const auto& entry) { return entry.value("skill", "") == key; });
+        check(action != actions.end(), "expected a skill with other eligible targets");
+        const auto& candidates = action->at("candidates");
+        check(std::find(candidates.begin(), candidates.end(), seat) == candidates.end(), "previous selection still offered");
+        const auto reply = m.game->process_command({1, m.game->window(), m.seats.at(actor), ++m.seq, m.now, UseSkill{{}, id, targets({seat})}});
+        check(reply.error == CommandError::invalid_target && m.self(actor) == before, "previous selection accepted or consumed the action");
+    }
+    void swapped_inspection_history() {
+        Match m(deck({R::magician, R::seer, R::gargoyle, R::dream_weaver, R::werewolf, R::villager, R::villager}));
+        const auto seer = m.who("seer"), gargoyle = m.who("gargoyle"), wolf = m.who("werewolf"), selected = m.who("villager");
+        const auto dreamer = m.who("dream_weaver");
+        use(m, m.who("magician"), S::exchange_targets, {selected, wolf});
+        m.until("night_actions", "dream");
+        m.use(dreamer, S::dream, selected);
+        m.until("night_actions", "seer");
+        m.use(seer, S::inspect_alignment, selected);
+        m.use(gargoyle, S::inspect_role, selected);
+        m.until("night_actions", "dream", 2);
+        m.use(dreamer, S::dream, wolf);
+        m.until("night_actions", "seer", 2);
+        check_blocked_selection(m, seer, S::inspect_alignment, "inspect_alignment", selected);
+        check_blocked_selection(m, gargoyle, S::inspect_role, "inspect_role", selected);
+        m.use(seer, S::inspect_alignment, wolf);
+        m.use(gargoyle, S::inspect_role, wolf);
+        m.close_action_window();
+        for (const auto actor : {seer, gargoyle}) {
+            const auto reports = m.self(actor).at("knowledge");
+            check(reports.size() == 2 && reports[0].at("target") == selected && reports[1].at("target") == wolf, "lost a report on a previously hit player");
+            for (const auto& report : reports)
+                check(actor == seer ? report.at("faction") == WOLF_FACTION : report.at("role") == "werewolf", "inspection used the wrong identity");
+        }
+        m.until("day_speech", "", 2);
+        check(!m.alive(wolf) && m.alive(selected), "consecutive dreams on the same actual player did not trigger dream damage");
+    }
+    void swapped_guard_and_helpers() {
+        auto definition = deck({R::magician, R::guard, R::miracle_merchant, R::awakened_witch, R::werewolf, R::villager, R::villager, R::villager});
+        auto poison_limits = std::make_shared<SkillParameters>(*definition.skills->at(S::cooperative_poison).parameters);
+        poison_limits->once_per_target = true;
+        definition.game_template.skill_overrides.push_back({R::awakened_witch, S::cooperative_poison, poison_limits});
+        Match m(std::move(definition));
+        const auto guard = m.who("guard"), witch = m.who("awakened_witch"), wolf = m.who("werewolf");
+        const auto magician = m.who("magician"), merchant = m.who("miracle_merchant");
+        const auto selected = m.who("villager"), hit = m.who("villager", 1), poison_target = m.who("villager", 2);
+        use(m, magician, S::exchange_targets, {selected, hit});
+        m.until("night_actions", "grant");
+        m.act(m.who("miracle_merchant"), UseSkill{{}, S::grant_skill, targets({guard}), S::protect});
+        m.until("night_actions", "guard");
+        const auto skills = m.self(guard).at("skills");
+        for (const auto& s : skills)
+            if (s.at("source").at("origin") == "granted") {
+                UseSkill protection{{}, S::protect, targets({selected})};
+                protection.instance_id = std::stoull(s.at("skill_instance_id").get<std::string>());
+                m.act(guard, protection);
+            }
+        m.until("night_actions", "witch");
+        UseSkill invitation{{}, S::cooperative_poison, targets({poison_target})};
+        invitation.helpers = targets({selected});
+        m.act(witch, invitation);
+        m.until("collaboration");
+        const auto pending = skill(m, witch, "cooperative_poison");
+        check(pending.at("previous_targets") == Json::array({poison_target}) && pending.at("used_targets").empty(), "pending invitation consumed its poison target");
+        reject(m, hit);
+        m.until("night_actions", "exchange", 2);
+        use(m, magician, S::exchange_targets, {poison_target, merchant});
+        m.until("night_actions", "guard", 2);
+        // Both protect instances still exist. Address the native skill by its wire ID.
+        const auto actions = m.self(guard).at("actions");
+        const auto protect = std::find_if(actions.begin(), actions.end(), [](const auto& a) { return a.value("skill", "") == "protect"; });
+        check(protect != actions.end(), "missing native guard action");
+        const auto& candidates = protect->at("candidates");
+        check(std::find(candidates.begin(), candidates.end(), selected) == candidates.end(), "native guard offered the gifted guard's previous selection");
+        UseSkill protection;
+        protection.instance_id = std::stoull(protect->at("skill_instance_id").get<std::string>());
+        protection.targets = targets({selected});
+        check(m.game->process_command({1, m.game->window(), m.seats.at(guard), ++m.seq, m.now, protection}).error == CommandError::invalid_target, "native guard repeated the gifted selection");
+        protection.targets = targets({hit});
+        m.act(guard, protection);
+        m.until("night_actions", "wolves", 2);
+        m.use(wolf, S::wolf_attack, hit);
+        m.until("night_actions", "witch", 2);
+        const auto witch_actions = m.self(witch).at("actions");
+        const auto poison = std::find_if(witch_actions.begin(), witch_actions.end(), [](const auto& a) { return a.value("skill", "") == "cooperative_poison"; });
+        check(poison != witch_actions.end(), "missing second invitation");
+        const auto& poison_candidates = poison->at("candidates");
+        check(std::find(poison_candidates.begin(), poison_candidates.end(), poison_target) != poison_candidates.end(), "rejected poison target missing from candidates");
+        const auto& helpers = poison->at("helpers");
+        check(std::find(helpers.begin(), helpers.end(), selected) == helpers.end() && std::find(helpers.begin(), helpers.end(), hit) != helpers.end(), "helper choices disclosed the swapped recipient");
+        check(m.game->process_command({1, m.game->window(), m.seats.at(witch), ++m.seq, m.now, invitation}).error == CommandError::invalid_target, "reused invitation selection accepted");
+        invitation.helpers = targets({hit});
+        m.act(witch, invitation);
+        m.until("collaboration");
+        m.accept(hit);
+        m.until("day_speech", "", 2);
+        check(m.alive(hit) && m.alive(poison_target) && !m.alive(merchant), "protection or swapped poison hit the wrong player");
+        const auto approved = skill(m, witch, "cooperative_poison");
+        check(approved.at("used_targets") == Json::array({poison_target}) && approved.at("remaining") == 2, "approved poison did not consume its original selection and one bottle");
+        m.until("night_actions", "witch", 3);
+        invitation.helpers = targets({guard, magician});
+        const auto repeat = m.game->process_command({1, m.game->window(), m.seats.at(witch), ++m.seq, m.now, invitation});
+        check(repeat.error == CommandError::invalid_target, "approved original poison target accepted again");
+    }
     void borrowed_inspection_history() {
         Match m(deck({R::magician, R::mirror_maiden, R::sun_devouring_maid, R::werewolf, R::witch, R::villager, R::villager, R::villager}));
         const auto magician = m.who("magician"), owner = m.who("mirror_maiden"), maid = m.who("sun_devouring_maid");
@@ -807,13 +911,18 @@ namespace {
         const auto foreign = m.game->process_command({1, m.game->window(), m.seats.at(owner), ++m.seq, m.now, loan});
         check(foreign.error == CommandError::skill_unavailable, "another owner's loan wire ID accepted");
         check(skill(m, owner, "inspect_role") == own_skill, "returning loan overwrote private history");
+        check_blocked_selection(m, owner, S::inspect_role, "inspect_role", original);
         m.use(owner, S::inspect_role, other);
         m.close_action_window();
-        check(m.self(owner).at("knowledge").size() == 1 && skill(m, owner, "inspect_role").at("used_targets") == Json::array({original}), "returned skill forgot its effective target restriction");
+        check(m.self(owner).at("knowledge").size() == 2 && skill(m, owner, "inspect_role").at("used_targets") == Json::array({original, other}), "borrower's selection blocked the owner");
+        m.until("night_actions", "devour", 4);
+        m.use(maid, S::devour_skill, owner);
         m.until("night_actions", "seer", 4);
-        m.use(owner, S::inspect_role, original);
+        check(skill(m, maid, "inspect_role").at("used_targets") == Json::array({other}), "repeat loan forgot the borrower's previous selection");
+        check_blocked_selection(m, maid, S::inspect_role, "inspect_role", other);
+        m.use(maid, S::inspect_role, original);
         m.close_action_window();
-        check(m.self(owner).at("knowledge").size() == 2 && m.self(owner).at("knowledge").back().at("role") == "villager", "original seat incorrectly blocked after exchange expired");
+        check(skill(m, maid, "inspect_role").at("used_targets") == Json::array({other, original}), "owner's selection blocked the borrower");
     }
     void hidden_night_conditions() {
         auto config = deck({R::magician, R::awakened_wolf_king, R::wolf_witch, R::sun_devouring_maid, R::day_scholar, R::werewolf, R::seer, R::villager, R::villager, R::villager, R::villager, R::villager});
@@ -864,6 +973,15 @@ namespace {
                 first = std::move(offers);
             else
                 check(first == offers, "hidden swap or team knife changed visible candidate lists");
+            m.until("night_actions", "devour", 3);
+            check(skill(m, maid, "devour_skill").at("previous_targets") == Json::array({v}), "last selection lost after devour settlement");
+            if (changed) {
+                m.use(maid, S::devour_skill, v);
+                m.close_action_window();
+                check(skill(m, maid, "inspect_alignment").at("source").at("origin") == "borrowed", "failed devour consumed its selected seat");
+            } else {
+                check_blocked_selection(m, maid, S::devour_skill, "devour_skill", v);
+            }
         }
     }
     void night_attack_victory_order() {
@@ -1504,6 +1622,8 @@ int main(int argc, char** argv) {
         check(SkillCatalog::initialize(), "registry");
         if (argc == 2 && std::string_view(argv[1]) == "matrix")
             matrix();
+        else if (argc == 2 && std::string_view(argv[1]) == "borrowed_selection_history")
+            borrowed_inspection_history();
         else {
             exchanges();
             exchange_lifetime();
@@ -1540,7 +1660,8 @@ int main(int argc, char** argv) {
             feared_dark_knight();
             dynamic_registry();
             reflection_visibility();
-            borrowed_inspection_history();
+            swapped_inspection_history();
+            swapped_guard_and_helpers();
             hidden_night_conditions();
             night_modifiers();
             feast_and_gifts();

@@ -260,7 +260,7 @@ namespace game_logic {
             case Phase::collaboration:
                 for (const auto& group : collaborations_)
                     for (const auto& [helper, answer] : group.responses)
-                        if (answer == Choice::none && alive(helper)) return true;
+                        if (answer.choice == Choice::none && alive(helper)) return true;
                 return false;
             case Phase::alchemy:
             case Phase::before_exile:

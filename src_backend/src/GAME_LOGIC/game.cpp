@@ -217,13 +217,13 @@ namespace game_logic {
         return CommandError::none;
     }
 
-    CommandResult Game::process_command(const PlayerCommand& command) noexcept {
+    CommandResult Game::process_command(const PlayerCommand& command, std::optional<TimePoint> processed_at) noexcept {
         try {
             SeatId seat{};
             const auto validation = validate_command(command, seat);
             if (validation != CommandError::none) return {validation, false};
             auto& actor = player(seat);
-            now_ = std::max(now_, command.received_at);
+            now_ = std::max(now_, processed_at.value_or(command.received_at));
             auto result = apply_action(seat, command.action);
             if (result.error == CommandError::none) {
                 actor.last_command_sequence = command.sequence;

@@ -126,7 +126,7 @@ namespace {
         check(!match.alive(witch) && match.alive(first) && match.alive(second), "reflected poisons hit the wrong seat");
         const auto remaining = owned_skill(match, witch, "poison", "granted").at("remaining").get<int>() +
                                owned_skill(match, witch, "poison", "role").at("remaining").get<int>();
-        check(remaining == 1, "both resources were spent on one effective target");
+        check(remaining == 0 && match.events("death").size() == 1, "two successful reflected poisons must spend both bottles and produce one death");
     }
 
     void propose(Match& match, SeatId witch, SeatId target, SeatTargets helpers) {
@@ -307,13 +307,24 @@ namespace {
         auto definition = *make_definition({TemplateId::standard, 12});
         for (auto& role : definition.roles)
             if (role.id == RoleId::witch) role.initial_skills = {SkillId::antidote, SkillId::cooperative_poison};
+        auto limits = std::make_shared<SkillParameters>(*definition.skills->at(SkillId::cooperative_poison).parameters);
+        limits->target_cooldown_nights = 1;
+        definition.game_template.skill_overrides.push_back({RoleId::witch, SkillId::cooperative_poison, limits});
+        definition.game_template.rules.cooperative_refund_on_rejection = false;
         derive_windows(definition.game_template, definition.roles);
         Match match(std::move(definition));
         const auto witch = match.who("witch"), helper = match.who("seer"), target = match.who("villager");
         match.until("night_actions", "witch");
         propose(match, witch, target, SeatTargets{{helper}, 1});
         check(match.game->phase() == Phase::collaboration, "a valid cooperative poison proposal was skipped because the deck has no awakened witch card");
+        match.tick();
+        match.until("night_actions", "witch", 2);
+        check(owned_skill(match, witch, "cooperative_poison", "role").at("remaining") == 2, "timed-out proposal should spend a bottle under the no-refund rule");
+        const auto other_helper = match.who("hunter");
+        propose(match, witch, target, SeatTargets{{helper, other_helper}, 2});
+        match.until("collaboration");
         match.accept(helper);
+        match.accept(other_helper);
         match.until("day_speech");
         check(!match.alive(target), "approved poison failed to eliminate the unprotected target");
     }

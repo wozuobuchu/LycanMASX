@@ -160,7 +160,8 @@ namespace game_sync {
         bool mandatory_action = false;
         Json offered;
         for (const auto& skill : owner.skills) {
-            skills.push_back({{"skill_instance_id", std::to_string(skill->wire_id)}, {"skill", g.definition_.skills->at(skill->skill_id).key}, {"source", source(*skill)}, {"remaining", skill->remaining_uses}, {"used_targets", seats(skill->selected_used)}, {"previous_targets", seats(skill->selected_previous)}, {"last_used_night", skill->last_selected_night}, {"enhanced", skill->enhanced}});
+            const auto& selections = skill->selections;
+            skills.push_back({{"skill_instance_id", std::to_string(skill->wire_id)}, {"skill", g.definition_.skills->at(skill->skill_id).key}, {"source", source(*skill)}, {"remaining", skill->remaining_uses}, {"used_targets", seats(selections.used_targets)}, {"previous_targets", seats(selections.previous_targets)}, {"last_used_night", selections.last_selected_night}, {"enhanced", skill->enhanced}});
             if (!active) continue;
             auto action = skill_action(g, actor, skill);
             if (action.is_null()) continue;
@@ -202,8 +203,8 @@ namespace game_sync {
         if (phase == Phase::collaboration)
             for (const auto& group : g.collaborations_) {
                 const auto answer = group.responses.find(actor);
-                if (answer != group.responses.end() && answer->second != Choice::none)
-                    submitted.push_back({{"action", "decision"}, {"decision_id", std::to_string(group.decision_id)}, {"choice", answer->second == Choice::accept ? "accept" : "reject"}});
+                if (answer != group.responses.end() && answer->second.choice != Choice::none)
+                    submitted.push_back({{"action", "decision"}, {"decision_id", std::to_string(group.decision_id)}, {"choice", answer->second.choice == Choice::accept ? "accept" : "reject"}});
             }
         if (optional_action && !mandatory_action)
             actions.push_back({{"action", "pass"}, {"scope", "remaining"}});
@@ -261,7 +262,7 @@ namespace game_sync {
                     actions.push_back({{"action", "game_chat"}, {"channel", "collaboration"}, {"decision_id", std::to_string(d.id)}});
                     out["chat"]["collaboration"] = "write";
                 }
-                if (c->responses.at(actor) != Choice::none) continue;
+                if (c->responses.at(actor).choice != Choice::none) continue;
                 action["choices"].push_back("accept");
                 action["target"] = c->invocation->targets.seats[0];
                 action["helpers"] = seats(c->invocation->helpers);

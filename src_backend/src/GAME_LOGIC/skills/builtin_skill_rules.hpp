@@ -12,7 +12,7 @@ namespace game_logic {
     // Windows collect choices; trigger and night_step describe when a validated invocation runs.
     // The acting seat's selections and reports are private except for designated packmates and explicit announcements.
     // On a successful effect the acting instance pays the listed charge. A pass or ineffective invocation pays nothing.
-    // Per-target limits use effective seats. The player sees original selections in private history and reports.
+    // Per-target limits and private reports use the originally selected seats. Effects apply to the resolved targets.
     // Semantic triggers (e.g. dawn or before elimination) can fire inside a deferred public decision window.
     /** @brief Authoritative schedule, eligibility limits, charge policy and effect for one built-in capability. */
     struct BuiltinSkillRule {
@@ -59,8 +59,7 @@ namespace game_logic {
         {SkillId::awakened_attack, "awakened_attack", NightStep::extra_attack, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          300, {.targets = ONE_SEAT, .max_uses_per_game = ONE_USE, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::personal_attack},
-        // Privately guard the effective seat against ordinary knives. A copied guard also stops poison. The effective
-        // target drives cooldown.
+        // Guard the effective seat against ordinary knives. A copied guard also stops poison. Cooldown uses the selected seat.
         {SkillId::protect, "protect", NightStep::guard, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          600, {.targets = ONE_SEAT, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .target_cooldown_nights = 1},
@@ -70,8 +69,7 @@ namespace game_logic {
         {SkillId::antidote, "antidote", NightStep::witch, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          600, {.targets = ONE_OTHER, .max_uses_per_game = ONE_USE, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::protect_targets},
-        // From night two, shelter another effective seat against eligible night damage. The previous target drives
-        // cooldown.
+        // From night two, shelter the effective seat against eligible night damage. Cooldown uses the selected seat.
         {SkillId::light_shelter, "light_shelter", NightStep::guard, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          650, {.targets = ONE_OTHER, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .first_night = 2, .target_cooldown_nights = 1},
@@ -92,8 +90,7 @@ namespace game_logic {
         {SkillId::poison, "poison", NightStep::witch, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          200, {.targets = ONE_OTHER, .max_uses_per_game = ONE_USE, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::poison_targets},
-        // Reserve a private proposal. Charge potion and helper eligibility on unanimous approval under the default
-        // refund rule, even if protection saves the target.
+        // Each explicit reply consumes its selected helper seat. Unanimous approval records the selected poison target.
         {SkillId::cooperative_poison, "cooperative_poison", NightStep::witch, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          200, {.targets = ONE_OTHER, .max_uses_per_game = std::uint16_t{3}, .max_uses_per_window = ONE_USE},
          SkillCharge::deferred, BuiltinSkillEffects::propose_poison},
@@ -115,8 +112,7 @@ namespace game_logic {
         {SkillId::inspect_alignment, "inspect_alignment", NightStep::seer, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          500, {.targets = ONE_OTHER, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::inspect},
-        // Privately report visible identity under the selected seat. Each successful effective target consumes its per-
-        // instance eligibility.
+        // Report visible identity under the selected seat. Each report consumes that selection for this holder and skill.
         {SkillId::inspect_role, "inspect_role", NightStep::seer, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          500, {.targets = ONE_OTHER, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .once_per_target = true},
@@ -146,8 +142,7 @@ namespace game_logic {
         {SkillId::detect_neighbor_wolf, "detect_neighbor_wolf", NightStep::SIZE, SkillTrigger::dawn, SETTLEMENT_WINDOWS,
          500, {.targets = NO_TARGET, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::report_bear_neighbors},
-        // Suppress the effective seat for this night. Fearing a wolf also suppresses attacks. Apply cooldown to the
-        // effective target.
+        // Suppress the effective seat for this night. Fearing a wolf also suppresses attacks. Cooldown uses the selected seat.
         {SkillId::fear, "fear", NightStep::fear, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          900, {.targets = ONE_SEAT, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .target_cooldown_nights = 1},
@@ -235,8 +230,7 @@ namespace game_logic {
         {SkillId::grant_skill, "grant_skill", NightStep::grant, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          800, {.targets = ONE_OTHER, .max_uses_per_game = ONE_USE, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::give_skill},
-        // Borrow eligible native good skills through night damage calculation. Return actual costs and target
-        // restrictions, keeping each holder's visible history private.
+        // Borrow eligible native good skills through night damage calculation. Each holder retains their own selection history.
         {SkillId::devour_skill, "devour_skill", NightStep::devour, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          900, {.targets = ONE_OTHER, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .first_night = 2, .target_cooldown_nights = 1},

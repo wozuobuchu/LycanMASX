@@ -5,6 +5,7 @@
 /src_frontend/build/
 
 # Frontend dependency links and local environment overrides.
+/src_frontend/apikey/
 /src_frontend/node_modules/
 /src_frontend/.env.local
 /src_frontend/.env.*.local

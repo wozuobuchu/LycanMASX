@@ -23,7 +23,7 @@ namespace game_logic {
         const auto id = invocation.skill_id;
         const auto target = invocation.targets.seats[0];
         if (instance->last_used_night && *instance->last_used_night + 1 == game.state_.phase.night &&
-            instance->previous_targets.count && instance->previous_targets.seats[0] == target)
+            instance->previous_effect_targets.count && instance->previous_effect_targets.seats[0] == target)
             game.add_damage(actor, target, DeathCause::dream, id);
         game.protections_.push_back({actor, target, id, false});
         game.establish_link(invocation);
@@ -87,9 +87,7 @@ namespace game_logic {
             auto borrowed = std::make_shared<SkillState>(*original);
             game.assign_skill_ids(actor, *borrowed);
             borrowed->origin = SkillOrigin::borrowed;
-            borrowed->selected_previous = {};
-            borrowed->selected_used = {};
-            borrowed->last_selected_night.reset();
+            borrowed->selections = owner.borrowed_selections[original->instance_id];
             borrowed->granted_by = invocation.selected_targets.seats[0];
             borrowed->borrowed_from = original;
             original->suppressed = true;
@@ -124,12 +122,11 @@ namespace game_logic {
                 if (loan->origin != SkillOrigin::borrowed) continue;
                 const auto original = loan->borrowed_from.lock();
                 if (!original) continue;
-                // Only resource and effective-target state crosses the loan boundary.
+                actor.borrowed_selections.at(original->instance_id) = loan->selections;
+                // Return resources and resolved effect state, including the last actual dream target.
                 original->remaining_uses = loan->remaining_uses;
                 original->last_used_night = loan->last_used_night;
-                original->previous_targets = loan->previous_targets;
-                original->used_helpers = loan->used_helpers;
-                original->used_targets = loan->used_targets;
+                original->previous_effect_targets = loan->previous_effect_targets;
                 original->effect_spent = original->effect_spent || loan->effect_spent;
                 original->disabled_from_night = loan->disabled_from_night;
                 original->suppressed = false;

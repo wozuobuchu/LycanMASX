@@ -6,6 +6,7 @@ const output = new URL('../build/dist/', import.meta.url);
 
 test('release HTML loads the compiled frontend module', async () => {
     const html = await readFile(new URL('index.html', output), 'utf8');
+    assert.match(html, /<title>狼人杀<\/title>/);
     assert.match(html, /<div\b[^>]*\bid="app"/);
 
     const moduleTag = html.match(/<script\b[^>]*\btype="module"[^>]*>/);

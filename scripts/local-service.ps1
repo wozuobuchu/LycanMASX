@@ -1,0 +1,130 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory, Position = 0)][ValidateSet('run', 'stop', 'signal')][string]$Action,
+    [Parameter(Mandatory, Position = 1)][string]$ProjectRoot,
+    [int]$TargetId
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Signal from a disposable PowerShell process so the caller keeps its console.
+if ($Action -eq 'signal') {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ServiceConsole {
+    [DllImport("kernel32.dll")] public static extern bool FreeConsole();
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern bool AttachConsole(uint pid);
+    [DllImport("kernel32.dll")] public static extern uint GetConsoleProcessList([Out] uint[] ids, uint capacity);
+    [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
+    [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint type, uint group);
+}
+'@
+    [void][ServiceConsole]::FreeConsole()
+    if (-not [ServiceConsole]::AttachConsole($TargetId)) { exit 1 }
+    $members = New-Object 'uint32[]' 2
+    if ([ServiceConsole]::GetConsoleProcessList($members, 2) -ne 2 -or $members -notcontains $TargetId -or $members -notcontains $PID) { exit 1 }
+    if (-not [ServiceConsole]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) { exit 1 }
+    if (-not [ServiceConsole]::GenerateConsoleCtrlEvent(0, 0)) { exit 1 }
+    exit 0
+}
+
+function Test-Listener([int]$Port) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try { $client.Connect('127.0.0.1', $Port); return $true }
+    catch [System.Net.Sockets.SocketException] { return $false }
+    finally { $client.Dispose() }
+}
+
+function Find-FrontendNode {
+    $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($nodeCommand) { return $nodeCommand.Source }
+
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($base) {
+            $candidate = Join-Path $base 'nodejs/node.exe'
+            if ([IO.File]::Exists($candidate)) { return $candidate }
+        }
+    }
+
+    # An ordinary PowerShell session may not inherit the app's bundled Node directory.
+    if (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue) {
+        $packages = Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*' -ErrorAction SilentlyContinue |
+            Sort-Object { [version]$_.Version } -Descending
+        foreach ($package in $packages) {
+            if ($package.InstallLocation) {
+                $candidate = Join-Path $package.InstallLocation 'dependencies/node/bin/node.exe'
+                if ([IO.File]::Exists($candidate)) { return $candidate }
+            }
+        }
+    }
+    throw 'Node.js was not found. Install Node.js 22.13+ (22.x) or 24+, then reopen PowerShell and run the frontend again.'
+}
+
+function Stop-OwnedService([Diagnostics.Process]$Process) {
+    if ($Process.HasExited) { return }
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath signal $ProjectRoot -TargetId $Process.Id
+    if ($LASTEXITCODE -ne 0 -and -not $Process.HasExited) {
+        if ($backend) { throw 'Could not signal the private server console. The instance record has been kept.' }
+        # If a Vite helper shares the console, target only the recorded Node process.
+        $Process.Kill()
+    }
+    if (-not $Process.WaitForExit(35000)) { throw 'Service is still stopping. Retry stop after checking the logs.' }
+    if ($backend -and $Process.ExitCode -ne 0) { throw "Server exited with code $($Process.ExitCode). See $runtime." }
+}
+
+$backend = (Split-Path -Leaf $ProjectRoot) -eq 'src_backend'
+$port = if ($backend) { 28471 } else { 5173 }
+$url = if ($backend) { "ws://127.0.0.1:$port/ws/game" } else { "http://127.0.0.1:$port/" }
+$runtime = Join-Path $ProjectRoot 'build/run/windows'
+$record = Join-Path $runtime 'instance.json'
+[void][IO.Directory]::CreateDirectory($runtime)
+$lock = [IO.File]::Open((Join-Path $runtime 'manager.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    if (Test-Path -LiteralPath $record) {
+        $saved = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+        $instance = Get-Process -Id $saved.id -ErrorAction SilentlyContinue
+        # Pin the process handle before comparing its birth time or sending a signal.
+        if ($instance -and $instance.Handle -and $instance.StartTime.ToUniversalTime().Ticks.ToString() -eq $saved.started -and $instance.Path -eq $saved.path) {
+            if ($Action -eq 'run') { Write-Output "Already running: $url (PID $($instance.Id))"; return }
+            Stop-OwnedService $instance
+        }
+        Remove-Item -LiteralPath $record
+    }
+    if ($Action -eq 'stop') { Write-Output "Stopped: $url"; return }
+
+    $launch = @{
+        WorkingDirectory = $ProjectRoot
+        WindowStyle = 'Hidden'
+        PassThru = $true
+        RedirectStandardOutput = Join-Path $runtime 'stdout.log'
+        RedirectStandardError = Join-Path $runtime 'stderr.log'
+    }
+    if ($backend) {
+        $launch.FilePath = Join-Path $ProjectRoot 'build/release/bin/LycanMASX.exe'
+        if (-not (Test-Path -LiteralPath $launch.FilePath -PathType Leaf)) { throw 'Run scripts/build-release.ps1 first.' }
+    } else {
+        if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'node_modules/vite/bin/vite.js') -PathType Leaf)) { throw 'Run scripts/download-env.ps1 first.' }
+        $launch.FilePath = Find-FrontendNode
+        $env:Path = (Split-Path -Parent $launch.FilePath) + ';' + $env:Path
+        $launch.ArgumentList = 'node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort'
+    }
+    if (Test-Listener $port) { throw "Port $port is already in use by another instance." }
+    $instance = Start-Process @launch
+    try {
+        $identity = @{ id = $instance.Id; started = $instance.StartTime.ToUniversalTime().Ticks.ToString(); path = $instance.Path }
+        $identity | ConvertTo-Json | Set-Content -LiteralPath "$record.tmp" -Encoding UTF8
+        [IO.File]::Move("$record.tmp", $record)
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            if ($instance.HasExited) { throw "Startup failed (exit $($instance.ExitCode)). See $runtime." }
+            if (Test-Listener $port) { Write-Output "Running: $url (PID $($instance.Id))"; return }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Startup timed out. See $runtime."
+    } catch {
+        if (-not $instance.HasExited) { Stop-OwnedService $instance }
+        if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
+        throw
+    }
+} finally { $lock.Dispose() }

@@ -6,7 +6,7 @@ C++20 + CMake + VS Code 跨平台工程，支持 Windows、Linux 和 macOS。
 游戏服务端支持 6–16 人自定义模板、角色重牌和 27 个内置预设：4 个基础模板，以及 23 个常见扩展、觉醒和活动模板，
 包含观战、入座、准备、昼夜流程、技能连锁、结算与再次开局。
 文本聊天提供独立旁观入口、当前轮次发言和夜间互认狼人私聊；出局玩家完成本人的死亡技能、交徽和遗言后可在观战区收发消息，并接收最近 64 条仍保留的观战消息。空闲房间允许所有成员聊天。
-默认模板为 12 人标准场；请求格式、项目默认规则及 CTest 覆盖见 [游戏逻辑模块](src/GAME_LOGIC/README.md)。
+模板配牌与项目裁定见[游戏规则](src/GAME_LOGIC/RULES.md)。模块设计、请求格式和 CTest 覆盖见[游戏逻辑模块](src/GAME_LOGIC/README.md)。
 WebSocket 客户端从 `current_game` 恢复当前发言顺序和投票面板，从 `last_result` 展示上局名单与结算。公开日志提供技能、投票和警徽裁定。本人快照列出可执行的房间操作，私有事件按成员资格独立编号。[后端通信协议完整手册](BACKEND_PROTOCOL.md) · [连接与恢复消息样例](src/GAME_SYNC/PROTOCOL.md)
 
 ## 环境依赖
@@ -117,6 +117,7 @@ cd ./src_backend
 程序启动游戏执行层和 Drogon，默认在所有 IPv4 接口监听 `0.0.0.0:28471`，使用 8 个 I/O 线程。
 公网客户端连接 `ws://<服务器公网 IPv4 或域名>:28471/ws/game`，本机可用 `ws://127.0.0.1:28471/ws/game`。
 直接部署时，服务器防火墙和云安全组需允许测试客户端入站 TCP 28471。服务器位于 NAT 后时，还需将该端口转发至服务器。Ctrl+C 可清理并退出。
+在后端目录运行 `./scripts/run.ps1`（Windows）或 `bash ./scripts/run.sh`（Linux / macOS）可后台启动已有 Release 服务端。用对应的 `./scripts/stop.ps1` 或 `bash ./scripts/stop.sh` 请求正常停机并等待退出。[仓库根目录调用方式与日志位置](../README.md#后端开发环境)
 监听参数位于 `src/GAME_NET/game_server.hpp` 的 `ServerOptions`，时间参数位于
 `src/GAME_NET/game_protocol.hpp`。均为启动时选择的代码配置，不提供热更新或配置文件。
 

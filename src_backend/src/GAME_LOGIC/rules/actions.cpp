@@ -10,7 +10,7 @@ namespace game_logic {
                skill == SkillId::awakened_shoot || skill == SkillId::alchemical_antidote;
     }
 
-    bool Game::concealed_target_history() const noexcept {
+    bool Game::has_concealed_night_targets() const noexcept {
         // Use only the public deal schedule: even the absence of an actual swap is private.
         return std::any_of(night_steps_.begin(), night_steps_.end(), [](NightStep step) {
             return step == NightStep::exchange || step == NightStep::redirect || step == NightStep::devour;
@@ -24,19 +24,25 @@ namespace game_logic {
                    other->origin == (instance.origin == SkillOrigin::role ? SkillOrigin::granted : SkillOrigin::role);
         });
     }
-    bool Game::repeat_target_allowed(SeatId actor, const SkillState& instance, SeatId target) const {
+    bool Game::selection_allowed_by_history(SeatId actor, const SkillState& instance, SeatId selected) const {
         if (shares_merchant_targets(actor, instance)) {
-            if (instance.skill_id == SkillId::protect && player(actor).previous_guards.contains(target)) return false;
+            if (instance.skill_id == SkillId::protect && player(actor).previous_guards.contains(selected)) return false;
             for (const auto& other : player(actor).skills)
                 if (other->skill_id == instance.skill_id &&
                     (other->origin == SkillOrigin::role || other->origin == SkillOrigin::granted) &&
-                    other->last_used_night == state_.phase.night && other->previous_targets.contains(target)) return false;
+                    other->selections.last_successful_night[selected] == state_.phase.night) return false;
+            const auto [first, last] = intents_.equal_range(actor);
+            for (auto it = first; it != last; ++it) {
+                const auto& intent = *it->second;
+                if (intent.window_id != window() || intent.skill_id != instance.skill_id || !intent.selected_targets.contains(selected)) continue;
+                const auto source = intent.skill.lock();
+                if (source && (source->origin == SkillOrigin::role || source->origin == SkillOrigin::granted)) return false;
+            }
         }
         const auto& limits = *instance.parameters;
-        if (limits.once_per_target && instance.used_targets.contains(target)) return false;
-        return !limits.target_cooldown_nights || !instance.last_used_night ||
-               state_.phase.night - *instance.last_used_night > limits.target_cooldown_nights ||
-               !instance.previous_targets.contains(target);
+        if (limits.once_per_target && instance.selections.used_targets.contains(selected)) return false;
+        const auto last_success = instance.selections.last_successful_night[selected];
+        return !limits.target_cooldown_nights || !last_success || state_.phase.night - last_success > limits.target_cooldown_nights;
     }
     bool Game::team_target_allowed(SeatId effective) const {
         return alive(effective) && !player(effective).delayed_until_day && (!mist_targets_.count || mist_targets_.contains(effective));
@@ -77,7 +83,7 @@ namespace game_logic {
             const auto count = 4 - instance->remaining_uses.value_or(3);
             std::vector<SeatId> helpers;
             for (const auto& [seat, unused] : seats_) {
-                if (alive(seat) && (concealed_target_history() || !instance->used_helpers.contains(seat))) helpers.push_back(seat);
+                if (alive(seat) && !instance->selections.used_helpers.contains(seat)) helpers.push_back(seat);
             }
             if (helpers.size() < static_cast<std::size_t>(count)) return {};
             std::copy_n(helpers.begin(), count, probe.helpers.seats.begin());
@@ -159,25 +165,14 @@ namespace game_logic {
         if (action.targets.count > MAX_PLAYERS || action.targets.count < (preview && policy.min_targets ? 1 : policy.min_targets) || action.targets.count > policy.max_targets) return CommandError::invalid_target;
         const bool concealed = action.skill_id == SkillId::wolf_attack
                                    ? std::ranges::find(night_steps_, NightStep::exchange) != night_steps_.end()
-                                   : concealed_target_history();
+                                   : has_concealed_night_targets();
         for (std::uint8_t index = 0; index < action.targets.count; ++index) {
             const auto selected = action.targets.seats[index];
             if (!seats_.contains(selected) || (!policy.allow_self && selected == actor)) return CommandError::invalid_target;
             if (!policy.allow_eliminated && !valid_skill_target(action.skill_id, selected)) return CommandError::invalid_target;
             for (std::uint8_t previous = 0; previous < index; ++previous)
                 if (!policy.allow_duplicates && action.targets.seats[previous] == selected) return CommandError::invalid_target;
-            const bool native_inspection = action.skill_id == SkillId::inspect_alignment && instance->origin == SkillOrigin::role && instance->origin_role == RoleId::seer;
-            if ((action.skill_id == SkillId::exchange_targets || native_inspection) && instance->selected_used.contains(selected)) return CommandError::invalid_target;
-            if (phase() == Phase::night_actions && shares_merchant_targets(actor, *instance)) {
-                const auto [first, last] = intents_.equal_range(actor);
-                if (std::any_of(first, last, [&](const auto& entry) {
-                        const auto& intent = *entry.second;
-                        const auto source = intent.skill.lock();
-                        return intent.window_id == window() && intent.skill_id == action.skill_id && source &&
-                               (source->origin == SkillOrigin::role || source->origin == SkillOrigin::granted) && intent.selected_targets.contains(selected);
-                    })) return CommandError::invalid_target;
-            }
-            if (!concealed && !repeat_target_allowed(actor, *instance, selected)) return CommandError::invalid_target;
+            if (!selection_allowed_by_history(actor, *instance, selected)) return CommandError::invalid_target;
             if (action.skill_id == SkillId::transfer_claw && !player(actor).known_wolves.contains(selected)) return CommandError::invalid_target;
             if (!concealed && player(selected).delayed_until_day &&
                 (action.skill_id == SkillId::wolf_attack || action.skill_id == SkillId::charm || action.skill_id == SkillId::disrupt_wolves)) return CommandError::invalid_target;
@@ -203,7 +198,7 @@ namespace game_logic {
             std::set<SeatId> unique;
             for (std::uint8_t index = 0; index < action.helpers.count; ++index) {
                 const auto helper = action.helpers.seats[index];
-                if (!alive(helper) || (!concealed && instance->used_helpers.contains(helper)) || !unique.insert(helper).second) return CommandError::invalid_target;
+                if (!alive(helper) || instance->selections.used_helpers.contains(helper) || !unique.insert(helper).second) return CommandError::invalid_target;
             }
         }
         if (action.skill_id == SkillId::retaliate_against_voters &&

@@ -36,8 +36,13 @@ namespace game_logic {
          * @return Started match, or null without publishing a partially created match.
          */
         static std::shared_ptr<Game> create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error) noexcept;
-        /** @brief Execute an authorized intent. @param command Trusted actor/time with untrusted action fields. @return Exact outcome; failed validation consumes nothing. */
-        CommandResult process_command(const PlayerCommand& command) noexcept;
+        /**
+         * @brief Execute an authorized intent in its arrival window.
+         * @param command Trusted actor and receipt time with untrusted action fields.
+         * @param processed_at Worker time for opening subsequent windows. Omit for synchronous execution at receipt.
+         * @return Exact outcome; failed validation consumes nothing.
+         */
+        CommandResult process_command(const PlayerCommand& command, std::optional<TimePoint> processed_at = {}) noexcept;
         /** @brief Route public speech, pack chat or invitation-scoped helper chat. @param command Trusted actor/time and untrusted text/envelope. @return Delivery audience on success; failures consume no sequence or skill resource. */
         ChatResult process_chat(const GameChatCommand& command) noexcept;
         /** @brief Apply due defaults without inventing player reasoning. @param now Monotonic observation time. */
@@ -90,6 +95,7 @@ namespace game_logic {
         // A pass declines the remaining instances; an already submitted instance may need a new target.
         std::map<SeatId, std::set<std::uint64_t>> passed_;
         std::optional<SeatId> wolf_target_;
+        std::optional<SeatId> selected_wolf_target_;
         bool raven_unlocked_this_night_ = false;
         std::set<SeatId> candidates_;
         std::set<SeatId> registered_;
@@ -145,8 +151,12 @@ namespace game_logic {
             std::uint16_t due_night = 0;
         };
         struct Collaboration {
+            struct Response {
+                SeatId selected_seat;
+                Choice choice = Choice::none;
+            };
             std::shared_ptr<const SkillInvocation> invocation;
-            std::map<SeatId, Choice> responses;
+            std::map<SeatId, Response> responses; // Keyed by the player who actually receives the invitation.
             DecisionId decision_id{};
         };
         // Night inputs stay available across an independent departure batch until the night closes.
@@ -315,8 +325,8 @@ namespace game_logic {
         };
         std::optional<SkillOptions> skill_options(SeatId actor, const std::shared_ptr<SkillState>& instance) const;
         CommandError pass_error(SeatId actor) const;
-        bool concealed_target_history() const noexcept;
-        bool repeat_target_allowed(SeatId actor, const SkillState& instance, SeatId target) const;
+        bool has_concealed_night_targets() const noexcept;
+        bool selection_allowed_by_history(SeatId actor, const SkillState& instance, SeatId selected) const;
         bool shares_merchant_targets(SeatId actor, const SkillState& instance) const;
         bool team_target_allowed(SeatId effective) const;
         bool team_attack_allowed() const;

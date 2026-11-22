@@ -44,6 +44,7 @@ namespace game_logic {
         const auto id = invocation.skill_id;
         const auto target = invocation.targets.seats[0];
         game.wolf_target_ = target;
+        game.selected_wolf_target_ = invocation.selected_targets.seats[0];
         game.add_damage(actor, target, DeathCause::wolf_attack, id);
         return {CommandError::none, true};
     }
@@ -77,13 +78,13 @@ namespace game_logic {
     }
 
     CommandResult BuiltinSkillEffects::propose_poison(Game& game, const SkillInvocation& invocation) {
-        const auto instance = invocation.skill.lock();
         Game::Collaboration collaboration;
         collaboration.invocation = std::make_shared<SkillInvocation>(invocation);
         for (std::uint8_t index = 0; index < invocation.helpers.count; ++index) {
-            const auto helper = invocation.helpers.seats[index];
-            if (!game.alive(helper) || instance->used_helpers.contains(helper)) return {CommandError::none, false};
-            collaboration.responses.emplace(helper, Choice::none);
+            const auto recipient = invocation.helpers.seats[index];
+            if (!game.alive(recipient)) return {CommandError::none, false};
+            // Each swap is its own inverse. Freeze the invitation's original seat for the eventual reply.
+            collaboration.responses.emplace(recipient, Game::Collaboration::Response{game.exchanged_target(recipient)});
         }
         game.collaborations_.push_back(std::move(collaboration));
         return {CommandError::none, true};

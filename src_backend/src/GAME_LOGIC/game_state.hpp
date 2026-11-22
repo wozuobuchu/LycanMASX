@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -32,12 +34,32 @@ namespace game_logic {
         SIZE                 // Number of entries; not a valid value.
     };
 
+    /** @brief Original seats selected by one holder of one skill. */
+    struct SkillSelectionHistory {
+        SeatTargets previous_targets;
+        std::optional<std::uint16_t> last_selected_night;
+        SeatTargets used_targets;
+        SeatTargets used_helpers;
+        // Night numbers start at one. Failed effects leave the last success for each seat intact.
+        std::array<std::uint16_t, MAX_PLAYERS> last_successful_night{};
+
+        /**
+         * @brief Record a successful selection for this holder.
+         * @param seat Original, validated seat.
+         * @param night Night number of the successful action.
+         * @param once_per_target Whether this selection also consumes lifetime eligibility.
+         */
+        constexpr void record_success(SeatId seat, std::uint16_t night, bool once_per_target) noexcept {
+            last_successful_night[seat] = night;
+            if (once_per_target) used_targets.remember(seat);
+        }
+    };
+
     /** @brief Resources for one skill object; distinct objects may have the same skill ID. */
     struct SkillState {
         std::uint64_t instance_id{}; // Internal settlement order.
         std::uint64_t wire_id{};
         RoleId origin_role = RoleId::invalid;
-        SeatTargets used_helpers;
         SkillId skill_id = SkillId::invalid;
         SkillOrigin origin = SkillOrigin::role;
         std::optional<SeatId> granted_by;
@@ -48,13 +70,8 @@ namespace game_logic {
         std::uint16_t uses_in_window = 0;
         std::optional<WindowId> last_used_window;
         std::optional<std::uint16_t> last_used_night;
-        SeatTargets previous_targets;
-        // The effect history follows the skill's resources. The visible history belongs to its holder.
-        SeatTargets selected_previous;
-        SeatTargets selected_used;
-        std::optional<std::uint16_t> last_selected_night;
-        // Distinct targets consumed by this instance for SkillParameters::once_per_target.
-        SeatTargets used_targets;
+        SeatTargets previous_effect_targets;
+        SkillSelectionHistory selections;
         // Whether this skill entry is currently suppressed.
         bool suppressed = false;
         std::optional<std::uint32_t> disabled_from_night;
@@ -116,6 +133,8 @@ namespace game_logic {
         std::optional<std::uint64_t> last_command_sequence;
         // Each instance has its own object; moving list entries does not move skill state.
         std::vector<std::shared_ptr<SkillState>> skills;
+        // The original instance ID survives loan returns and distinguishes duplicate native skills.
+        std::map<std::uint64_t, SkillSelectionHistory> borrowed_selections;
         std::vector<Knowledge> knowledge;
         std::optional<WolfAttackKnowledge> wolf_attack_knowledge;
     };

@@ -163,7 +163,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `use_skill.skill, source, skill_instance_id` | 用 key 显示技能名，用来源区分同名实例。实例 ID 在本局唯一，重连后稳定，只能使用本人持有的实例。提交 `skill_instance_id`，不发 `skill/source`。 |
 | `min_targets, max_targets, candidates` | 在候选座号中选取满足数量范围的不同座位。零目标技能也发 `targets:[]`。仅提交选中的目标。 |
 | `selected_skills` | 商人赠技能：从 `inspect_alignment/poison/protect` 中按返回列表选一项，提交单数 `selected_skill`。 |
-| `helper_count, helpers` | 协作毒药：从可用协助者中选足指定数量的不同座号，发 `helpers`。收到协作邀请的人会在后续独立窗口答复。 |
+| `helper_count, helpers` | 协作毒药从候选中选足指定数量的不同座号，发 `helpers`。实际收到邀请的人在独立窗口答复。明确同意或拒绝后，提议者原选的协助座号从后续候选中移除。 |
 | `decision.choices, decision_id` | 提交选中的单个 `choice`。有 `reject` 时，拒绝统一发 `"choice":"reject","targets":[]`。接受开枪、移交警徽或炼金救援，按给定数量及候选选座。决策描述有时也带 `skill/source/skill_instance_id` 供展示，答复仍用 `decision_id`。 |
 | 方向或无目标决策 | 警长发言顺序、巡猎方向从 `clockwise`（顺时针）、`counterclockwise`（逆时针）选择，发空 targets。协作、王子重投或河豚反击从 `accept/reject`（同意／放弃）选，发空 targets。以本项 `choices` 为准。 |
 | 协作邀请中的 `target, helpers` | 向本人显示本次被选目标及协助者。回复只提交决策 ID、选择和空目标数组。施术者或实际目标永久离场时，该邀请从 `actions` 移除。同一窗口内提交旧 ID 返回 `wrong_phase`，其他邀请仍可答复。 |
@@ -298,7 +298,9 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `wolf_attack_votes` | 可选数组。普通狼刀窗口内，具有存活互认队友时可见队友的 `{seat,target}`。target 为 Seat 或 null（明确放弃）。未行动者没有记录。无记录时数组可空，失去资格或换窗后省略。本人选择看 submitted。 |
 | `submitted[]` | 局中本人本窗的已提交项。夜间技能含 `action:"use_skill", skill, targets`，依实例可附 `source, skill_instance_id, selected_skill, helpers`。放弃含 `action:"pass", scope:"remaining"`。选票为 `action:"vote", target`。协作答复为 `action:"decision", decision_id, choice`。切窗清除旧提交面板。 |
 
-`previous_targets` 记录上次结算时原选的席位，包括因隐藏条件落空的选择。`used_targets` 记录逐目标限次技能已生效的原选席位。普通狼刀选择或明确放弃会更新本人及存活互认队友。个人票、其他夜间技能及协作答复通常只更新本人。切窗、公开候选变化、成员变更和终局会更新全房。
+`previous_targets` 记录上次结算时原选的席位，包括因隐藏条件落空的选择。`used_targets` 记录逐目标限次技能已生效的原选席位。协作毒在全员同意并施毒后才登记原选施毒座位的限次或冷却。本人因逐座限次、同夜重复或连续夜晚限制而禁选的座位会从候选中移除，直接提交返回 `invalid_target`。换位或反射使多个合法选择命中同一人时，各自生效。借牌时判重记录的归属待定，当前再次借用同一原技能会沿用借用者自己的选座记录。
+
+普通狼刀选择或明确放弃会更新本人及存活互认队友。个人票、其他夜间技能及协作答复通常只更新本人。切窗、公开候选变化、成员变更和终局会更新全房。
 
 **结算页。** 读公开 `last_result.outcome.event = "game_ended"`。原因 `victory` 为正常胜利，含 `winning_factions: 整数[], winning_players: ID[], cards: {seat,user_id,role}[]`，此处 role 是发牌时的底牌。以本人 ID 是否在 `winning_players` 中判断个人胜负。其他原因仅附原因码：`administrator_abort` 管理员中止、`room_closed` 房间关闭、`no_participants` 全部参赛成员离开、`resource_failure` 服务端结算失败。关房会另行解除成员绑定，前端应能直接返回大厅。
 
@@ -574,7 +576,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `wolf_attack` | 狼刀 | 主动技能 | 投一名夜袭目标，团队在关窗时结算。 |
 | `self_destruct` | 自爆 | 主动技能 | 在允许的发言窗亮牌、自爆并打断当日流程。 |
 | `inspect_alignment` | 查验阵营 | 主动技能 | 私下获知所选座位的查验阵营。 |
-| `inspect_role` | 查验身份 | 主动技能 | 私下获知展示身份，同一实例不能重复查同一有效目标。 |
+| `inspect_role` | 查验身份 | 主动技能 | 私下获知实际受术者的展示身份。每名持有人用同一原技能对每个原选座号限验一次。 |
 | `antidote` | 解药 | 主动技能 | 从本人可救刀口中选目标，自救资格取决于房规。 |
 | `poison` | 毒药 | 主动技能 | 选择施毒目标。 |
 | `shoot` | 开枪 | 决策响应 | 在允许的死亡响应窗口指定目标。 |
