@@ -1,0 +1,225 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="spark" d="M0-5 1.4-1.4 5 0 1.4 1.4 0 5-1.4 1.4-5 0-1.4-1.4Z" fill="currentColor" stroke="none"/>
+    <g id="eye">
+      <path d="M5 24q19-22 38 0-19 20-38 0Z"/><circle cx="24" cy="24" r="6.8"/>
+      <circle cx="24" cy="24" r="2.8" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="rose">
+      <path d="m24 7 9 3 5 7-2 9-7 6-9 1-9-6-2-9 5-7Z" fill="currentColor" fill-opacity=".18"/>
+      <path d="m14 11 1 12 8 5 8-4 2-8-8-4-8 5 2 6 7 1 2-5-5-2m13 9-5-2m-7-17 1 5m-14 15 4-4"/>
+    </g>
+    <g id="vial">
+      <path d="M19 6h10v4H19Zm2 4v9L12 32q-4 8 4 8h16q8 0 4-8l-9-13v-9"/>
+      <path d="M16 27q4-2 8 0t8 0l4 7q2 5-4 5H16q-6 0-4-5Z" fill="currentColor" fill-opacity=".35" stroke="none"/>
+      <path d="M16 28q4-3 8 0t8 0"/>
+    </g>
+    <g id="book">
+      <path d="M5 17q10-3 19 4 9-7 19-4v18q-10-2-19 5-9-7-19-5Z"/>
+      <path d="M24 21v19m-15-18q6 0 11 4m8 0q5-4 11-4m-30 5q6 0 11 4m8 0q5-4 11-4" stroke-width="1.3"/>
+    </g>
+    <g id="crown">
+      <path d="m6 14 10 7 8-14 8 14 10-7-5 21H11Z" fill="currentColor" fill-opacity=".23"/>
+      <path d="M11 30h26m-24 9h22m-13-15 2-4 2 4-2 3Z"/>
+    </g>
+    <g id="fox-head">
+      <path d="m6 8 12 8q6-3 12 0L42 8l-2 17 3 4-8 2-11 11-11-11-8-2 3-4Z"/>
+      <path d="m10 13 6 5-5 2Zm28 0-6 5 5 2Zm-25 10 8 4-2 3-5-3Zm22 0-8 4 2 3 5-3Zm-14 11h6l-3 5Z" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="hourglass">
+      <path d="M12 7h24m-24 34h24M15 8c0 9 2 12 9 16-7 4-9 7-9 16m18-32c0 9-2 12-9 16 7 4 9 7 9 16"/>
+      <path d="M18 13h12q-1 5-6 8-5-3-6-8Zm-1 24 7-7 7 7Z" fill="currentColor" stroke="none"/>
+    </g>
+    <path id="crescent" d="M34 6a19 19 0 1 0 8 28A19 19 0 0 1 34 6Z" fill="currentColor" stroke="none"/>
+  </defs>
+  <symbol id="villager" viewBox="0 0 48 48">
+    <path fill="currentColor" stroke="none" d="M23 22q-8-9 1-18 6 10-1 18Zm1 6q1-12 14-16-2 12-14 16Zm-3 0Q10 26 7 15q12 2 14 13Zm2 9q1-11 14-15-1 12-14 15Zm-3-1Q9 35 6 24q11 1 14 12Z"/>
+    <path d="M24 18q0 17-6 25"/>
+  </symbol>
+  <symbol id="werewolf" viewBox="0 0 48 48">
+    <path fill="currentColor" stroke="none" fill-rule="evenodd" d="m5 6 13 8 6-2 6 2 13-8-3 17 4 9-7-3-4 8-9 7-9-7-4-8-7 3 4-9Zm4 5 6 5-4 2Zm30 0-6 5 4 2ZM12 22l9 4-3 3-5-4Zm24 0-9 4 3 3 5-4Zm-16 12h8l-4 5Z"/>
+  </symbol>
+  <symbol id="seer" viewBox="0 0 48 48">
+    <use href="#eye"/><use href="#spark" x="24" y="7"/><path d="m13 35-2 3m13-2v5m11-6 2 3"/>
+  </symbol>
+  <symbol id="witch" viewBox="0 0 48 48">
+    <use href="#vial"/><path d="m7 11 .9 2.2L10 14l-2.1.8L7 17l-.9-2.2L4 14l2.1-.8Z" fill="currentColor" stroke="none"/>
+    <path d="M30 7q6-4 10-1-3 5-9 5"/><circle cx="22" cy="32" r="1.3" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="hunter" viewBox="0 0 48 48">
+    <path d="M10 10q23-5 28 28L10 10Zm-4 32L39 7m-9 3 10-4-3 10m-24 16-6 2-1 8 8-3"/>
+    <path d="M13 11q16 3 22 21" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="fool" viewBox="0 0 48 48">
+    <path d="M11 25Q8 11 3 18q2-14 12-9 4 2 6 9Q25 1 36 7q5 3 7 10-8-6-10 5Z" fill="currentColor" fill-opacity=".25"/>
+    <circle cx="4" cy="19" r="2" fill="currentColor"/><circle cx="43" cy="18" r="2" fill="currentColor"/>
+    <path d="m12 26 23-3q2 12-9 19-10-2-14-16Z"/><path d="m16 29 4 1m7-2 4-2m-11 9q5 3 10-3"/>
+  </symbol>
+  <symbol id="guard" viewBox="0 0 48 48">
+    <path d="M24 4q8 6 17 7v11q-1 12-17 22Q8 34 7 22V11q9-1 17-7Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="M24 10q5 4 11 5v7q-1 8-11 15Z" fill="currentColor" stroke="none"/><path d="M12 16v6q1 7 7 11" stroke-width="1.4"/>
+  </symbol>
+  <symbol id="wolf_king" viewBox="0 0 48 48">
+    <use href="#crown" transform="translate(0 -3)"/><path d="m14 34 2 8 5-8m6 0 5 8 2-8" fill="currentColor" stroke="none"/>
+    <circle cx="6" cy="10" r="1.6" fill="currentColor"/><circle cx="42" cy="10" r="1.6" fill="currentColor"/>
+  </symbol>
+  <symbol id="white_wolf_king" viewBox="0 0 48 48">
+    <path d="m9 6 5 3 3-6 3 6 5-3-2 7H11Z" fill="currentColor" fill-opacity=".25" stroke-width="1.5"/>
+    <path d="M6 40q4-7 6-13l-5 3 8-11 1-5 6 4 4-5 2 6 7-2 7-6 3 1-2 6-8 6-6 2 5-1-3 4-6 3-5 11-2-5-9 5 4-9Z M25 21l7-1-5 4Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>
+  </symbol>
+  <symbol id="knight" viewBox="0 0 48 48">
+    <path d="m8 40 10-10m-5-5 10 10M16 26 34 8l7-2-2 8-18 18Z" fill="currentColor" fill-opacity=".18"/>
+    <path d="m21 26 14-14m-29 27 3 3m0-28 9 2-1 5M29 34l4 3 7-8" stroke-width="1.4"/>
+  </symbol>
+  <symbol id="dream_weaver" viewBox="0 0 48 48">
+    <circle cx="24" cy="19" r="13"/><path d="m24 6 11 20-22-1Zm-12 7 24 1-12 18Z" stroke-width="1.3"/>
+    <path d="M14 29v8m10-5v6m9-10v7m-19-1q-7 2-6 9 7-2 6-9Zm10 1q-4 3-2 8 5-4 2-8Zm9-2q6 1 6 8-6-1-6-8Z" fill="currentColor" fill-opacity=".6"/>
+  </symbol>
+  <symbol id="gravekeeper" viewBox="0 0 48 48">
+    <path d="M10 37V20a14 14 0 0 1 28 0v17Z" fill="currentColor" fill-opacity=".17"/>
+    <path d="M7 37h34v5H7Zm17-24v11m-5-7h10m-12 12h14"/><path d="M8 32q-6-6-4-12m2 7 4-2" stroke-width="1.3"/>
+  </symbol>
+  <symbol id="wolf_beauty" viewBox="0 0 48 48">
+    <use href="#rose"/><path d="M24 32q1 6-3 11m3-7q-8 0-10-5 6-1 10 5Zm0-1q5-6 12-5-4 6-12 5Z" fill="currentColor" fill-opacity=".42"/>
+  </symbol>
+  <symbol id="nightmare" viewBox="0 0 48 48">
+    <path d="M40 17Q34 5 22 8 8 10 8 24q0 8 5 12l-2 7 7-5 3 6 4-8q10-1 13-10-9 8-19 1-7-5 0-11 8-6 21 1Z" fill="currentColor" fill-opacity=".22"/>
+    <path d="M17 21q10-11 23-1-11 12-23 1Z"/><path d="m28 17-1 7" stroke-width="2.8"/>
+  </symbol>
+  <symbol id="gargoyle" viewBox="0 0 48 48">
+    <path d="m21 19-9-9-8-3 2 15 7 4-1-6 7 10m8-11 9-9 8-3-2 15-7 4 1-6-7 10" fill="currentColor" fill-opacity=".25"/>
+    <path d="m17 20-1-9 7 5 6-4-1 9 5 7-4 7H18l-4-7Zm-4 16h22l3 5H10Z"/><path d="m20 24 3 2m5-2-2 2"/>
+  </symbol>
+  <symbol id="dark_knight" viewBox="0 0 48 48">
+    <path d="M11 38q0-9 9-16l-8 1-5-5 12-5 3-7 4 6 6-3q7 7 6 21l3 8Z" fill="currentColor" fill-opacity=".22"/>
+    <path d="M11 38h30v4H9Zm17-24q5 8 5 17m-18-13 3-1" stroke-width="1.6"/><path d="m8 10 2-5 2 5-2 4Z" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="red_moon_apostle" viewBox="0 0 48 48">
+    <path d="M30 7a14 14 0 1 0 9 20A14 14 0 0 1 30 7Z" fill="currentColor" stroke="none"/>
+    <path d="m15 28-7 9 8-1 2 7 6-10 5 10 2-7 9 1-8-9"/><path d="M35 7v9m-4-5h8"/>
+  </symbol>
+  <symbol id="demon_hunter" viewBox="0 0 48 48">
+    <path d="M5 12q11-1 19 7 8-8 19-7l-7 14-12-4-12 4Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="m6 13 18 8 18-8M24 7v30m-4-25 4-7 4 7m-8 19 4 5 4-5m-8 8 4 4 4-4"/>
+  </symbol>
+  <symbol id="pure_white_maiden" viewBox="0 0 48 48">
+    <path d="M24 5q8 9 4 18 5-7 14-8-3 13-15 15-1 6 6 12H16q7-6 6-12Q9 28 6 15q9 1 14 8-3-9 4-18Z" fill="currentColor" fill-opacity=".22"/>
+    <path d="M24 12v20m-10-11 7 6m13-6-7 6m-8 10h10"/>
+  </symbol>
+  <symbol id="wolf_witch" viewBox="0 0 48 48">
+    <path d="m11 32 9-18 13-9-4 12 7 15Z" fill="currentColor" fill-opacity=".24"/>
+    <path d="M5 33q16-9 35-2l3 4q-18 6-38 1ZM16 24l17-3m-12 2 3 4 4-6"/><path d="m17 38 3 5 2-5m8-1 3 5 2-6" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="order_prince" viewBox="0 0 48 48">
+    <path d="m9 13 7 2 5-7 5 7 7-3-2 9H12Z" fill="currentColor" fill-opacity=".3"/>
+    <path d="M8 28h32m-27-5v16m10-16v16m10-16v16M9 40h28"/><circle cx="13" cy="28" r="2.3" fill="currentColor"/><circle cx="23" cy="33" r="2.3" fill="currentColor"/><circle cx="33" cy="25" r="2.3" fill="currentColor"/>
+  </symbol>
+  <symbol id="time_wolf_consort" viewBox="0 0 48 48">
+    <use href="#hourglass"/><path d="M9 13Q4 18 5 25m-3-4 3 6 4-5m31 13q5-6 3-13m3 5-3-7-4 5" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="alchemist" viewBox="0 0 48 48">
+    <path d="M16 6h16m-12 1v12L7 37q-2 4 3 4h28q5 0 3-4L28 19V7"/>
+    <path d="M13 31q6-4 12-1t10 0l6 9H7Z" fill="currentColor" fill-opacity=".3" stroke="none"/>
+    <path d="M13 31q6-4 12-1t10 0m-14-6q4-5 9-3"/><circle cx="23" cy="34" r="1.7" fill="currentColor"/>
+  </symbol>
+  <symbol id="raven_claw_wolf" viewBox="0 0 48 48">
+    <path fill="currentColor" stroke="none" d="M5 33q8-9 10-16 2-8 10-10 8-2 13 4l7 3-9 3q-4 11-15 15l-8 8 2-8-9 6 5-7Z"/>
+    <path d="m14 37 13-8m-6 12 13-13m-4 13 7-9" stroke-width="1.6"/><circle cx="31" cy="11" r="1.5" fill="#634958" stroke="none"/>
+  </symbol>
+  <symbol id="day_scholar" viewBox="0 0 48 48">
+    <use href="#book" transform="translate(0 4)"/><path d="M17 19a7 7 0 0 1 14 0m-7-15v4m-13 2 3 3m20 0 3-3M6 18h5m26 0h5"/>
+  </symbol>
+  <symbol id="night_mentor" viewBox="0 0 48 48">
+    <use href="#book" transform="translate(0 4)"/><use href="#crescent" transform="translate(13 1) scale(.42)"/><use href="#spark" transform="translate(35 10) scale(.7)"/>
+  </symbol>
+  <symbol id="light_count" viewBox="0 0 48 48">
+    <path d="M24 5q3 7 10 10l-3 5H17l-3-5q7-3 10-10ZM12 21h24m-21 0 3 15h12l3-15m-17 17h16m-11 3h6"/>
+    <path d="M24 22q7 8 0 12-7-4 0-12Z" fill="currentColor" stroke="none"/><path d="m6 20 4 1m28 0 4-1m-34 12 4-2m24 0 4 2" stroke-width="1.4"/>
+  </symbol>
+  <symbol id="sun_devouring_maid" viewBox="0 0 48 48">
+    <circle cx="23" cy="24" r="13"/><path d="M28 12a13 13 0 0 0 0 24 13 13 0 0 1 0-24Z" fill="currentColor"/>
+    <path d="M23 4v4m0 32v4M3 24h4m31 0h5M8 9l3 3m23 24 3 3M8 39l3-3"/><path d="m32 10 6-4-1 7 6 2-8 4Z" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="magician" viewBox="0 0 48 48">
+    <path d="m6 15 13-6 10 23-13 6ZM20 12l15-3 6 25-14 3Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="m8 41 24-23m-5 2 3 3"/><use href="#spark" transform="translate(34 14) scale(.7)"/><use href="#spark" transform="translate(40 6) scale(.55)"/>
+  </symbol>
+  <symbol id="miracle_merchant" viewBox="0 0 48 48">
+    <path d="m7 19 17-7 17 7-17 8Zm0 0v15l17 7 17-7V19m-17 8v14m-8-18 16-7m0 7v6"/>
+    <path d="M24 13q-11 1-12-4 0-5 6-3 4 2 6 7Zm0 0q11 1 12-4 0-5-6-3-4 2-6 7Z" fill="currentColor" fill-opacity=".28"/>
+  </symbol>
+  <symbol id="lonely_maiden" viewBox="0 0 48 48">
+    <path d="M24 5q6 6 13 8l-2 9q-3 9-11 15-8-6-11-15l-2-9q7-2 13-8Z"/>
+    <path d="M24 28c-9-5-7-13-2-10l2 2 2-2c5-3 7 5-2 10Z" fill="currentColor" stroke="none"/><path d="m19 33-4 10 7-4 4 4 3-10"/>
+  </symbol>
+  <symbol id="mirror_maiden" viewBox="0 0 48 48">
+    <ellipse cx="25" cy="18" rx="13" ry="14" fill="currentColor" fill-opacity=".15"/>
+    <ellipse cx="25" cy="18" rx="9.4" ry="10.5"/><path d="m16 29-8 11q0 4 4 3l9-12m2-12 6-7m-5 12 5-6"/>
+  </symbol>
+  <symbol id="awakened_hidden_wolf" viewBox="0 0 48 48">
+    <path d="M5 12q10-3 19 2 8-5 19-2l-4 12q-4 7-10 5l-5-5-5 5q-7 2-11-5Z" fill="currentColor" fill-opacity=".2"/>
+    <path d="m10 17 9 3-3 3-5-2Zm28 0-9 3 3 3 5-2Z" fill="currentColor" stroke="none"/>
+    <path d="m13 29 4 8 6-3 6 6 7-11m-13 5 1 8"/><use href="#spark" transform="translate(24 7) scale(.7)"/>
+  </symbol>
+  <symbol id="awakened_fool" viewBox="0 0 48 48">
+    <path d="M5 11q8 5 17 2v12q-2 7-8 10-7-3-9-12Z" fill="currentColor" fill-opacity=".28"/>
+    <path d="m9 20 3 1m4 0 3-2m-10 7q5 5 9 0"/>
+    <path d="M25 18q9 2 17-4l-1 14q-2 8-9 13-7-3-9-10m6-6 3-1m3-1 3-2m-10 13q4-5 8-4"/><use href="#spark" transform="translate(34 7) scale(.72)"/>
+  </symbol>
+  <symbol id="night_noble" viewBox="0 0 48 48">
+    <path d="M9 7h30l-3 12q-3 9-12 10-9-1-12-10Zm15 22v9m-10 4 4-4h12l4 4Z"/>
+    <path d="M12 15q6-3 13 0t12-1q-2 11-13 14-10-2-12-13Z" fill="currentColor" fill-opacity=".35" stroke="none"/>
+    <path d="M19 12h10m-6 5-2 4 3 3 3-3-2-4Z" stroke-width="1.3"/>
+  </symbol>
+  <symbol id="awakened_seer" viewBox="0 0 48 48">
+    <use href="#eye" transform="translate(-1 -6) scale(.78)"/><use href="#eye" transform="translate(12 16) scale(.78)"/>
+    <path d="m8 27 3 5 5 1m17-19 5 2 2 5"/><use href="#spark" transform="translate(36 7) scale(.7)"/>
+  </symbol>
+  <symbol id="scent_phantom" viewBox="0 0 48 48">
+    <path d="M17 41q-4-5-3-11 0-5 6-9l5-5q4-5 1-10 8 3 8 10 0 6-6 10l-6 5q-5 5-2 10" fill="currentColor" fill-opacity=".2"/>
+    <path d="M8 33q-3-7 2-12l7-7q4-5 2-9m10 37q-2-6 4-11l4-4q5-5 3-10"/><use href="#spark" transform="translate(38 8) scale(.6)"/>
+  </symbol>
+  <symbol id="awakened_wolf_king" viewBox="0 0 48 48">
+    <path d="m7 11 10 5 7-10 7 10 10-5-4 12H11Z" fill="currentColor" fill-opacity=".28"/>
+    <path d="M10 39q2-10 9-15l-4 13Zm10 4q1-12 10-21l-4 17Zm11-2q2-11 10-17l-5 14Z" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="awakened_witch" viewBox="0 0 48 48">
+    <path d="M5 25h38l-3 9q-4 8-16 8T8 34Zm-1-3h40m-30 16-3 5m23-5 3 5" fill="currentColor" fill-opacity=".2"/>
+    <path d="M12 19q-5-5 0-9m10 8q-6-6 0-13m9 15 8-13"/><circle cx="28" cy="11" r="1.5"/><circle cx="17" cy="31" r="1.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="awakened_hunter" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="14.3"/><path d="M24 4v7m0 26v7M4 24h7m26 0h7"/>
+    <path d="m33 13-6 15-13 7 6-15Z" fill="currentColor" fill-opacity=".3"/><path d="m20 20 7 8m-3-4 9-11"/><circle cx="24" cy="24" r="1.8" fill="currentColor"/>
+  </symbol>
+  <symbol id="awakened_wolf_beauty" viewBox="0 0 48 48">
+    <path d="M24 25Q9 4 5 10q-2 11 10 17-11 1-7 9 8 6 16-7 8 13 16 7 4-8-7-9 12-6 10-17-4-6-19 15Z" fill="currentColor" fill-opacity=".24"/>
+    <path d="m13 16 8 9m14-9-8 9m-11 5-4 3m20-3 4 3m-12-8v12m0-15q-1-8-5-10m5 10q1-8 5-10"/><use href="#spark" transform="translate(24 8) scale(.65)"/>
+  </symbol>
+  <symbol id="alpaca" viewBox="0 0 48 48">
+    <path d="m9 37 7-4 1-13q-4-4-1-8 1-7 3-8l4 8h4l4-8 2 10q4 3 3 7l4 3-2 5-8 1-3 11H13Z" fill="currentColor" fill-opacity=".22"/>
+    <path d="M16 15q3-4 6-1 3-5 6-1 3-3 6 0m-14 9q3 1 5-2m5 6 4 1m-18 8 4 4 4-2m7-18h1"/><circle cx="31" cy="20" r="1.2" fill="currentColor"/>
+  </symbol>
+  <symbol id="white_cat" viewBox="0 0 48 48">
+    <path d="M13 38q1-10 6-15l-3-5 1-11 7 5 6-1 6-5 1 12q-1 6-6 8 5 4 5 12h-8" fill="currentColor" fill-opacity=".2"/>
+    <path d="M34 38H18Q6 39 6 29q0-7 5-9 4-1 4 2-5 3-4 7 1 5 7 4"/><path d="m21 17 3 1m6 0 3-2m-7 6 2 1 2-2m-5 8-1 9"/>
+  </symbol>
+  <symbol id="pufferfish" viewBox="0 0 48 48">
+    <path d="m6 22-3-7 8 2 2-8 5 4 5-9 3 8 7-5 1 8 7-1-3 6 7 3-6 4 3 7-8-1-2 8-6-4-5 6-3-7-7 2 1-7-8 1 5-7Z" fill="currentColor" fill-opacity=".18"/>
+    <path d="M11 26q1 8 10 9m3-13-5 4 5 3m8-3 5 1"/><circle cx="29" cy="19" r="2.1" fill="currentColor"/><g fill="currentColor" stroke="none"><circle cx="17" cy="19" r="1.4"/><circle cx="26" cy="33" r="1.3"/></g>
+  </symbol>
+  <symbol id="bear" viewBox="0 0 48 48">
+    <path d="M15 21c-4 0-7 4-6 7 1 6 8 4 15 4s14 2 15-4c1-3-2-7-6-7l-4-4q-5-4-10 0Z" transform="translate(0 7)" fill="currentColor" stroke="none"/>
+    <g fill="currentColor" stroke="none"><ellipse cx="9" cy="22" rx="3.7" ry="5.8" transform="rotate(-23 9 22)"/><ellipse cx="18" cy="15" rx="3.6" ry="6"/><ellipse cx="28" cy="14" rx="3.6" ry="6"/><ellipse cx="38" cy="20" rx="3.6" ry="5.8" transform="rotate(20 38 20)"/></g>
+  </symbol>
+  <symbol id="fox" viewBox="0 0 48 48">
+    <use href="#fox-head"/>
+  </symbol>
+  <symbol id="cursed_fox" viewBox="0 0 48 48">
+    <path d="M25 39Q7 39 7 24q0-9 9-17-1 8 6 13-10-1-8 7 1 7 9 7m1 5q17-2 18-14 0-7-6-11 1 6-6 9 8 0 5 7-2 4-9 5" fill="currentColor" fill-opacity=".2"/>
+    <path d="m18 22 5 3 5-4-1 8-3 4-5-4Z" fill="currentColor" stroke="none"/><use href="#spark" transform="translate(26 11) scale(1.12)"/>
+  </symbol>
+  <symbol id="hidden_wolf" viewBox="0 0 48 48">
+    <path d="M6 34q5-16 11-23l9-7 10 13 6 20-10 3-7-6-7 6Z" fill="currentColor" fill-opacity=".24"/>
+    <path d="M12 31q7-11 15-16l-2 10 11-3-8 10-4-2-5 4"/><path d="m18 25 6 1-4 3Z" fill="currentColor" stroke="none"/>
+  </symbol>
+</svg>

@@ -167,8 +167,10 @@ namespace olroom {
                     const auto bound = std::find_if(room_.members_.begin(), room_.members_.end(), [&](const auto& m) {
                         return m.membership->session->user->user_id == player_id;
                     });
-                    const auto& name = bound->membership->session->user->display_name;
+                    const auto& user = *bound->membership->session->user;
+                    const auto& name = user.display_name;
                     roster.push_back({{"seat", seat}, {"user_id", std::to_string(player_id)}, {"display_name", std::string(name.data(), name.size())}});
+                    if (user.avatar) roster.back()["avatar"] = *user.avatar;
                 }
                 begin_log();
                 dealt_configuration_.swap(configuration);
@@ -262,6 +264,7 @@ namespace olroom {
                 if (!fields(data, {"action", "text"}) || !data.contains("text") || !data["text"].is_string()) return INVALID;
                 auto result = process_spectator_chat(actor, data["text"].get_ref<const std::string&>());
                 if (result.error != CommandError::none) return {result.error, false};
+                result.message->avatar = request->session->user->avatar;
                 if (result.message->game_id)
                     stage_chat(prepare_notice(), std::move(*result.message));
                 else
@@ -288,6 +291,7 @@ namespace olroom {
                     feed_.notices.pop_back();
                     return {result.error, false};
                 }
+                result.message->avatar = request->session->user->avatar;
                 stage_chat(notice, std::move(*result.message));
                 return {CommandError::none, false};
             }

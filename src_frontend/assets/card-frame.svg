@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="none">
+  <!-- Draw the rim in CSS pixels so it stays continuous at thumbnail size. -->
+  <rect width="100%" height="100%" rx="4" stroke="#5c4538" stroke-width="4"/>
+  <rect x="1.5" y="1.5" rx="2.5" style="width:calc(100% - 3px);height:calc(100% - 3px)" stroke="#ebc477"/>
+  <svg width="100%" height="100%" viewBox="0 0 320 480" stroke-linecap="round" stroke-linejoin="round">
+    <style>
+      @media (max-width: 80px) {
+        #clasp { transform: translate(12px, 12px) scale(1.2); }
+        .stem { stroke-width: 3.4; }
+        .engraving { display: none; }
+      }
+    </style>
+    <defs>
+      <g id="sprig">
+        <path d="M9 13C24 14 32 6 61 7c-17 2-21 6-30 9-8 3-16 2-22-3Z" fill="#5c4538"/>
+        <path class="stem" d="M10 13C29 17 36 5 62 7" stroke="#ebc477" stroke-width="1.8"/>
+        <path d="M20 14c2-6 6-8 12-8-2 5-6 8-12 8Zm12-2c6 1 11 0 16-4-6-1-11 0-16 4Z" fill="#ebc477"/>
+        <path class="engraving" d="m22 13 7-5m7 3 8-2" stroke="#5c4538" stroke-width=".9"/>
+      </g>
+      <g id="clasp">
+        <use href="#sprig"/>
+        <use href="#sprig" transform="matrix(0 1 1 0 0 0)"/>
+        <path d="m9 8 10 3 5 13-13-5Z" fill="#5c4538" stroke="#ebc477" stroke-width="1.4"/>
+        <path d="M12 11c1 6 4 9 9 10-1-5-4-8-9-10Z" fill="#ebc477"/>
+        <path class="engraving" d="m13 12 7 8" stroke="#f8dfa4" stroke-width="1.3"/>
+        <circle cx="8" cy="8" r="1.6" fill="#f8dfa4"/>
+      </g>
+      <path id="return" d="M6 31V15l9-9h16" stroke="#ebc477" stroke-width="1.3"/>
+    </defs>
+    <use href="#clasp"/>
+    <use href="#clasp" transform="translate(320 480) rotate(180)"/>
+    <g class="engraving">
+      <use href="#return" transform="translate(320) scale(-1 1)"/>
+      <use href="#return" transform="translate(0 480) scale(1 -1)"/>
+      <!-- A shallow inset keeps the moon above the portrait. -->
+      <path d="M119 5h20c10 0 14 4 21 10 7-6 11-10 21-10h20" stroke="#ebc477" stroke-width="1.3"/>
+      <path d="M146 4c6 0 10 2 14 5 4-3 8-5 14-5" stroke="#ebc477" stroke-width="1.1"/>
+      <path d="M157 3a3.6 3.6 0 1 0 6.2.2A4.4 4.4 0 1 1 157 3Z" fill="#f8dfa4"/>
+    </g>
+  </svg>
+</svg>

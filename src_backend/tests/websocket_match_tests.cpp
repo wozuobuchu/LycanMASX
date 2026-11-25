@@ -568,6 +568,10 @@ namespace {
             invalid["deck"]["villager"] = 0;
             auto rejection = host.command(invalid);
             require(rejection.at("field") == "deck.villager" && rejection.contains("reason"), "missing validation detail");
+            invalid["deck"] = {{"werewolf", 1}, {"villager", 2}};
+            rejection = host.command(invalid);
+            require(rejection.at("error") == "invalid_template" && rejection.at("field") == "deck" &&
+                        rejection.at("reason") == "expected_4_to_16_players", "three-player deck accepted or wrong reason");
             invalid = set;
             invalid["rules"].erase("victory");
             require(host.command(invalid).at("field") == "rules.victory", "incomplete rules accepted");

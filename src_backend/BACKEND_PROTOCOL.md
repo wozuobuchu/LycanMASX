@@ -40,7 +40,9 @@
 {"op":"register","ok":true,"request_id":"1","user_id":"72057594037927938","token":"a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718","room_pending":false}
 ```
 
-成功后保存同一回执中的完整 `user_id` 和 `token`。服务端为每次注册生成 32 个随机字节，编码成 64 个小写十六进制字符，仅在注册成功时返回。重连样例中的两项凭据都应替换为本人的值。显示名为 **1–16 个解码后的 UTF-8 字节**，允许重复，保留空格和原 Unicode 编码。浏览器公开注册得到 USER，不能提交 `permission`、`bot`、`actor` 或自选用户 ID。
+成功后保存同一回执中的完整 `user_id` 和 `token`。服务端为每次注册生成 32 个随机字节，编码成 64 个小写十六进制字符，仅在注册成功时返回。重连样例中的两项凭据都应替换为本人的值。显示名为 **1–16 个解码后的 UTF-8 字节**，允许重复，保留空格和原 Unicode 编码。注册可附 `admin`、`bot`（布尔值，默认 false）和 `avatar`（0–255 的 JSON 整数）。省略头像时由客户端按 UID 选取。服务端签发的 UID 第 56、57、58 位分别表示临时身份、Bot、管理员；权限由会话服务授予。成员快照、冻结参赛名单和各频道聊天消息携带注册时选定的 `avatar`，编号 6–255 当前显示默认猫头鹰。
+
+申请管理员要求 TCP 对端为 IPv4/IPv6 回环（含映射地址），可通过 `ssh -L` 转发到游戏服务的回环地址。有 Origin 时须为本机 HTTP(S) 前端，端口可以不同。带 `Forwarded`、`X-Forwarded-*`、`X-Forwarded`、`X-Real-IP` 或 `Via` 标记会被拒绝。同机反向代理须始终设置转发标记。注册成功后，其他设备可用现有凭据重连。
 
 **连接状态。** 握手后默认 30 秒内完成认证。服务端每 10 秒发送 Ping，浏览器自动回应。原生客户端应按控制帧原载荷回复 Pong。无有效响应达 30 秒标记心跳超时，状态约每 256 毫秒检查一次。首次发现断线或超时起有 60 秒恢复宽限。期间保留身份、成员资格、座位、准备标志与房主。离线的游玩席会阻止开局，局内计时照常推进。断开 WebSocket 表示暂离，主动 `logout` 会立即撤销身份。服务重启也会使内存中的身份与房间失效。
 
@@ -65,7 +67,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 | `op` | 界面文字 | 谁可以用、何时用 | 参数 | 成功结果与下一步 |
 | --- | --- | --- | --- | --- |
-| `register` | 注册身份 | 未认证连接 | `display_name` 字符串，1–16 B | `user_id, token, room_pending:false`。保存凭据。 |
+| `register` | 注册身份 | 未认证连接 | `display_name` 字符串，1–16 B，可选 `admin/bot/avatar` | `user_id, token, room_pending:false`。保存凭据。 |
 | `reconnect` | 恢复身份 | 未认证的新连接 | `user_id: ID, token: string` | 见上表。恢复旧房间和返回大厅是两种正常结果。 |
 | `logout` | 注销身份 | USER 及以上，含房内 | 无 | 普通回执后关闭连接。成员和凭据失效。 |
 | `list_rooms` | 刷新房间列表 | 大厅 USER，或 ADMIN | 无 | 返回按下标对齐的目录列，见下一节。 |
@@ -81,6 +83,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `force_abort` | 中止本局 | ADMIN | 无 | 普通回执。运行中的房间转空闲，清除准备，保留成员、席位和中止结果。在空闲房调用幂等成功。 |
 | `close_room` | 关闭房间 | HOST 或 ADMIN，可在局中 | 无 | 普通回执表示已请求关闭，成员随后收到 `room_closed` 并返回大厅。 |
 
+管理员在大厅点击「关房」，同一连接依次发送一次 `switch_room` 和 `close_room`。目录照常刷新，丢回执或重连时均不重发。
+
 **管理目标。** 普通成员在房内请求目录或选房会收到 `already_in_room`。ADMIN 可同时是 A 房成员并选定 B 房。`kick_member/force_kick/force_abort/close_room` 及 `game_request` 的 `template_catalog/get_template/set_template/start` 作用于选定的 B 房。游戏行动、聊天、双快照、补发、离房使用绑定的 A 房。成功入房或恢复时 ADMIN 的选定目标会指向绑定房。踢人可以指向房间内任何成员，包括本人。提交 `target_id` 要用用户 ID。成员变动后由服务端重新选主，以新快照的 `host_id` 为准。
 
 <a id="directory"></a>
@@ -91,7 +95,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 | `list_rooms` 字段 | 类型与含义 |
 | --- | --- |
-| `capacity` | 整数，单房总人数上限。其余业务字段均为等长数组。空目录是各列均为 `[]`。 |
+| `display_name` | 字符串，当前已认证玩家的注册昵称。空目录也返回。 |
+| `capacity` | 整数，单房总人数上限。房间数据按等长数组返回，空目录各列均为 `[]`。 |
 | `room_ids[i]` | ID，列表行的稳定标识。刷新后按 ID 重新匹配。 |
 | `member_counts[i], seated_counts[i], spectator_counts[i]` | 整数，成员、已入座、观战人数。观战人数等于成员数减已入座数。 |
 | `player_counts[i], free_seat_masks[i]` | 整数，模板游玩席总数、16 位空席掩码。第 n 位为 1 表示座位 n 为空。例：6 席的掩码 53 表示 0、2、4、5 可用。 |
@@ -102,7 +107,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ```jsonl
 {"op":"list_rooms","request_id":"1"}
-{"op":"list_rooms","ok":true,"request_id":"1","capacity":16,"room_ids":["0"],"member_counts":[1],"seated_counts":[0],"spectator_counts":[1],"player_counts":[6],"preset_keys":["six_player_open"],"running":[false],"join_states":["seatable"],"free_seat_masks":[63]}
+{"op":"list_rooms","ok":true,"request_id":"1","display_name":"玩家","capacity":16,"room_ids":["0"],"member_counts":[1],"seated_counts":[0],"spectator_counts":[1],"player_counts":[6],"preset_keys":["six_player_open"],"running":[false],"join_states":["seatable"],"free_seat_masks":[63]}
 {"op":"switch_room","room_id":"0","request_id":"2"}
 {"op":"switch_room","ok":true,"request_id":"2","room_id":"0"}
 {"op":"join_room","request_id":"3"}
@@ -218,7 +223,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 {"op":"game_request","request_id":"16","data":{"action":"set_template","deck":{"hunter":1,"seer":1,"villager":2,"werewolf":2},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
 ```
 
-`deck` 是角色 key 到整数张数的对象。每种已选角色为 1–16 张，零张的角色直接省略。总数须为 6–16，至少各有一张初始好人牌和狼人牌。咒狐是独立阵营。以下八项房规全部必填。
+`deck` 是角色 key 到整数张数的对象。每种已选角色为 1–16 张，零张的角色直接省略。总数须为 4–16，至少各有一张初始好人牌和狼人牌。咒狐是独立阵营。以下八项房规全部必填。
 
 | `rules` 字段 | 新建房间的默认值（12 人标准场） | 允许值及中文含义 |
 | --- | --- | --- |
@@ -302,7 +307,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 普通狼刀选择或明确放弃会更新本人及存活互认队友。个人票、其他夜间技能及协作答复通常只更新本人。切窗、公开候选变化、成员变更和终局会更新全房。
 
-**结算页。** 读公开 `last_result.outcome.event = "game_ended"`。原因 `victory` 为正常胜利，含 `winning_factions: 整数[], winning_players: ID[], cards: {seat,user_id,role}[]`，此处 role 是发牌时的底牌。以本人 ID 是否在 `winning_players` 中判断个人胜负。其他原因仅附原因码：`administrator_abort` 管理员中止、`room_closed` 房间关闭、`no_participants` 全部参赛成员离开、`resource_failure` 服务端结算失败。关房会另行解除成员绑定，前端应能直接返回大厅。
+**结算页。** 读公开 `last_result.outcome.event = "game_ended"`。原因 `victory` 为正常胜利，含 `winning_factions: 整数[], winning_players: ID[], cards: {seat,user_id,role}[]`，此处 role 是发牌时的底牌。以本人 ID 是否在 `winning_players` 中判断个人胜负。第 64 回合结束仍无胜方时，`round_limit_draw` 附底牌和两个空的胜者列表。其他原因仅附原因码：`administrator_abort` 管理员中止、`room_closed` 房间关闭、`no_participants` 全部参赛成员离开、`resource_failure` 服务端结算失败。关房会另行解除成员绑定，前端应能直接返回大厅。
 
 ### 实际双快照示例
 
@@ -479,6 +484,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `unauthenticated`、`already_authenticated` | 请先认证、此连接已经认证。后者应继续使用当前身份。 |
 | `invalid_credentials` | 身份或凭据无效，也可能已注销、过期或服务重启。重新登记前明确提示用户。 |
 | `forbidden` | 权限或聊天受众条件不满足。刷新本人动作。 |
+| `local_admin_required` | 此连接不能注册管理员。使用本机前端直连或 SSH 本地转发，整次申请被拒后可重新选择注册方式。 |
 | `invalid_permission` | 登记权限无效，可信登记入口的错误。浏览器注册无需权限字段。 |
 | `identity_exhausted` | 服务端无法再分配用户 ID，提示稍后联系服务端。 |
 | `busy` | 正在绑定，或请求队列已满。等待当前回执，合并刷新请求并稍后重试。 |
@@ -503,7 +509,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `unknown_field`、`missing_field`、`wrong_type` | 未知字段、缺少必填字段、字段类型错误 |
 | `expected_role_counts`、`expected_object` | deck 应为“角色到张数”的对象、rules 应为对象 |
 | `unknown_role`、`invalid_count` | 未知角色、张数必须是 1–16 的整数 |
-| `expected_6_to_16_players`、`requires_good_and_wolves` | 总张数须为 6–16、至少各有一张好人和狼人 |
+| `expected_4_to_16_players`、`requires_good_and_wolves` | 总张数须为 4–16、至少各有一张好人和狼人 |
 | `unknown_value` | 房规枚举值未被识别 |
 
 <a id="catalog"></a>

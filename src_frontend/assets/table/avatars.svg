@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="paper" patternUnits="userSpaceOnUse" width="6" height="6"><path d="m0 6 6-6" stroke="#ffffff" opacity=".14" stroke-width=".8"/></pattern>
+    <g id="ground"><rect width="64" height="64" rx="4" fill="currentColor"/><rect width="64" height="64" rx="4" fill="url(#paper)"/></g>
+  </defs>
+  <symbol id="owl" viewBox="0 0 64 64">
+    <use href="#ground" color="#8f949f"/><circle cx="44" cy="19" r="11" fill="#c4bfbd"/>
+    <path fill="#444456" d="m11 64 4-31-2-19 12 6q9-4 15 1l12-8-3 20 5 31Z"/>
+    <path fill="#d9d4cd" d="M15 27q11-9 17 4 8-12 17-5l-3 12-14 10-14-11Z"/>
+    <path fill="#776e7e" d="m15 26 12 3 5 6-4-2-12-3Zm34-1-11 3-6 7 6-3 10-2Z"/>
+    <g fill="#363543"><circle cx="24" cy="33" r="2.5"/><circle cx="40" cy="33" r="2.5"/><path d="m29 37 3 6 4-7Z"/></g>
+    <g fill="none" stroke="#bdb1b7" stroke-width="1.6"><path d="m19 47 4 3 3-2m6 2 4 3 4-3m-18 6 4 3 4-3m12-14 3-2"/></g>
+  </symbol>
+  <symbol id="hare" viewBox="0 0 64 64">
+    <use href="#ground" color="#9caaa3"/><circle cx="44" cy="20" r="12" fill="#c7cec2"/>
+    <path fill="#73645e" d="M6 64q4-11 14-17l-2-11 3-6C15 17 15 8 18 4c6 1 12 13 14 22C31 13 35 5 39 3c4 9 1 21-2 28l7 6 7 5q2 5-5 8l-9 2 8 12Z"/>
+    <path fill="#b99e93" d="M21 10q7 8 8 18l-4-1Zm16-1q1 8-3 16l-1-1Z"/>
+    <path fill="#d3c4b3" d="m50 43-8 6-9 1-7 9 3 5h15l-7-12 10-2 5-5Z"/>
+    <path fill="#382f34" d="m47 41 6 2-3 3-3-2Z"/><circle fill="#312b32" cx="39" cy="37" r="2.2"/>
+    <path d="m21 42 3 3m-4 2 4 2m-8 5 5 1" stroke="#b9aba0" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="fox" viewBox="0 0 64 64">
+    <use href="#ground" color="#baa397"/><circle cx="47" cy="17" r="11" fill="#d8c6b3"/>
+    <path fill="#6e483e" d="M9 64q4-14 12-18L12 31l-1-20 15 10q8-4 16 1l12-14-1 24-8 15 9 17Z"/>
+    <path fill="#c17f5d" d="m12 14 13 10 11-3 8 3 8-12-2 19 5 5-9 2-12 14-16-8-8-9 8 1-4-8Z"/>
+    <path fill="#e8d9c6" d="m9 35 16 1 8 8 10-10 12-1-7 10-13 9-12-4-8-7 7 1Z"/>
+    <path fill="#423639" d="m29 45 8-2-3 7Zm-12-16 11 4-4 2Zm26 2 6-4-3 6-4 1ZM14 17l8 8-7-2Zm32 7 5-9-1 8Z"/>
+    <path d="m19 52 9 5m10-3 5-3" stroke="#c2987f" stroke-width="1.4"/>
+  </symbol>
+  <symbol id="deer" viewBox="0 0 64 64">
+    <use href="#ground" color="#8c9890"/><circle cx="45" cy="21" r="12" fill="#bbc1af"/>
+    <g fill="none" stroke="#584b47" stroke-width="2.5" stroke-linecap="round"><path d="M30 33 22 21 20 7m3 15-9-7-2-7m8 6 5-7m12 22 7-12 2-12m-4 17 9-8 2-8"/></g>
+    <path fill="#816356" d="m12 64 12-14 1-12-10-7-4-9 17 5 5 4 8-5 13-2-7 10-9 4 3 8 7 5-2 7-7 1-7-4-2 9Z"/>
+    <path fill="#b99a7e" d="m28 36 6-6 5 1-2 8 3 8 5 5-3 3-10-6Z"/>
+    <path fill="#d6c1a8" d="m37 50 10 1-1 7-6 1-6-5ZM15 25l11 6-4 1Zm29 4 6-3-5 6h-4Z"/>
+    <path fill="#3b3436" d="m42 50 7 1-3 5-4-2Z"/><circle fill="#332e30" cx="35" cy="40" r="1.8"/>
+  </symbol>
+  <symbol id="finch" viewBox="0 0 64 64">
+    <use href="#ground" color="#9a9eaf"/><circle cx="43" cy="17" r="11" fill="#c6c7ce"/>
+    <path d="m2 60 57-14" stroke="#574d53" stroke-width="3"/>
+    <path fill="#504c60" d="m3 54 12-14 9-14q2-14 14-15 12 0 16 12l6 3-9 4q0 14-13 19-11 4-20 0Z"/>
+    <path fill="#d4c7b6" d="m25 31 11 4 10-8 7-2q0 16-11 23-12 5-20 1Z"/>
+    <path fill="#827987" d="M32 29q-13-4-18 13l-7 8 15-4 14-13Z"/>
+    <path fill="#dfd7c9" d="M34 22q4-7 10-4l6 5-5 6-8 1Z"/>
+    <path fill="#363241" d="m49 22 11 4-10 3Z"/><circle cx="43" cy="22" r="1.7" fill="#302b35"/>
+    <g fill="none" stroke-linecap="round"><path d="m16 43 13-10m-9 11 10-7" stroke="#b8adb8"/><path d="m31 48-1 5m7-6-1 5" stroke="#413b43" stroke-width="1.7"/></g>
+  </symbol>
+  <symbol id="bear" viewBox="0 0 64 64">
+    <use href="#ground" color="#b2a294"/><circle cx="44" cy="19" r="12" fill="#d1c2b1"/>
+    <path fill="#6b5954" d="M8 64q0-12 9-19l-3-11 2-8q-8-8-2-14 7-5 12 3 9-3 14 0 5-7 12-3 7 5 0 14l1 12-5 11 8 15Z"/>
+    <path fill="#8f7869" d="M18 29q12-10 25-7l6 6 1 10-6 9-12 5-12-7-5-10Z"/>
+    <path fill="#b9a38c" d="M23 39q3-7 10-8 8-1 13 7l-3 9-9 4-10-5Z"/>
+    <path fill="#3e3436" d="M27 37q6-4 14-1-1 6-7 8-6-1-7-7Z"/>
+    <g fill="#352e30"><circle cx="23" cy="30" r="1.9"/><circle cx="44" cy="29" r="1.9"/></g>
+    <path d="m19 50 7 5m-9-1 4 3m21-6 5-3" stroke="#a88c79" stroke-width="1.4"/>
+  </symbol>
+</svg>

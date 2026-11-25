@@ -52,7 +52,7 @@
 
 ## C++ 接入
 
-1. 用 `make_definition()` 构造预设，或提供完整的可信 `GameDefinition`。`validate_definition()` 检查人数、角色／阵营、技能回调、参数及阶段依赖，包括模仿、赠予、增幅或转爪可能用到的能力。用 `Game::create()` 传入冻结座位、局号、服务端随机种子和单调时间。创建失败返回空指针和具体错误码，房间保留最近一局。
+1. 用 `make_definition()` 构造预设，或提供完整的可信 `GameDefinition`。`validate_definition()` 检查游玩人数是否为 4–16 人，并校验角色／阵营、技能回调、参数及阶段依赖，包括模仿、赠予、增幅或转爪可能用到的能力。用 `Game::create()` 传入冻结座位、局号、服务端随机种子和单调时间。创建失败返回空指针和具体错误码，房间保留最近一局。
 2. 在所属 worker 上调用 `process_command()` 处理强类型命令，调用 `advance_time()` 处理到期窗口。房间通过 `set_availability()` 更新连接可用性，通过 `remove_members()` 批量处理永久离场，通过 `abort()` 终止对局。运行中的回调或分配失败按 `resource_failure` 终止。
 3. 局内文本经 `Game::process_chat()` 校验，`ChatResult` 返回错误或临时的 `ChatMessage` 值，其中包含文本、频道和固定容量的收件人 ID 数组。房间适配器核验成员资格，按发送时的受众投递，输出前再核验连接代次。公开快照与个人快照由 `game_sync::Projection` 分别构造，网络层只传递已裁剪的值。
 
@@ -61,13 +61,13 @@
 使用既有 `game_request` 包装，JSON 整体不超过 8192 字节。身份、权限和接收时间由会话／房间适配器提供，不接受客户端指定 actor。
 
 ```json
-{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":2,"villager":2,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
+{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":1,"villager":1,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
 {"op":"game_request","data":{"action":"sit","seat":0}}
 {"op":"game_request","data":{"action":"ready"}}
 {"op":"game_request","data":{"action":"start"}}
 ```
 
-准备期可执行 `set_template`、`sit`、`spectate`、`ready`、`unready`、`start`。字段按动作校验，未知字段会被拒绝。[房间配置协议](../GAME_SYNC/PROTOCOL.md#房间配置) · [开局条件](RULES.md#入座准备与离场)
+上例为四人自定义板，四个游玩席均已入座、在线并准备后，房主即可发送 `start`。准备期可执行 `set_template`、`sit`、`spectate`、`ready`、`unready`、`start`。字段按动作校验，未知字段会被拒绝。[房间配置协议](../GAME_SYNC/PROTOCOL.md#房间配置) · [开局条件](RULES.md#入座准备与离场)
 
 房内成员在准备期和对局中都可调用 `template_catalog` 和 `get_template`。这两项查询只传动作及可选的预设字段（仅 `get_template` 支持 `preset`）。
 

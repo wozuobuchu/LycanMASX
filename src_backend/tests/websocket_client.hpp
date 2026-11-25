@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <map>
 #include <sstream>
 #include <thread>
 
@@ -30,12 +31,15 @@ namespace network_test {
     class Client {
     public:
         std::size_t received_bytes = 0;
-        explicit Client(std::uint16_t port, bool slow_reader = false) : socket_(io_) {
+        explicit Client(std::uint16_t port, bool slow_reader = false, const std::map<std::string, std::string>& headers = {}) : socket_(io_) {
             if (slow_reader) {
                 socket_.next_layer().open(asio::ip::tcp::v4());
                 socket_.next_layer().set_option(asio::socket_base::receive_buffer_size(4096));
                 socket_.set_option(websocket::stream_base::decorator([](websocket::request_type& request) { request.set("X-Watermark-Probe", "1"); }));
             }
+            if (!headers.empty()) socket_.set_option(websocket::stream_base::decorator([headers](websocket::request_type& request) {
+                for (const auto& [name, value] : headers) request.set(name, value);
+            }));
             socket_.next_layer().connect({asio::ip::make_address("127.0.0.1"), port});
             socket_.handshake("127.0.0.1:" + std::to_string(port), "/ws/game");
             socket_.text(true);

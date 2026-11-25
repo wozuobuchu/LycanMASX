@@ -4,8 +4,8 @@
 #include <span>
 
 namespace game_net {
-    /** @brief Encode currently open rooms from an I/O loop's cached directory. @param rooms Last published sample. @param request_id Optional client correlation ID. @return Aligned list_rooms response columns. */
-    game_def::Json room_list_response(std::span<const olroom::RoomHandle> rooms, std::optional<std::uint64_t> request_id = {});
+    /** @brief Encode currently open rooms from an I/O loop's cached directory. @param rooms Last published sample. @param request_id Optional client correlation ID. @param display_name Authenticated player's registered nickname. @return Player nickname and aligned list_rooms response columns. */
+    game_def::Json room_list_response(std::span<const olroom::RoomHandle> rooms, std::optional<std::uint64_t> request_id = {}, std::string_view display_name = {});
     inline constexpr std::string_view DEFAULT_LISTEN_ADDRESS = "0.0.0.0";
     inline constexpr std::uint16_t DEFAULT_LISTEN_PORT = 28471;
     inline constexpr std::size_t DEFAULT_IO_THREADS = 8;

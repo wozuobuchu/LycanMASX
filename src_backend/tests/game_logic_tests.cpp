@@ -55,6 +55,54 @@ namespace {
         }
         require(game->status() == GameStatus::aborted && Projection::outcome(*game).at("reason") == "resource_failure", "callback failure escaped");
     }
+    void round_limit(bool final_vote) {
+        const auto definition = *make_definition(key(TemplateId::six_player_open));
+        SeatMap seats;
+        for (SeatId i = 0; i < 6; ++i) seats[i] = FIRST_PLAYER + i;
+        CommandError error{};
+        auto game = Game::create(definition, seats, 200, 45, TimePoint{}, error);
+        require(game && error == CommandError::none, "round limit game creation failed");
+        std::vector<SeatId> wolves;
+        for (const auto& [seat, id] : seats) {
+            game_def::Json self{{"actions", game_def::Json::array()}};
+            Projection::player(*game, seat, self);
+            if (self.at("role") == "werewolf") wolves.push_back(seat);
+        }
+        require(!wolves.empty(), "missing wolves");
+        if (final_vote) {
+            std::vector<PlayerId> leaving;
+            for (std::size_t i = 1; i < wolves.size(); ++i) leaving.push_back(seats.at(wolves[i]));
+            game->remove_members(leaving, TimePoint{});
+        }
+        bool final_day = false;
+        for (unsigned step = 0; step < 3000 && game->status() == GameStatus::running; ++step) {
+            const auto room = Projection::room(*game);
+            require(room.at("night") <= 64, "opened a 65th night");
+            const auto deadline = Projection::deadline(*game).value();
+            if (room.at("day") == 64 && game->phase() == Phase::exile_vote) {
+                final_day = true;
+                if (final_vote) {
+                    const auto window = game->window();
+                    for (const auto& participant : room.at("participants")) {
+                        if (!participant.at("alive").get<bool>()) continue;
+                        const auto seat = participant.at("seat").get<SeatId>();
+                        const auto cast = game->process_command({200, window, seats.at(seat), 0, deadline - std::chrono::milliseconds(1), CastVote{wolves.front()}});
+                        require(cast.error == CommandError::none, "last-day vote rejected");
+                    }
+                }
+            }
+            game->advance_time(deadline);
+        }
+        require(final_day && game->status() == GameStatus::finished && !Projection::deadline(*game), "final day failed to settle");
+        const auto outcome = Projection::outcome(*game);
+        require(outcome.at("reason") == (final_vote ? "victory" : "round_limit_draw") && outcome.at("cards").size() == seats.size(), "incorrect final outcome");
+        require(outcome.at("winning_players").empty() == !final_vote && outcome.at("winning_factions").empty() == !final_vote, "wrong winners");
+        game->advance_time(TimePoint::max());
+        require(Projection::outcome(*game) == outcome && Projection::room(*game).at("night") == 64, "terminal state advanced");
+        const auto next = Game::create(definition, seats, 201, 46, TimePoint{}, error);
+        require(next && Projection::room(*next).at("night") == 1, "next game inherited the limit");
+    }
+
     void definition_errors() {
         auto definition = *make_definition(key(TemplateId::mirror_mystery));
         definition.game_template.deck.back().role_id = RoleId::knight;
@@ -282,6 +330,8 @@ int main() {
         require(SkillCatalog::initialize(), "skill registry startup");
         callbacks();
         definition_errors();
+        round_limit(false);
+        round_limit(true);
         history();
         journal_retry();
         remaining_night_actions(false);

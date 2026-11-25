@@ -311,6 +311,7 @@ namespace game_logic {
         void continue_resolution();
         void resume_speech();
         void judge_batch();
+        void finish(GameOutcome outcome) noexcept;
         void open_choice(Phase phase, SeatId actor);
         void finish_choice();
         void end_day();

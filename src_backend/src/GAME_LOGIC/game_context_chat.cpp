@@ -59,6 +59,7 @@ namespace olroom {
 
     game_def::Json GameContext::chat_payload(const ChatMessage& message) const {
         game_def::Json output{{"event", "chat"}, {"channel", chat_channel_name(message.channel)}, {"room_id", std::to_string(room_.room_id_)}, {"sender", std::to_string(message.sender)}, {"text", message.text}};
+        if (message.avatar) output["avatar"] = *message.avatar;
         if (message.decision_id) output["decision_id"] = std::to_string(*message.decision_id);
         if (message.seat) output["seat"] = *message.seat;
         if (message.game_id) output["game_id"] = std::to_string(*message.game_id);

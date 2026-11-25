@@ -46,6 +46,10 @@ namespace game_net {
                     fail("invalid_permission");
                     return;
                 }
+                if (request.admin && command.registration_permission != RequestPermission::ADMIN) {
+                    fail("local_admin_required");
+                    return;
+                }
                 if (request.display_name.empty() || request.display_name.size() > User::MAX_ACCOUNT_BYTES) {
                     fail("invalid_display_name");
                     return;
@@ -65,8 +69,10 @@ namespace game_net {
                 }
                 auto user = std::make_shared<User>();
                 user->user_id = next_user_id_++;
-                if (request.temporary) user->user_id |= std::uint64_t{1} << User::ATTRIBUTE_SHIFT;
-                if (request.bot) user->user_id |= std::uint64_t{1} << (User::ATTRIBUTE_SHIFT + 1);
+                if (request.temporary) user->user_id |= User::TEMPORARY_FLAG;
+                if (request.bot) user->user_id |= User::BOT_FLAG;
+                if (command.registration_permission == RequestPermission::ADMIN) user->user_id |= User::ADMIN_FLAG;
+                user->avatar = request.avatar;
                 user->display_name = request.display_name;
                 user->permission = command.registration_permission;
                 auto session = std::make_shared<SessionState>();

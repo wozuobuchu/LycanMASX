@@ -10,7 +10,7 @@ namespace game_sync {
         constexpr std::string_view PHASES[]{"preparation", "dealing", "night_actions", "night_resolution", "sheriff_signup", "sheriff_speech", "sheriff_vote", "dawn", "day_speech", "exile_vote", "tie_speech", "tie_vote", "death_skill", "last_words", "badge_transfer", "finished", "speech_order", "collaboration", "before_exile", "after_vote", "alchemy"};
         constexpr std::string_view STEPS[]{"guard", "wolves", "seer", "witch", "fear", "devour", "exchange", "redirect", "modifiers", "idol", "copy", "grant", "transfer", "dream", "bindings", "extra_attack", "hunt", "mist"};
         constexpr std::string_view ORIGINS[]{"role", "granted", "copied", "template_specific", "borrowed"};
-        constexpr std::string_view REASONS[]{"victory", "administrator_abort", "room_closed", "no_participants", "resource_failure"};
+        constexpr std::string_view REASONS[]{"victory", "administrator_abort", "room_closed", "no_participants", "resource_failure", "round_limit_draw"};
         std::string_view role_name(RoleId role) {
             for (const auto& entry : ROLE_CATALOG)
                 if (entry.id == role) return entry.key;
@@ -64,7 +64,7 @@ namespace game_sync {
     Json Projection::outcome(const Game& g) {
         const auto& end = *g.state_.outcome;
         Json out{{"event", "game_ended"}, {"reason", REASONS[static_cast<unsigned>(end.reason)]}};
-        if (end.reason == EndReason::victory) {
+        if (g.status() == GameStatus::finished) {
             out["winning_factions"] = end.winning_factions;
             auto& winners = out["winning_players"] = Json::array();
             for (auto id : end.winning_players)
@@ -129,7 +129,7 @@ namespace game_sync {
         out["dealt_role"] = role_name(owner.dealt_role);
         out["faction"] = owner.faction;
         // An idol changes personal victory without revealing the idol's faction during play.
-        if (g.status() == GameStatus::finished) out["winning_faction"] = owner.winning_faction;
+        if (g.state_.outcome && g.state_.outcome->reason == EndReason::victory) out["winning_faction"] = owner.winning_faction;
         out["known_wolves"] = seats(owner.known_wolves);
         auto& team = out["mutual_wolves"] = Json::array();
         for (const auto& [other, id] : g.seats_) {

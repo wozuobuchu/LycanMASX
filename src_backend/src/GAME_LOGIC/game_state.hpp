@@ -31,6 +31,7 @@ namespace game_logic {
         room_closed,         // The containing room closed.
         no_participants,     // No valid playing members remain.
         resource_failure,    // The match stopped because of a resource failure.
+        round_limit_draw,    // The last allowed day ended without a winner.
         SIZE                 // Number of entries; not a valid value.
     };
 

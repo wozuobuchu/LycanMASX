@@ -190,6 +190,7 @@ namespace olroom {
             if (it == seats_.members.end()) continue;
             const bool online = !running() && it->seat_id ? !start.offline.contains(*it->seat_id) : it->availability == Availability::present;
             members.push_back({{"user_id", std::to_string(it->player_id)}, {"name", std::string(user.display_name.data(), user.display_name.size())}, {"seat", it->seat_id}, {"ready", it->ready}, {"online", online}});
+            if (user.avatar) members.back()["avatar"] = *user.avatar;
         }
         if (game_) {
             auto match = Projection::room(*game_);

@@ -260,7 +260,7 @@ namespace game_logic {
         state_.phase.phase = Phase::finished;
         state_.phase.deadline.reset();
         state_.outcome.emplace();
-        state_.outcome->reason = reason == EndReason::victory ? EndReason::administrator_abort : reason;
+        state_.outcome->reason = (reason == EndReason::victory || reason == EndReason::round_limit_draw || reason == EndReason::SIZE) ? EndReason::administrator_abort : reason;
         state_.voting.reset();
         state_.speaking.reset();
         choice_actor_.reset();

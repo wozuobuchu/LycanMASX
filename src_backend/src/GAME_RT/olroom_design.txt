@@ -65,7 +65,7 @@ flowchart TB
     subgraph RULES["房间状态、权限与容量 · 由所属 worker 执行"]
         direction TB
         PHASE["生命周期<br/>starting ─ CAS → idle（已打开，未开局）<br/>idle → running（游戏进行中）：所有游玩席在线并已准备<br/>force_abort：ADMIN，running ─ CAS → idle；idle 幂等成功<br/>保留成员，CAS 不覆盖并发 closing"]
-        AUTH["权限与名额<br/>NONE ＜ USER ＜ HOST ＜ ADMIN；HOST 按 tick 开始时房主计算<br/>网络注册 USER；可信进程内可注册 USER / ADMIN<br/>kick_member：HOST + idle（ADMIN 也受阶段限制）<br/>force_kick：ADMIN + idle / running；close_room：HOST<br/>ADMIN 可操作未加入的选定房间，仍由 worker 验权"]
+        AUTH["权限与名额<br/>NONE ＜ USER ＜ HOST ＜ ADMIN；HOST 按 tick 开始时房主计算<br/>网络默认注册 USER，回环直连可申请 ADMIN；可信进程内可注册 USER / ADMIN<br/>kick_member：HOST + idle（ADMIN 也受阶段限制）<br/>force_kick：ADMIN + idle / running；close_room：HOST<br/>ADMIN 可操作未加入的选定房间，仍由 worker 验权"]
         MEMBERS["RoomContext::MAX_PLAYERS = 16<br/>人类 / bot / 宽限期内离线成员均占位；新增默认观战<br/>局中仅观战；满员 → room_full<br/>已有有效成员满员 / running 仍可恢复绑定<br/>交换到末尾再 pop_back；选当前 vector 首个人类，否则首个 bot<br/>选主仅在 tick 开始；请求改变成员后下 tick 刷新房主<br/>不保持加入顺序或原 host 优先；人类下一 tick 接替 bot"]
         REQUESTS["请求处理与实现边界<br/>可选 request_id → 成功及错误回执回显<br/>请求独立处理，不缓存或去重<br/>阶段 / 连接代次 / 权限 / 成员资格仍须校验<br/>27 个模板 · 游戏窗口主动响应或超时 · 胜利翻牌及重开"]
     end

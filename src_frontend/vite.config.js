@@ -1,8 +1,17 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { requestSettings } from './request-settings.mjs';
+import { imagetools } from 'vite-imagetools';
 
-export default defineConfig({
-    plugins: [svelte()],
+export default defineConfig(({mode}) => ({
+    define: { __GAME_REQUEST_SETTINGS__: JSON.stringify(requestSettings(loadEnv(mode, process.cwd(), 'VITE_GAME_REQUEST_'))) },
+    plugins: [
+        svelte(),
+        imagetools({
+            include: /\/assets\/roles\/[^?]+\.(?:png|webp)\?w=/,
+            cache: { dir: 'build/dependencies/portrait-cache' },
+        }),
+    ],
     cacheDir: 'build/dependencies/vite-cache',
     server: {
         fs: {
@@ -16,4 +25,4 @@ export default defineConfig({
         outDir: 'build/dist',
         emptyOutDir: true,
     },
-});
+}));

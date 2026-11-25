@@ -224,6 +224,18 @@ namespace game_logic {
                std::ranges::find(death_batch_.badges, seat) == death_batch_.badges.end() && std::ranges::find(death_batch_.last_words, seat) == death_batch_.last_words.end();
     }
 
+    void Game::finish(GameOutcome outcome) noexcept {
+        state_.outcome = std::move(outcome);
+        state_.status = GameStatus::finished;
+        state_.phase.phase = Phase::finished;
+        state_.phase.deadline.reset();
+        state_.voting.reset();
+        state_.speaking.reset();
+        state_.resolution.decisions.clear();
+        choice_actor_.reset();
+        death_batch_.clear();
+    }
+
     void Game::judge_batch() {
         std::ranges::sort(death_batch_.records, {}, &DeathRecord::order);
         auto counts = death_batch_.starting_counts;
@@ -259,16 +271,7 @@ namespace game_logic {
                 if (*winner == FOX_FACTION ? foxes.contains(target) : player(seat).winning_faction == *winner)
                     outcome.winning_players.push_back(identity);
             }
-            state_.outcome = std::move(outcome);
-            state_.status = GameStatus::finished;
-            state_.phase.phase = Phase::finished;
-            state_.phase.deadline.reset();
-            state_.voting.reset();
-            state_.speaking.reset();
-            state_.resolution.decisions.clear();
-            choice_actor_.reset();
-            death_batch_.clear();
-            // The worker publishes the committed outcome together with the dealt cards.
+            finish(std::move(outcome));
             return;
         }
         death_batch_.judged = true;

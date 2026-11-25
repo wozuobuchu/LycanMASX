@@ -1,0 +1,451 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { gameServer } from './game-server.mjs';
+import { openReleaseBrowser } from './release-browser.mjs';
+import { button, configure, createTable, enter, forwardSocket, player, seatAndReady } from './room-browser.mjs';
+
+async function advanceTo(host, server, match) {
+    for (let n=0;n<90;++n) {
+        const phase=host.locator('.live-phase');
+        const current=await phase.evaluate(el=>({...el.dataset}));
+        if (Object.entries(match).every(([k,v])=>current[k]===v)) return;
+        await server.advance(190000);
+        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,current.window,{polling:30});
+    }
+    throw new Error('Never reached '+JSON.stringify(match));
+}
+
+async function receiptFault(page,url,action,disconnect = true) {
+    const fault={count:0,drop:true,request:null};
+    await forwardSocket(page,url,url,m=>{
+        if ((m.data?.action ?? m.op)===action) {fault.count++; fault.request=m.request_id;}
+    },(m,route,upstream)=>{
+        if (fault.drop && fault.request && m.request_id===fault.request && m.ok===true) {
+            fault.drop=false;
+            if (disconnect) { route.close(); upstream.close(); }
+            return false;
+        }
+    });
+    await page.reload();
+    return fault;
+}
+
+test('lost create receipt is reconciled without a second room', {timeout:60000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const page=await player(context,origin,server.url,'建房核对');
+    const fault=await receiptFault(page,server.url,'create_room',false);
+    await button(page,'创建房间').click();
+    assert.equal(await button(page,'创建房间').getAttribute('aria-busy'),'true');
+    await page.locator('#tool-guide').click();
+    await page.getByRole('heading',{name:'图鉴',exact:true}).waitFor();
+    await page.getByRole('button',{name:'关闭侧栏'}).click();
+    await page.locator('.live-table').waitFor({timeout:15000});
+    await page.getByText('已核对，房间操作已生效').waitFor();
+    assert.equal(fault.count,1);
+    let firstId, release;
+    const held=new Promise(resolve=>{release=resolve;});
+    await forwardSocket(page,server.url,server.url,m=>{
+        if(m.data?.text==='连续第一条') firstId=m.request_id;
+    },async m=>{ if(firstId && m.request_id===firstId) await held; });
+    await page.reload();
+    const channel=page.locator('[data-channel="spectator"]');
+    const input=channel.getByLabel('发言内容'), send=button(channel,'发送发言');
+    try {
+        await input.fill('连续第一条'); await send.click();
+        await page.waitForFunction(()=>document.querySelector('[data-channel="spectator"] button')?.getAttribute('aria-busy')==='true');
+        await input.fill('连续第二条'); await send.click();
+    } finally { release(); }
+    await channel.locator('li').filter({hasText:'连续第二条'}).waitFor();
+    assert.equal(await channel.locator('li').filter({hasText:'连续第一条'}).count(),1);
+    await page.waitForFunction(()=>document.querySelector('[data-channel="spectator"] textarea')?.value==='');
+    const chat=await receiptFault(page,server.url,'spectator_chat',false);
+    await channel.getByLabel('发言内容').fill('房内只发一次');
+    await button(channel,'发送发言').click();
+    await button(page,'重新核对').waitFor();
+    await button(channel,'发送发言').click();
+    await page.reload();
+    await button(page,'重新核对').click();
+    page.once('dialog',d=>d.accept());
+    await button(page,'结束核对').click();
+    await page.getByText('已结束核对',{exact:false}).waitFor();
+    assert.equal(chat.count,1);
+});
+
+test('lost speech and ballot receipts recover once from the actual game', {timeout:180000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const chatWrites=new Map();
+    context.on('page',page=>page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+        const data=JSON.parse(payload).data;
+        if (['game_chat','spectator_chat'].includes(data?.action)) chatWrites.set(page,(chatWrites.get(page) ?? 0)+1);
+    })));
+    const {host,pages}=await createTable(context,origin,server.url,{avatar:5});
+    await configure(host,'six_player_open'); await seatAndReady(pages,6);
+    await button(host,'开始发牌').click(); await host.locator('.live-phase').waitFor();
+    const seats=pages.slice(0,6);
+    const roles=await Promise.all(seats.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
+    const seer=seats[roles.indexOf('seer')];
+    const inspect=seer.locator('.turn-card[data-skill="inspect_alignment"]');
+    for (let n=0; n<30 && !await inspect.count(); n++) {
+        const window=await host.locator('.live-phase').getAttribute('data-window');
+        await server.advance(190000);
+        await seer.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
+    }
+    await button(seer,'查验阵营').click();
+    await seer.getByRole('button',{name:'查验阵营 展开'}).click();
+    await seer.locator('[data-target-seat]').first().focus();
+    await seer.keyboard.press('Space');
+    await inspect.locator('[data-accept]').focus(); await seer.keyboard.press('Enter');
+    await seer.locator('[data-submit-state="accepted"]').waitFor();
+    await advanceTo(host,server,{phase:'day_speech'});
+    const speakers=await Promise.all(seats.map(p=>p.locator('[data-action="end_speech"]').count()));
+    const speaker=seats[speakers.indexOf(1)];
+    await speaker.setViewportSize({width:320,height:680});
+    assert.ok(await speaker.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const speech=await receiptFault(speaker,server.url,'game_chat');
+    await button(speaker,'前往发言').click();
+    const channel=speaker.locator('[data-channel="game"]');
+    assert.equal(await channel.getByLabel('发言内容').getAttribute('placeholder'),'公开发言');
+    const readonly=host.getByLabel('发言内容');
+    assert.equal(await readonly.getAttribute('placeholder'),'公开发言　当前不可发言');
+    assert.ok(await readonly.isDisabled());
+    assert.ok(await button(host,'发送发言').isDisabled());
+    await readonly.dispatchEvent('keydown',{key:'Enter'});
+    await host.locator('.composer').evaluate(form=>form.requestSubmit());
+    await channel.getByLabel('发言内容').fill('本窗发言，只发送一次');
+    await button(channel,'发送发言').click();
+    await speaker.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    if (!await channel.isVisible()) await button(speaker,'打开聊天').click();
+    await channel.getByText('本窗发言，只发送一次',{exact:false}).first().waitFor();
+    assert.equal(await channel.locator('li').filter({hasText:'只发送一次'}).count(),1);
+    const recovered=channel.locator('li.mine').filter({hasText:'只发送一次'});
+    const seat=seats.indexOf(speaker);
+    assert.equal(await recovered.locator('.byline strong').innerText(),'玩家'+seat);
+    assert.equal(await recovered.locator('.byline span').innerText(),seat+' 号席');
+    assert.equal(await recovered.locator('use').getAttribute('href'),await speaker.getByRole('article',{name:seat+' 号席 玩家'+seat,exact:true}).locator('.animal use').getAttribute('href'));
+    assert.match(await recovered.locator('use').getAttribute('href'), /#bear$/);
+    assert.equal(speech.count,1);
+    assert.equal(chatWrites.get(host) ?? 0,0);
+    await host.locator('[data-chat-tab="spectator"]').click();
+    await host.getByLabel('发言内容').fill('观战席可以发言');
+    await button(host,'发送发言').click();
+    await host.locator('.chat-history').getByText('观战席可以发言',{exact:true}).waitFor();
+    assert.equal(chatWrites.get(host),1);
+    // This connection keeps its original UI session across automatic recovery.
+    const observer=pages[6];
+    let transport, pause=false, release;
+    const resume=new Promise(resolve=>{release=resolve;});
+    await forwardSocket(observer,server.url,server.url,async m=>{
+        if (pause && m.op==='reconnect') await resume;
+    },(_m,_route,upstream)=>{transport=upstream;});
+    await observer.reload();
+    const spectatorTab=observer.locator('[data-chat-tab="spectator"]');
+    await spectatorTab.click();
+    await observer.locator('.chat-history').getByText('观战席可以发言',{exact:true}).waitFor();
+    pause=true; transport.close();
+    try {
+        await observer.locator('.live-table').waitFor({state:'detached'});
+        await host.getByLabel('发言内容').fill('离线期间的消息');
+        await button(host,'发送发言').click();
+        await host.locator('.chat-history').getByText('离线期间的消息',{exact:true}).waitFor();
+    } finally { release(); }
+    await spectatorTab.click();
+    const missed=observer.locator('.chat-history').getByText('离线期间的消息',{exact:true});
+    await missed.waitFor();
+    assert.equal(await missed.count(),1);
+    const oldWindow=await host.locator('.live-phase').getAttribute('data-window');
+    const endSpeech=await receiptFault(speaker,server.url,'end_speech');
+    await button(speaker,'结束发言').click();
+    await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,oldWindow);
+    await speaker.locator('[data-submit-state="speech_ended"]').waitFor({timeout:20000});
+    assert.equal(endSpeech.count,1);
+    await advanceTo(host,server,{phase:'exile_vote'});
+    const voter=seats[0], ballot=await receiptFault(voter,server.url,'vote');
+    const form=voter.locator('[data-action="vote"]');
+    await button(form,'弃权').click();
+    await voter.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    assert.equal(ballot.count,1);
+    await button(host,'房间管理').click();
+    host.once('dialog',d=>d.accept());
+    await button(host,'关闭房间').click();
+    const closure=voter.locator('details').filter({has:voter.locator('summary').filter({hasText:'对局已因关房结束'})});
+    await closure.locator('summary').click();
+    assert.equal(await closure.getByRole('list',{name:'参赛名单'}).getByRole('listitem').count(),6);
+});
+
+test('a knight can fold a duel during speech and resume the same selection', {timeout:120000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await player(context,origin,server.url,'房主');
+    await button(host,'创建房间').click();
+    const room=await host.locator('.live-table').getAttribute('data-room');
+    await configure(host,'six_player_open');
+    await button(host,'配牌与房规').click();
+    await host.getByText('编辑角色张数',{exact:true}).click();
+    await host.getByRole('spinbutton',{name:'猎人',exact:true}).fill('0');
+    await host.getByRole('spinbutton',{name:'骑士',exact:true}).fill('1');
+    await button(host,'应用配牌与房规').click(); await host.locator('[data-preset="custom"]').waitFor();
+    await button(host,'关闭配置').click();
+    async function checkHighlight(seat) {
+        const card=seat.locator('xpath=ancestor::article');
+        await seat.page().mouse.move(0,0);
+        const original=await card.evaluate(el=>getComputedStyle(el).borderColor);
+        await seat.hover();
+        assert.equal(await seat.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+        assert.notEqual(await card.evaluate(el=>getComputedStyle(el).borderColor),original);
+    }
+    const directory=new URL('../build/test-results/',import.meta.url);
+    await mkdir(directory,{recursive:true});
+    await checkHighlight(host.locator('[data-sit="0"]'));
+    const guests=await Promise.all(Array.from({length:5},(_,i)=>player(context,origin,server.url,'同桌'+i)));
+    await Promise.all(guests.map(p=>enter(p,room)));
+    const seats=[host,...guests];
+    await seatAndReady(seats,6); await button(host,'开始发牌').click();
+    const roles=await Promise.all(seats.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
+    const knight=seats[roles.indexOf('knight')], phase=knight.locator('.live-phase');
+    await advanceTo(knight,server,{phase:'day_speech'});
+    for (let n=0;n<seats.length && !await knight.locator('.turn-card[data-action="end_speech"]').count();n++) {
+        const id=await phase.getAttribute('data-window');
+        await server.advance(190000);
+        await knight.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,id);
+    }
+    const tabs=knight.getByRole('tablist',{name:'切换待办'}), duel=tabs.getByRole('tab',{name:'决斗',exact:true});
+    const speech=tabs.getByRole('tab',{name:'公开发言',exact:true}), ability=knight.locator('[data-ability="duel"]');
+    assert.equal(await speech.getAttribute('aria-selected'),'true');
+    await ability.click();
+    const target=knight.locator('[data-target-seat]').last(), number=await target.getAttribute('data-target-seat');
+    await checkHighlight(target);
+    await knight.locator('.turn-card').screenshot({path:fileURLToPath(new URL('turn-tabs-desktop.png',directory)),animations:'disabled'});
+    await target.click();
+    const picked=knight.locator('[data-target-seat="'+number+'"][aria-pressed="true"]');
+    await picked.waitFor();
+    const member=picked.locator('xpath=ancestor::article').getByRole('button',{name:/管理成员/});
+    await member.click(); await knight.keyboard.press('Escape');
+    await picked.waitFor();
+    await duel.focus(); await knight.keyboard.press('ArrowLeft');
+    assert.equal(await speech.getAttribute('aria-selected'),'true');
+    await knight.keyboard.press('ArrowRight'); await picked.waitFor();
+
+    await ability.click();
+    const summary=knight.getByRole('button',{name:'决斗 展开'});
+    await summary.waitFor(); assert.equal(await knight.locator('[data-target-seat]').count(),0);
+    await knight.reload(); await summary.waitFor();
+    await knight.setViewportSize({width:320,height:720});
+    await summary.screenshot({path:fileURLToPath(new URL('turn-collapsed-320.png',directory)),animations:'disabled'});
+    await summary.focus(); await knight.keyboard.press('Enter');
+    await picked.waitFor(); assert.ok(await duel.evaluate(el=>el===document.activeElement));
+    assert.ok(await knight.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+
+    await button(knight,'我的底牌').click(); await ability.click(); await summary.waitFor();
+    await button(knight,'我的底牌').click(); await ability.click(); await picked.waitFor();
+    await button(knight,'我的底牌').click(); await ability.click(); await summary.waitFor();
+    await advanceTo(knight,server,{phase:'exile_vote'});
+    await knight.locator('.turn-card[data-action="vote"]').waitFor();
+    assert.equal(await summary.count(),0);
+});
+
+test('same-name skill tabs preserve independent drafts and reconcile withdrawals at 320px', {timeout:240000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t,{hasTouch:true});
+    const {host,pages,room}=await createTable(context,origin,server.url);
+    await configure(host,'six_player_open'); await seatAndReady(pages,6);
+    await button(host,'开始发牌').click();
+    const page=pages[0], observer=pages[6];
+    await page.locator('.live-phase').waitFor();
+    await advanceTo(page,server,{phase:'day_speech'});
+    const window=await page.locator('.live-phase').getAttribute('data-window');
+
+    // Project deterministic skill instances into this player's real private snapshots only.
+    const copies=['role','granted','copied'].map((origin,index)=>({
+        action:'use_skill',skill:'cooperative_poison',skill_instance_id:String(101+index),source:{origin},
+        candidates:[1,2],min_targets:1,max_targets:1,helpers:[3,4],helper_count:1,
+    }));
+    const pass={action:'pass'}, vote={action:'vote',candidates:[1,2,null]};
+    let available=[...copies,pass];
+    await forwardSocket(page,server.url,server.url,undefined,(message,route)=>{
+        if (message.event!=='private_snapshot' || message.window_id!==window) return;
+        message.current_game.skills=copies;
+        message.actions=available;
+        route.send(JSON.stringify(message));
+        return false;
+    });
+    await page.setViewportSize({width:320,height:800});
+    await page.reload();
+    const tabs=page.getByRole('tablist',{name:'切换待办'}), tab=name=>tabs.getByRole('tab',{name,exact:true});
+    const labels=['协作毒药 原生 101','协作毒药 受赠 102','协作毒药 模仿 103'];
+    const [first,second,third]=labels.map(tab);
+    await first.waitFor();
+    assert.deepEqual(await tabs.getByRole('tab').allTextContents(),labels);
+    assert.ok(await tabs.evaluate(el=>el.scrollWidth>el.clientWidth));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const selected=()=>tabs.getByRole('tab',{selected:true}).innerText();
+    const seat=n=>page.locator('[data-target-seat="'+n+'"]');
+    async function choose(target,helper) {
+        await button(page,'选目标').tap(); await seat(target).tap();
+        await button(page,'选协助者').tap(); await seat(helper).tap();
+        assert.ok(await button(page,'确认使用').isEnabled());
+    }
+    async function checkDraft(target,helper) {
+        await button(page,'选目标').tap(); assert.equal(await seat(target).getAttribute('aria-pressed'),'true');
+        await button(page,'选协助者').tap(); assert.equal(await seat(helper).getAttribute('aria-pressed'),'true');
+    }
+    await choose(1,3);
+    await second.tap(); assert.equal(await selected(),labels[1]);
+    assert.ok(await button(page,'确认使用').isDisabled());
+    await choose(2,4);
+    await second.focus(); await page.keyboard.press('End');
+    assert.equal(await selected(),labels[2]);
+    assert.ok(await third.evaluate(el=>el===document.activeElement));
+    await page.waitForFunction(()=>{
+        const strip=document.querySelector('.turn-tabs'), last=strip.lastElementChild.getBoundingClientRect();
+        return strip.scrollLeft>0 && last.right<=strip.getBoundingClientRect().right+1;
+    });
+    await page.keyboard.press('Home'); assert.equal(await selected(),labels[0]);
+    await checkDraft(1,3);
+    await third.tap(); assert.equal(await selected(),labels[2]);
+    await second.tap(); await checkDraft(2,4);
+    await button(page,'我的底牌').tap();
+    await page.locator('[data-ability="cooperative_poison"][title$="实例 102"]').tap();
+    const summary=page.getByRole('button',{name:labels[1]+' 展开'});
+    await summary.waitFor();
+    await page.reload(); await summary.waitFor();
+    assert.equal(await page.locator('[data-target-seat]').count(),0);
+
+    // A spectator membership change publishes a new paired snapshot in the same window.
+    async function leaveAsObserver() {
+        await button(observer,'房间管理').click();
+        observer.once('dialog',dialog=>dialog.accept());
+        await button(observer,'离开房间').click();
+        await observer.getByRole('heading',{name:'游戏大厅'}).waitFor();
+    }
+    available=[copies[0],copies[2],pass];
+    await leaveAsObserver();
+    await first.waitFor();
+    assert.equal(await selected(),labels[0]);
+    await checkDraft(1,3);
+
+    available=[vote,pass];
+    await enter(observer,room);
+    const passTab=tab('放弃本窗剩余行动');
+    await passTab.tap();
+    available=[vote,pass,copies[0]];
+    await leaveAsObserver();
+    await passTab.waitFor({state:'detached'});
+    assert.equal(await selected(),'投票');
+    available=[vote,pass];
+    await enter(observer,room);
+    await passTab.waitFor();
+    assert.equal(await selected(),'投票');
+    assert.equal(await page.locator('.live-phase').getAttribute('data-window'),window);
+});
+
+test('two real invitations stay separate when a target leaves while a helper is offline', {timeout:180000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const {host,pages}=await createTable(context,origin,server.url);
+    const summary=button(host,'配牌与房规');
+    await summary.click(); await host.getByText('编辑角色张数',{exact:true}).click();
+    const counts={狼人:3,平民:6,预言家:1,女巫:0,猎人:0,愚者:0,觉醒女巫:2};
+    for (const [name,count] of Object.entries(counts)) await host.getByRole('spinbutton',{name,exact:true}).fill(String(count));
+    await host.getByLabel('公开票型').uncheck();
+    await button(host,'应用配牌与房规').click(); await host.locator('[data-preset="custom"]').waitFor(); await button(host,'关闭配置').click();
+    await seatAndReady(pages,12); await button(host,'开始发牌').click();
+    await host.locator('.live-phase').waitFor(); await advanceTo(host,server,{step:'witch'});
+    const roles=await Promise.all(pages.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
+    const witches=roles.flatMap((r,i)=>r==='awakened_witch' ? [i] : []);
+    const villagers=roles.flatMap((r,i)=>r==='villager' ? [i] : []);
+    const helper=pages[villagers[0]];
+    async function propose(witch,target,helpers) {
+        const form=pages[witch].locator('[data-skill="cooperative_poison"]');
+        const ability=pages[witch].locator('[data-ability="cooperative_poison"]:enabled');
+        if (await ability.getAttribute('aria-expanded')!=='true') await ability.click();
+        await pages[witch].locator('[data-target-seat="'+target+'"]').click();
+        await button(form,'选协助者').click();
+        for (const h of helpers) await pages[witch].locator('[data-target-seat="'+h+'"]').click();
+        await form.locator('[data-accept]').click();
+        await pages[witch].locator('[data-submit-state="accepted"]').waitFor();
+    }
+    // First-night agreements unlock the real two-helper discussions on the following night.
+    await propose(witches[0],villagers[5],[villagers[1]]);
+    await propose(witches[1],villagers[5],[villagers[2]]);
+    await advanceTo(host,server,{phase:'collaboration'});
+    for(const i of [1,2]) {
+        const f=pages[villagers[i]].locator('[data-action="decision"]');
+        await button(f,'确认答复').click();
+        await pages[villagers[i]].locator('[data-submit-state="accepted"]').waitFor();
+    }
+    await advanceTo(host,server,{step:'witch'});
+    const fallen=pages[villagers[5]];
+    await fallen.locator('[data-chat-tab="spectator"]').click();
+    await fallen.getByLabel('发言内容').fill('我已出局');
+    await button(fallen,'发送发言').click();
+    await host.locator('[data-chat-tab="spectator"]').click();
+    const deadLine=host.locator('li.chat').filter({hasText:'我已出局'});
+    assert.equal(await deadLine.locator('.byline span').innerText(),villagers[5]+' 号席');
+    assert.equal(await deadLine.locator('strong').innerText(),'玩家'+villagers[5]);
+    await propose(witches[0],villagers[1],[villagers[0],villagers[3]]);
+    await propose(witches[1],villagers[2],[villagers[0],villagers[4]]);
+    await advanceTo(host,server,{phase:'collaboration'});
+    const tabs=helper.getByRole('tablist',{name:'切换待办'});
+    const invitation=tabs.getByRole('tab').filter({hasText:'目标 '+villagers[1]+' 号'});
+    await invitation.waitFor();
+    assert.equal(await tabs.getByRole('tab').count(),2);
+    await invitation.click();
+    const activeCard=helper.locator('.turn-card');
+    const doomed=await activeCard.getAttribute('data-decision');
+    await tabs.getByRole('tab',{selected:false}).click();
+    assert.notEqual(await activeCard.getAttribute('data-decision'),doomed);
+    await invitation.click();
+    assert.equal(await activeCard.getAttribute('data-decision'),doomed);
+    await helper.setViewportSize({width:320,height:720});
+    await button(helper,'打开聊天').click();
+    const firstTab=helper.locator('[data-chat-tab="invite/'+doomed+'"]');
+    const secondTab=helper.locator('[data-chat-tab^="invite/"]').and(helper.locator(':not([data-chat-tab="invite/'+doomed+'"])'));
+    await secondTab.click();
+    await helper.getByLabel('发言内容').fill('另一份邀请的草稿');
+    await firstTab.click();
+    assert.equal(await helper.getByLabel('发言内容').inputValue(),'');
+    assert.equal(await helper.getByLabel('发言内容').getAttribute('placeholder'),'仅本组协助者可见');
+    const strip=await helper.locator('.chat-tabs').boundingBox(), close=await button(helper,'关闭聊天').boundingBox();
+    assert.ok(strip.x+strip.width<=close.x);
+    const firstPeer=pages[villagers[3]], peerTab=firstPeer.locator('[data-chat-tab="invite/'+doomed+'"]');
+    await firstPeer.locator('[data-chat-tab="main"]').click();
+    const channel=helper.locator('[data-channel="collaboration"][data-invite="'+doomed+'"]');
+    await channel.getByLabel('发言内容').fill('只在本邀请讨论');
+    await button(channel,'发送发言').click();
+    await peerTab.locator('.chat-unread').waitFor();
+    assert.equal(await peerTab.locator('.chat-unread').innerText(),'1');
+    await peerTab.click();
+    await firstPeer.locator('[data-invite="'+doomed+'"] li').filter({hasText:'只在本邀请讨论'}).waitFor();
+    assert.equal(await peerTab.locator('.chat-unread').count(),0);
+    await secondTab.click();
+    assert.equal(await helper.getByLabel('发言内容').inputValue(),'另一份邀请的草稿');
+    await firstTab.click();
+    assert.equal(await helper.getByLabel('发言内容').inputValue(),'');
+    await button(helper,'关闭聊天').click();
+    await helper.setViewportSize({width:1280,height:800});
+    const otherGroup=pages[villagers[4]];
+    assert.equal(await otherGroup.locator('[data-chat-tab="invite/'+doomed+'"]').count(),0);
+    await otherGroup.locator('[data-chat-tab^="invite/"]').click();
+    assert.equal(await otherGroup.getByText('只在本邀请讨论',{exact:false}).count(),0);
+    let reached, resume;
+    const interrupted=new Promise(resolve=>{reached=resolve;});
+    const canReconnect=new Promise(resolve=>{resume=resolve;});
+    let intercepted=0;
+    await forwardSocket(helper,server.url,server.url,(m,route,upstream)=>{
+        if (m.data?.decision_id===doomed && m.data.action==='decision') {
+            intercepted++; route.close(); upstream.close(); reached(); return false;
+        }
+        if(intercepted && m.op==='reconnect') return canReconnect;
+    });
+    await helper.reload();
+    const form=helper.locator('[data-decision="'+doomed+'"]');
+    await invitation.click();
+    await button(form,'确认答复').click(); await interrupted;
+    const target=pages[villagers[1]];
+    await button(target,'房间管理').click();
+    target.once('dialog',d=>d.accept()); await button(target,'离开房间').click();
+    await target.getByRole('heading',{name:'游戏大厅'}).waitFor(); resume();
+    await helper.locator('[data-submit-state="failed"]').waitFor({timeout:15000});
+    assert.equal(await helper.locator('[data-action="decision"]').count(),1);
+    assert.equal(await form.count(),0);
+    assert.equal(intercepted,1);
+});

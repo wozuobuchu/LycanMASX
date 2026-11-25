@@ -3,7 +3,7 @@
 C++20 + CMake + VS Code 跨平台工程，支持 Windows、Linux 和 macOS。
 环境下载、项目编译和测试是三个独立步骤。
 
-游戏服务端支持 6–16 人自定义模板、角色重牌和 27 个内置预设：4 个基础模板，以及 23 个常见扩展、觉醒和活动模板，
+游戏服务端支持 4–16 人自定义模板、角色重牌和 27 个内置预设：4 个基础模板，以及 23 个常见扩展、觉醒和活动模板，
 包含观战、入座、准备、昼夜流程、技能连锁、结算与再次开局。
 文本聊天提供独立旁观入口、当前轮次发言和夜间互认狼人私聊；出局玩家完成本人的死亡技能、交徽和遗言后可在观战区收发消息，并接收最近 64 条仍保留的观战消息。空闲房间允许所有成员聊天。
 模板配牌与项目裁定见[游戏规则](src/GAME_LOGIC/RULES.md)。模块设计、请求格式和 CTest 覆盖见[游戏逻辑模块](src/GAME_LOGIC/README.md)。
@@ -211,7 +211,7 @@ worker 完成已接纳的 tick 后移除成员，最多拒绝 1024 条当前可�
 
 WebSocket 消息使用 UTF-8 JSON 文本。ID 和 `connection_id` 使用十进制字符串，房间 ID 0 有效。
 连接后首条 `hello` 给出连接 ID、单条消息上限和聊天长度上限。回执包含 `ok`、可识别的 `op` 及请求中合法的 `request_id`。失败附 `error`。
-网络层只向客户端赋予 USER；客户端不得指定权限或 bot 属性。仅 `reconnect` 接受 `user_id` 作为待认证的身份选择，
+网络注册默认授予 USER。`admin:true` 在本机回环或 SSH 本地转发连接上按来源校验后授予 ADMIN，`bot:true` 标记 Bot；`avatar` 可选 0–255。注册与重连条件见[通信协议](BACKEND_PROTOCOL.md)。仅 `reconnect` 接受 `user_id` 作为待认证的身份选择，
 注册和其他业务请求仍不得指定用户 ID，未知字段按 `invalid_request` 拒绝。
 可信进程内注册通过 `ControlRequest::registration_permission` 赋予 USER 或 ADMIN，其他值返回 `invalid_permission`。
 

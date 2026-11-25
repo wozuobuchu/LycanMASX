@@ -1,8 +1,10 @@
+#include "GAME_NET/websocket_handshake.hpp"
 #include "template_requests.hpp"
 #include "websocket_client.hpp"
 
 namespace {
     using namespace network_test;
+    using network_test::Json;
     struct ExpectedResponse {
         Client& client;
         std::string operation;
@@ -178,6 +180,30 @@ namespace {
             require(peer.until([](const Json& item) { return item.value("op", "") == "register"; })["ok"] == true, "valid fragmented input rejected");
         }
 
+        auto local_request = drogon::HttpRequest::newHttpRequest();
+        local_request->addHeader("origin", "http://[::1]:5173");
+        for (const auto ip : {"127.0.0.1", "127.18.7.32", "::1", "::ffff:127.0.0.2"})
+            require(game_net::detail::permits_local_admin(*local_request, ip), "eligible loopback transport denied");
+        for (const auto ip : {"192.168.1.4", "::ffff:10.1.0.2", "::", "128.0.0.1"})
+            require(!game_net::detail::permits_local_admin(*local_request, ip), "non-loopback transport accepted");
+
+        for (const auto& headers : std::vector<std::map<std::string, std::string>>{
+                 {{"Origin", "https://example.org:8443"}}, {{"Origin", "null"}}, {{"Forwarded", "for=127.0.0.1"}},
+                 {{"X-Forwarded-For", "127.0.0.1"}}, {{"Via", "1.1 proxy"}}, {{"X-Real-IP", "::1"}}}) {
+            Client remote(port, false, headers);
+            require(remote.request("register", {{"display_name", "Guest"}, {"admin", true}}).at("error") == "local_admin_required", "restricted administrator registration accepted");
+            require(remote.request("register", {{"display_name", "Guest"}}).at("ok") == true, "rejection consumed ordinary registration");
+        }
+        for (const bool admin : {false, true}) {
+            for (const bool bot : {false, true}) {
+                Client peer(port, false, {{"Origin", "http://localhost:5173"}});
+                const auto result = peer.request("register", {{"display_name", "Flags"}, {"admin", admin}, {"bot", bot}, {"avatar", 255}});
+                const auto id = std::stoull(result.at("user_id").get<std::string>());
+                require((id >> 56) == static_cast<unsigned>(1 + 2 * bot + 4 * admin), "incorrect identity flags");
+                Client restored(port, false, {{"Origin", "https://remote.example"}});
+                require(restored.request("reconnect", {{"user_id", result.at("user_id")}, {"token", result.at("token")}}).at("user_id") == result.at("user_id"), "credential recovery unexpectedly restricted");
+            }
+        }
         const Json valid_fields{{"display_name", "Player"}};
         Client invalid(port);
         invalid.send("{");
@@ -213,6 +239,9 @@ namespace {
             fields[field] = "ADMIN";
             require(invalid.request("register", fields)["error"] == "invalid_request", "identity or permission injection accepted");
         }
+        for (const auto& value : {Json(-1), Json(256), Json(0.5), Json(nullptr), Json(true), Json("2")})
+            require(invalid.request("register", {{"display_name", "Player"}, {"avatar", value}}).at("error") == "invalid_request", "invalid avatar accepted");
+        require(invalid.request("register", {{"display_name", "Player"}, {"admin", 1}}).at("error") == "invalid_request", "invalid admin flag accepted");
         auto obsolete_fields = valid_fields;
         obsolete_fields["seq"] = "1";
         require(invalid.request("register", obsolete_fields)["error"] == "invalid_request", "removed sequence field accepted");
@@ -396,7 +425,7 @@ namespace {
     void lifecycle(std::uint16_t port, const Json& admin_credentials) {
         Client owner(port), other(port);
         owner.keep_game_messages = other.keep_game_messages = true;
-        const auto owner_registration = owner.request("register", {{"display_name", "房主"}});
+        const auto owner_registration = owner.request("register", {{"display_name", "房主"}, {"avatar", 255}});
         const auto owner_id = owner_registration.at("user_id");
         const auto created = owner.request("create_room");
         require(created["ok"] == true && created["room_id"] == "0", "room zero creation failed");
@@ -424,6 +453,7 @@ namespace {
         for (auto* client : {&owner, &other}) {
             const auto message = client->until([](const Json& item) { return item.value("event", "") == "chat"; });
             require(message.at("channel") == "spectator" && message.at("text") == chat_text && message.at("sender") == owner_id && message.at("room_id") == room_id, "WebSocket chat changed payload or audience");
+            require(message.at("avatar") == 255, "reserved avatar lost in chat");
             require(!message.contains("recipients") && !message.contains("role") && !message.contains("game_id"), "idle chat leaked routing information");
         }
         require(owner.request("game_request", {{"data", Json{{"action", "spectator_chat"}, {"text", std::string(501, 'a')}}}})["error"] == "message_too_large", "WebSocket chat text budget bypassed");

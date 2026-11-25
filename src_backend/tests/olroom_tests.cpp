@@ -122,7 +122,9 @@ namespace {
             entry.room_id = UINT64_MAX - entry.room_id;
             entry.summary = {15, 14, 16, static_cast<std::uint8_t>((longest - game_logic::TEMPLATE_CATALOG.begin()) | olroom::RoomSummary::RUNNING_FLAG), 49152};
         }
-        const auto encoded = game_net::room_list_response(maximum_list, UINT64_MAX);
+        const std::string escaped_name(game_def::User::MAX_ACCOUNT_BYTES, '\x01');
+        const auto encoded = game_net::room_list_response(maximum_list, UINT64_MAX, escaped_name);
+        require(encoded.at("display_name") == escaped_name, "full directory lost the player's name");
         require(encoded.at("request_id") == std::to_string(UINT64_MAX) && encoded.at("free_seat_masks").back() == 49152 && encoded.at("capacity") == 16, "full directory metadata missing");
         // Conservatively allow two digits in every count column at once.
         require(encoded.at("room_ids").size() == ROOM_CAPACITY && encoded.dump().size() + ROOM_CAPACITY <= game_def::MAX_MESSAGE_BYTES, "full directory exceeds a frame");

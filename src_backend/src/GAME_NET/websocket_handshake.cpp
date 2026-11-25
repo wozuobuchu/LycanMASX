@@ -1,6 +1,7 @@
 #include "websocket_handshake.hpp"
 
 #include <algorithm>
+#include <boost/asio/ip/address.hpp>
 #include <boost/beast/core/string.hpp>
 #include <curl/urlapi.h>
 #include <drogon/utils/Utilities.h>
@@ -16,6 +17,16 @@ namespace game_net::detail {
             // Parse the authority (including IPv6 literals and ports) without DNS or network I/O.
             std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> url(curl_url(), curl_url_cleanup);
             return url && curl_url_set(url.get(), CURLUPART_URL, ("http://" + std::string(host)).c_str(), CURLU_DISALLOW_USER) == CURLUE_OK;
+        }
+
+        bool loopback(std::string_view host) {
+            boost::system::error_code error;
+            const auto address = boost::asio::ip::make_address(std::string(host), error);
+            if (error) return false;
+            if (address.is_loopback()) return true;
+            if (!address.is_v6()) return false;
+            const auto ipv6 = address.to_v6();
+            return ipv6.is_v4_mapped() && ipv6.to_bytes()[12] == 127;
         }
 
         bool valid_origin(std::string_view value) {
@@ -90,6 +101,23 @@ namespace game_net::detail {
         }
 
     } // namespace
+
+    bool permits_local_admin(const drogon::HttpRequest& request, std::string_view peer_ip) {
+        if (!loopback(peer_ip)) return false;
+        for (const auto& [key, value] : request.headers()) {
+            if (key == "forwarded" || key == "via" || key == "x-real-ip" || key == "x-forwarded" || key.starts_with("x-forwarded-")) return false;
+        }
+        if (!request.headers().contains("origin")) return true;
+        // Only a single local HTTP(S) browser origin may request registration. Ports are independent.
+        std::string_view origin = request.getHeader("origin");
+        if (origin.starts_with("http://")) origin.remove_prefix(7);
+        else if (origin.starts_with("https://")) origin.remove_prefix(8);
+        else return false;
+        if (origin.find(' ') != origin.npos) return false;
+        if (origin.starts_with('[')) return loopback(origin.substr(1, origin.find(']') - 1));
+        const auto host = origin.substr(0, origin.find(':'));
+        return boost::beast::iequals(host, "localhost") || loopback(host);
+    }
 
     bool valid_websocket_handshake(const drogon::HttpRequest& request) {
         const auto& headers = request.headers();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const backend = new URL('../../src_backend/', import.meta.url);
 
@@ -21,6 +21,7 @@ export async function checkGuide(page) {
     ]);
 
     const cards = page.locator('.role-card');
+    const portraitFiles = new Set(await readdir(new URL('../assets/roles/', import.meta.url)));
     await cards.first().waitFor();
     const renderedRoles = await cards.evaluateAll(items => items.map(card => {
         const art = card.querySelector('.role-art');
@@ -29,6 +30,8 @@ export async function checkGuide(page) {
             key: card.dataset.role, name: card.querySelector('h3').innerText,
             faction: card.querySelector('small').innerText, ability: card.querySelector('p').innerText,
             text: card.innerText, ratio: box.width / box.height, background: getComputedStyle(art).backgroundImage,
+            frame: getComputedStyle(art, '::after').backgroundImage,
+            portraits: [...art.querySelectorAll('img')].map(img => ({ src: img.getAttribute('src'), width: img.naturalWidth })),
         };
     }));
     assert.equal(renderedRoles.length, 48);
@@ -41,17 +44,35 @@ export async function checkGuide(page) {
         assert.ok(role.ability.trim().length > 0);
         assert.doesNotMatch(role.text, /席|座号|配牌|×/);
         assert.ok(Math.abs(role.ratio - 2 / 3) < 0.001, role.name);
-        assert.match(role.background, /url\(/);
+        assert.match(role.background, /\/card-background-[\w-]+\.svg/);
+        assert.match(role.frame, /\/card-frame-[\w-]+\.svg/);
+        const format = ['png', 'svg', 'webp'].find(ext => portraitFiles.has(`${role.key}.${ext}`));
+        assert.equal(role.portraits.length, format ? 1 : 0, role.key);
+        if (format) {
+            const extension = format === 'svg' ? 'svg' : 'webp';
+            assert.match(role.portraits[0].src, new RegExp(`/${role.key}-[\\w-]+\\.${extension}$`));
+            assert.ok(role.portraits[0].width > 0 && (format === 'svg' || role.portraits[0].width <= 160), role.key);
+        }
         const button = page.getByRole('button', { name: role.name, exact: true });
         await button.click();
         const detail = page.getByRole('dialog', { name: role.name, exact: true });
         await detail.waitFor();
         assert.ok(await detail.evaluate(el => el.matches(':modal')));
         assert.equal(page.url(), guideUrl);
-        assert.equal(await detail.locator('.detail-intro p').innerText(), role.ability);
-        assert.equal(await detail.locator('.detail-intro small').innerText(), role.faction);
+        assert.equal(await detail.locator('.ability').innerText(), role.ability);
+        assert.equal(await detail.getByTitle('初始阵营').innerText(), role.faction);
+        const glyph = detail.locator('.role-emblem use');
+        assert.equal((await glyph.getAttribute('href')).split('#')[1], role.key);
+        assert.ok(await glyph.evaluate(el => el.getBBox().width > 0), role.key);
         const art = await detail.locator('.role-art').boundingBox();
         assert.ok(art.width > 64 && Math.abs(art.width / art.height - 2 / 3) < 0.001);
+        const emblem = await detail.locator('.role-art .role-emblem').boundingBox();
+        assert.ok(Math.abs(emblem.x - art.x - art.width * 0.07) < 1, role.key);
+        assert.ok(Math.abs(art.y + art.height - emblem.y - emblem.height - art.height * 0.05) < 1, role.key);
+        const detailLayers = await detail.locator('.role-art').evaluate(el => getComputedStyle(el).backgroundImage);
+        const portraitLayer = format ? `url("${new URL(role.portraits[0].src, guideUrl).href}")` : 'none';
+        assert.equal(detailLayers.split(', ')[0], portraitLayer, role.key);
+        assert.match(detailLayers, /\/card-background-[\w-]+\.svg/);
         const skills = await detail.locator('dt').evaluateAll(terms => terms.map(term => ({
             name: term.firstChild.textContent.trim(), trigger: term.querySelector('small').innerText,
         })));
@@ -66,29 +87,33 @@ export async function checkGuide(page) {
     }
 
     await page.getByRole('link', { name: '模板图鉴' }).click();
-    const summaries = page.locator('details summary');
-    await summaries.first().waitFor();
-    assert.equal(await summaries.count(), 27);
+    const entries = page.getByRole('list', { name: '模板图鉴' }).getByRole('listitem');
+    await entries.first().waitFor();
+    assert.equal(await entries.count(), 27);
     const seen = new Set();
-    for (const summary of await summaries.all()) {
-        await summary.click();
-        const template = await summary.evaluate(el => {
-            const entry = el.parentElement;
-            return {
-                key: entry.dataset.template, open: entry.open, name: el.querySelector('span').innerText,
-                players: parseInt(el.querySelector('small').innerText, 10),
-                deck: [...entry.querySelectorAll('li')].map(item => ({
-                    key: item.dataset.role, label: item.innerText.trim(), count: Number(item.querySelector('span').innerText.slice(1)),
-                })),
-            };
-        });
+    for (const entry of await entries.all()) {
+        const button = entry.getByRole('button');
+        const key = await entry.getAttribute('data-template');
+        const name = await button.innerText();
+        const players = parseInt(await entry.locator('small').innerText(), 10);
+        await button.click();
+        const detail = page.getByRole('dialog', { name, exact: true });
+        assert.ok(await detail.evaluate(el => el.matches(':modal')));
+        const deck = await detail.getByRole('list', { name: name + '配牌' }).getByRole('listitem').evaluateAll(items =>
+            items.map(item => ({
+                key: item.dataset.role, label: item.innerText.trim(), count: Number(item.querySelector('b').innerText.slice(1)),
+                emblem: item.querySelector('use').getAttribute('href').split('#')[1],
+                glyphWidth: item.querySelector('use').getBBox().width,
+            })));
+        const template = { key, name, players, deck };
         seen.add(template.key);
-        assert.ok(template.open);
         assert.deepEqual({ name: template.name, players: template.players }, expectedTemplates.get(template.key));
         assert.equal(template.deck.reduce((total, role) => total + role.count, 0), template.players);
         const labels = template.deck.map(role => {
             const expected = expectedRoles.get(role.key);
             assert.ok(expected, role.key);
+            assert.equal(role.emblem, role.key);
+            assert.ok(role.glyphWidth > 0, role.key);
             assert.equal(role.label.replace(/\s/g, ''), expected.name + '×' + role.count);
             return expected.name + '×' + role.count;
         });
@@ -97,6 +122,9 @@ export async function checkGuide(page) {
             return (name === '白痴' ? '愚者' : name) + '×' + (count ?? '1');
         });
         assert.deepEqual(labels.sort(), expectedDeck.sort(), template.key);
+        await detail.getByRole('button', { name: '关闭模板详情' }).click();
+        await detail.waitFor({ state: 'detached' });
+        assert.ok(await button.evaluate(el => el === document.activeElement));
     }
     assert.deepEqual(seen, new Set(expectedTemplates.keys()));
 }

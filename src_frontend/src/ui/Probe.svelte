@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import { providers, type Provider, type ProbeResult } from '../ai/providers';
+    import InfoCells from './InfoCells.svelte';
 
     let provider = $state<Provider>('deepseek');
     let model = $state<string>(providers.deepseek.model);
@@ -50,7 +51,7 @@
 </script>
 
 <p class="subtle">从当前浏览器发送一次工具调用。密钥仅用于所选厂商，本页临时使用。</p>
-<form onsubmit={run}>
+<form class="probe-form" onsubmit={run}>
     <div class="field"><label for="probe-provider">厂商</label>
         <select id="probe-provider" value={provider} onchange={(event) => chooseProvider(event.currentTarget.value as Provider)}>
             {#each Object.entries(providers) as [id, info]}<option value={id}>{info.name}</option>{/each}
@@ -60,7 +61,8 @@
     <label>临时 API Key<input type="password" bind:value={apiKey} disabled={pending} required autocomplete="off" spellcheck="false" /></label>
     <div class="destination"><span>请求目的地</span><code>{providers[provider].endpoint}</code></div>
     <button class="primary" type="submit" disabled={pending || !model.trim() || !apiKey.trim()}>{pending ? '正在验证…' : '测试直连'}</button>
-    <p class="probe-result" role="status" data-state={result ? (result.passed ? 'passed' : 'failed') : 'idle'}>
-        {#if result}{result.detail}{result.status ? ' · HTTP ' + result.status : ''}{/if}
-    </p>
+    <div class="probe-result" role="status" data-state={result ? (result.passed ? 'passed' : 'failed') : 'idle'}>
+        {#if result?.status}<InfoCells label="验证结果" items={[result.detail, 'HTTP ' + result.status]} />
+        {:else if result}{result.detail}{/if}
+    </div>
 </form>

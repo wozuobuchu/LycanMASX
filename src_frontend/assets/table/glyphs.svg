@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="wolf_attack" viewBox="0 0 24 24"><path d="m4 19 3-9 4-5-3 10Zm6 1 3-11 4-6-3 13Zm6-2 2-8 4-5-3 10Z"/></symbol>
+  <symbol id="self_destruct" viewBox="0 0 24 24"><path d="m12 2 2 6 5-3-1 6 4 2-6 2 1 6-5-4-4 4 1-6-7-2 6-3-1-5 4 3Z"/></symbol>
+  <symbol id="inspect_alignment" viewBox="0 0 24 24"><path d="M2 12q10-13 20 0-10 13-20 0Z"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2"/></symbol>
+  <symbol id="shoot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.3"/><path d="M12 2v6m10 4h-6m-4 10v-6M2 12h6"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="vote" viewBox="0 0 24 24"><path d="m8 8 6-6 5 5-6 6ZM5 12l-2 5v4h18v-4l-2-5M3 17h18m-13-3h7"/></symbol>
+  <symbol id="abstain" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 18 12-12"/></symbol>
+  <symbol id="empty" viewBox="0 0 24 24"><path d="M6 12V5h12v7M4 11v5h16v-5M7 16v5m10-5v5"/></symbol>
+  <symbol id="offline" viewBox="0 0 24 24"><path d="m3 3 18 18M3 9l2-1m5-2q6-2 11 3M6 13l3-2m6 0 3 2m-9 4q3-3 6 0"/><circle cx="12" cy="20" r=".8"/></symbol>
+  <symbol id="ready" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m7 12 3 3 7-7"/></symbol>
+  <symbol id="alive" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="speaking" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="m8 3-5 5v8l5 5h8l5-5V8l-5-5Z"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="day" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></symbol>
+  <symbol id="night" viewBox="0 0 24 24"><path d="M19.8 15.3A8.7 8.7 0 0 1 8.7 4.2a8.7 8.7 0 1 0 11.1 11.1Z"/><path d="M17 3v5m-2.5-2.5h5"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M4 4h16v13h-9l-5 4v-4H4Z"/><path d="M8 9h8m-8 4h5"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><rect x="9" y="3" width="11" height="17" rx="1.5"/><path d="m6 6-4 1 4 15 8-2m.5-13 2.5 4-2.5 4-2.5-4Z"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m3 10 18-7-6 18-4-8-8-3Zm8 3L21 3"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><path d="M4 12h1m6 0h1m6 0h1"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24">
+    <path d="M10.5 2h3L14 4.5l1.8.8L18 3.9 20.1 6l-1.4 2.2.8 1.8 2.5.5v3
+             L19.5 14l-.8 1.8 1.4 2.2-2.1 2.1-2.2-1.4-1.8.8-.5 2.5h-3
+             L10 19.5l-1.8-.8L6 20.1 3.9 18l1.4-2.2-.8-1.8-2.5-.5v-3
+             L4.5 10l.8-1.8L3.9 6 6 3.9l2.2 1.4 1.8-.8Z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </symbol>
+  <symbol id="confirm" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="skip" viewBox="0 0 24 24"><path d="m4 5 10 7-10 7Zm14 0v14"/></symbol>
+  <symbol id="question" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.5q-2 1-2 4m0 3v.4"/></symbol>
+  <symbol id="signup" viewBox="0 0 24 24"><path d="m3 6 5 3 4-6 4 6 5-3-2 11H5ZM6 20h12"/></symbol>
+  <symbol id="withdraw" viewBox="0 0 24 24"><path d="M3 6l5 3 4-6 4 6 5-3-1 5M5 17 3 6m10 12h9m-4-4 4 4-4 4"/></symbol>
+  <symbol id="duel" viewBox="0 0 24 24"><path d="m3 3 4 1 11 12-2 2L4 7Zm11 15 5-5m-2 5 4 3M3 21l5-5m7-8 5-5-1 5-3 3M5 13l6 6"/></symbol>
+  <symbol id="inspect_role" viewBox="0 0 24 24"><path d="M2 12q10-13 20 0-10 13-20 0Zm10-3 2 3-2 3-2-3Z"/></symbol>
+  <symbol id="antidote" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v5l-5 9q-1 4 3 4h8q4 0 3-4l-5-9V3m-2 9v6m-3-3h6"/></symbol>
+  <symbol id="poison" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-5 6v5h14v-5l-5-6V3m-4 11 4 4m0-4-4 4"/></symbol>
+  <symbol id="protect" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Zm-5 9 3 3 6-6"/></symbol>
+  <symbol id="self_destruct_attack" viewBox="0 0 24 24"><path d="m12 2 1 6 6-3-2 6 5 2-7 2-3 7-2-6-7 1 4-6-4-4 6 1Zm-7 17 5-6"/></symbol>
+  <symbol id="dream" viewBox="0 0 24 24"><path d="M16 3a8 8 0 1 0 5 12A9 9 0 0 1 16 3Zm-13 0h5l-5 5h5"/></symbol>
+  <symbol id="charm" viewBox="0 0 24 24"><path d="M12 20 4 12C-2 3 8 1 12 7c5-7 14-4 8 5Z"/></symbol>
+  <symbol id="fear" viewBox="0 0 24 24"><path d="M4 6q8 5 16 0v8l-5 6H9l-5-6Zm3 5 3 1m4 0 3-1m-7 5 2-2 2 2"/></symbol>
+  <symbol id="hunt" viewBox="0 0 24 24"><path d="M3 20 18 5M5 4q14 0 14 15ZM13 4h6v6"/></symbol>
+  <symbol id="pure_white_inspection" viewBox="0 0 24 24"><path d="M2 12q10-13 20 0-10 13-20 0Zm10-5 1.5 3.5L17 12l-3.5 1.5L12 17l-1.5-3.5L7 12l3.5-1.5Z"/></symbol>
+  <symbol id="wolf_witch_inspection" viewBox="0 0 24 24"><path d="M2 12q10-13 20 0-10 13-20 0Zm10-3-2 6m5-6-2 6"/></symbol>
+  <symbol id="redirect_to_caster" viewBox="0 0 24 24"><path d="M4 5h14v13H4Zm5 16h5m-5-8h10m-8-3-3 3 3 3"/></symbol>
+  <symbol id="alchemical_mist" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5m-20 5q5-4 10 0t10 0m-20 5q5-4 10 0t10 0"/></symbol>
+  <symbol id="awakened_attack" viewBox="0 0 24 24"><path d="m3 20 4-12 4-4-3 12Zm9 0 3-12 4-5-3 13Zm7-14 2-4"/></symbol>
+  <symbol id="amplify" viewBox="0 0 24 24"><path d="m4 15 8-8 8 8m-16 5 8-8 8 8"/></symbol>
+  <symbol id="weaken" viewBox="0 0 24 24"><path d="m4 5 8 8 8-8M4 10l8 8 8-8"/></symbol>
+  <symbol id="light_shelter" viewBox="0 0 24 24"><path d="M3 13q9-17 18 0Zm9 0v7m-3-1q1 4 3 1M12 2v3"/></symbol>
+  <symbol id="devour_skill" viewBox="0 0 24 24"><path d="m3 6 5 4 4-2 4 2 5-4-2 12-7 4-7-4Zm3 4 2 6 2-4m5 0 2 4 2-6"/></symbol>
+  <symbol id="exchange_targets" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4"/></symbol>
+  <symbol id="grant_skill" viewBox="0 0 24 24"><path d="M3 10h18v4H3Zm2 4v7h14v-7m-7-4v11m0-11Q3 9 6 5q3-4 6 5Zm0 0q9-1 6-5-3-4-6 5Z"/></symbol>
+  <symbol id="choose_idol" viewBox="0 0 24 24"><path d="m12 2 3 6 6 1-5 5 1 7-5-4-5 4 1-7-5-5 6-1Z"/></symbol>
+  <symbol id="copy_skill" viewBox="0 0 24 24"><path d="M8 8h12v13H8ZM5 17H3V3h13v2"/></symbol>
+  <symbol id="enslave" viewBox="0 0 24 24"><path d="m9 16-2 2q-4 3-5-1-1-2 2-5l4-4q4-4 7 0m0 0 2-2q4-3 5 1 1 2-2 5l-4 4q-4 4-7 0m-1-3 8-8"/></symbol>
+  <symbol id="inspect_pair" viewBox="0 0 24 24"><path d="M1 10q6-9 12 0-6 9-12 0Zm10 4q6-9 12 0-6 9-12 0Z"/></symbol>
+  <symbol id="bind_fates" viewBox="0 0 24 24"><path d="M3 12c0-9 7-7 9 0s9 9 9 0-7-7-9 0-9 9-9 0Z"/></symbol>
+  <symbol id="cooperative_poison" viewBox="0 0 24 24"><path d="M3 11h12v4q-1 5-6 5t-6-5Zm6 0V7m5 0 3-5 3 5q0 4-3 4t-3-4Z"/></symbol>
+  <symbol id="awakened_charm" viewBox="0 0 24 24"><path d="m3 4 3 1m13-2-1 4M12 21 5 14C0 6 8 4 12 9c5-6 12-3 7 5Z"/></symbol>
+  <symbol id="disrupt_wolves" viewBox="0 0 24 24"><path d="M2 13h4l3-7 3 12 3-9 2 4h5"/></symbol>
+  <symbol id="secret_body" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Zm-1 7 2 2-2 3 3 2"/></symbol>
+  <symbol id="transfer_claw" viewBox="0 0 24 24"><path d="m3 18 3-10 4-4-3 11Zm6 2 3-10 3-4-2 9m3-2h7m-3-3 3 3-3 3"/></symbol>
+  <symbol id="judge" viewBox="0 0 24 24"><path d="m5 4 8-1v7l-4 4-5-3Zm6 9 7 7m-5 1h9"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+  <symbol id="restart_vote" viewBox="0 0 24 24"><path d="M4 9a8 8 0 1 1-1 6m1-11v5h5m1 2 3-3 3 3-3 4Z"/></symbol>
+  <symbol id="patrol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 7-2 7-7 3 3-8Z"/></symbol>
+  <symbol id="retaliate_against_voters" viewBox="0 0 24 24"><path d="M20 19v-5q0-6-7-6H5m4-4L4 8l5 4m-6 4 4 4 6-6"/></symbol>
+  <symbol id="alchemical_antidote" viewBox="0 0 24 24"><path d="M12 2q-7 9-7 13a7 7 0 1 0 14 0q0-4-7-13Zm0 9v7m-3.5-3.5h7"/></symbol>
+  <symbol id="awakened_shoot" viewBox="0 0 24 24"><path d="M18 6a8 8 0 1 0 2 8M4 20 18 6m-4 0 6-3-1 7"/></symbol>
+</svg>

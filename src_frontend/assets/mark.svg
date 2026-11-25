@@ -1,4 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-    <rect width="32" height="32" rx="8" fill="#302036"/>
-    <path fill="#d4ac70" fill-rule="evenodd" d="m4.5 4 8.5 6h6l8.5-6-1 13C24 21 19 26 16 28 13 26 8 21 5.5 17Zm3 10 5.8 2 1.4 3.4Zm17 0-5.8 2-1.4 3.4Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+    <rect width="96" height="96" rx="10" fill="#e8e3da"/>
+    <path fill="#302b35" fill-rule="evenodd" d="
+        M9 74 Q22 57 27 40 L18 44 Q24 32 33 26
+        L28 10 Q41 14 48 25 L54 18 55 28 Q62 29 67 33
+        L82 29 H89 L86 37 78 44 65 48 Q73 48 81 44
+        L77 51 Q65 54 57 62 Q48 72 44 86 L37 77 23 87
+        Q32 67 45 56 L54 49 Q43 51 32 61 Q19 72 9 74 Z
+        M34 17 L38 30 44 26 Z
+        M54 33 L69 34 60 39 Z"/>
+    <path fill="#76596e" d="M82 29H89L86 37 80 35Z"/>
 </svg>

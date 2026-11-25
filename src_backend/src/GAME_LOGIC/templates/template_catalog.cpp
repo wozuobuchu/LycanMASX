@@ -207,7 +207,7 @@ namespace game_logic {
         try {
             const auto& game_template = definition.game_template;
             const auto& rules = game_template.rules;
-            if (!definition.skills || game_template.player_count < 6 ||
+            if (!definition.skills || game_template.player_count < MIN_PLAYERS ||
                 game_template.player_count > MAX_PLAYERS) return CommandError::invalid_template;
             if ((rules.victory_mode != VictoryMode::eliminate_opposing_faction && rules.victory_mode != VictoryMode::eliminate_wolves_or_good_group) ||
                 rules.witch_self_save == SelfSavePolicy::unconfigured || rules.witch_self_save >= SelfSavePolicy::SIZE ||

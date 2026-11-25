@@ -81,9 +81,11 @@ namespace game_def {
         boost::static_string<MAX_TOKEN_BYTES> token;
         boost::static_string<User::MAX_ACCOUNT_BYTES> display_name;
         Json data;
-        // Only trusted in-process callers can select these attributes.
+        // Temporary is assigned internally. Admin is a request, never an authority grant.
         bool temporary = true;
         bool bot = false;
+        bool admin = false;
+        std::optional<std::uint8_t> avatar;
     };
 
     /** @brief Shared identity lease; a zero connection generation means unassigned or revoked. */

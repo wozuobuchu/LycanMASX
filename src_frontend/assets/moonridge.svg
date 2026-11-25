@@ -1,32 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 322" fill="none">
   <defs>
-    <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#45304e"/><stop offset="1" stop-color="#916c81"/></linearGradient>
-    <linearGradient id="moon" x2=".3" y2="1"><stop stop-color="#f4e7d1"/><stop offset="1" stop-color="#d4ac70"/></linearGradient>
-    <path id="frame" d="M13 309V112C13 66 64 59 119 54 198 47 220 14 300 12c80 2 102 35 181 42 55 5 106 12 106 58v197Z"/>
+    <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#766879"/><stop offset="1" stop-color="#b7a9b4"/></linearGradient>
+    <linearGradient id="moon" x2=".3" y2="1"><stop stop-color="#f6f0e7"/><stop offset="1" stop-color="#e7ddd8"/></linearGradient>
+    <rect id="frame" x="3" y="3" width="594" height="316" rx="6"/>
     <clipPath id="window"><use href="#frame"/></clipPath>
     <g id="fir"><path d="M0 0-11 30-5 28-17 47-8 44-20 61 0 55 19 61 8 44 15 47 5 28 10 30Z" fill="currentColor"/></g>
-    <g id="sprig" stroke="#d4ac70" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="sprig" stroke="#cfc3cf" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 311c45 2 64-14 75-42s26-46 51-56m-56 67c-14 1-25-6-33-17"/>
-      <path d="M47 301c7-16 13-24 26-25-3 13-13 20-26 25Zm29-27c-4-13-4-21 0-30 8 8 9 19 0 30Zm9-20c13-2 22-8 27-19-13 1-22 9-27 19Zm18-24c1-14 11-21 25-22-3 12-13 19-25 22Z" fill="#74505e"/>
+      <path d="M47 301c7-16 13-24 26-25-3 13-13 20-26 25Zm29-27c-4-13-4-21 0-30 8 8 9 19 0 30Zm9-20c13-2 22-8 27-19-13 1-22 9-27 19Zm18-24c1-14 11-21 25-22-3 12-13 19-25 22Z" fill="#867986"/>
     </g>
   </defs>
-  <path fill="#302036" d="M0 0h600v322H0z"/>
   <g clip-path="url(#window)">
   <path fill="url(#sky)" d="M0 0h600v322H0z"/>
-  <g stroke="#d4ac70" opacity=".65"><circle cx="377" cy="107" r="72"/><circle cx="377" cy="107" r="77" stroke-width=".6"/></g>
+  <g stroke="#cfc3cf" opacity=".65"><circle cx="377" cy="107" r="72"/><circle cx="377" cy="107" r="77" stroke-width=".6"/></g>
   <circle cx="377" cy="107" r="60" fill="url(#moon)"/>
-  <g fill="#f4e7d1"><circle cx="108" cy="86" r="1.6"/><circle cx="219" cy="54" r="1"/><circle cx="475" cy="71" r="1.5"/><circle cx="539" cy="108" r="1"/><circle cx="178" cy="118" r="1"/><path d="m156 75 1.2 4.8L162 81l-4.8 1.2-1.2 4.8-1.2-4.8L150 81l4.8-1.2Z"/></g>
-  <path fill="#97738a" d="m0 201 57-40 49 22 74-48 62 36 74-41 59 37 51-13 62 26 63-50 49 29v163H0Z"/>
-  <path fill="#73546e" d="m0 207 89-36 58 25 95-31 54 24 63-23 63 18 89-25 89 32v131H0Z"/>
-  <g color="#5b4060"><use href="#fir" transform="translate(65 137) scale(1.2)"/><use href="#fir" transform="translate(25 158)"/><use href="#fir" transform="translate(117 168) scale(.9)"/><use href="#fir" transform="translate(518 151)"/><use href="#fir" transform="translate(552 128) scale(1.4)"/></g>
-  <path fill="#523851" d="m0 219 80-18 70 14 52-11 64 2 60-25 43-7 49 12 54-6 61 19 67-12v135H0Z"/>
-  <g fill="#302036"><!-- A wolf in profile on the ridge. -->
+  <g fill="#cfc3cf"><circle cx="108" cy="86" r="1.6"/><circle cx="219" cy="54" r="1"/><circle cx="475" cy="71" r="1.5"/><circle cx="539" cy="108" r="1"/><circle cx="178" cy="118" r="1"/><path d="m156 75 1.2 4.8L162 81l-4.8 1.2-1.2 4.8-1.2-4.8L150 81l4.8-1.2Z"/></g>
+  <path fill="#a095a3" d="m0 201 57-40 49 22 74-48 62 36 74-41 59 37 51-13 62 26 63-50 49 29v163H0Z"/>
+  <path fill="#8a7d8e" d="m0 207 89-36 58 25 95-31 54 24 63-23 63 18 89-25 89 32v131H0Z"/>
+  <g color="#6c6072"><use href="#fir" transform="translate(65 137) scale(1.2)"/><use href="#fir" transform="translate(25 158)"/><use href="#fir" transform="translate(117 168) scale(.9)"/><use href="#fir" transform="translate(518 151)"/><use href="#fir" transform="translate(552 128) scale(1.4)"/></g>
+  <path fill="#615667" d="m0 219 80-18 70 14 52-11 64 2 60-25 43-7 49 12 54-6 61 19 67-12v135H0Z"/>
+  <g fill="#302b35"><!-- A wolf in profile on the ridge. -->
     <path d="m284 191 11-11 10-19 8-7 12-2 12-7 8-8 6-14 1 8 6-9-1 12 10 5 10-1-4 6-13 4-3 7-6 6-3 17 4 9-6-1-5-8 1-15-9 7-10 3-2 11-6 8-6 1 7-13-1-7-6 3-5 10-6 2-4 7-5 2 4-9 7-11-6 5z"/>
     <path d="m0 234 91-18 92 11 72-21 44-15 28-3 23-3 22 5-7 7 28 4 28 16 94-12 85 13v104H0Z"/>
   </g>
-  <g color="#382539"><use href="#fir" transform="translate(33 116) scale(2.35)"/><use href="#fir" transform="translate(86 170) scale(1.3)"/><use href="#fir" transform="translate(574 114) scale(2.2)"/></g>
-  <g stroke="#aa8597" stroke-width=".7" opacity=".55"><path d="m124 256 99-25 61-9 28-15 39-9m-181 65 74-19 40-5 31-12m43-18 24 6 15 11 22 5m-6 34 64-14 77 6m-371 18 55-12 42-2"/></g>
-  </g>
-  <use href="#frame" stroke="#d4ac70" stroke-opacity=".72" stroke-width="1.2"/>
+  <g color="#433b48"><use href="#fir" transform="translate(33 116) scale(2.35)"/><use href="#fir" transform="translate(86 170) scale(1.3)"/><use href="#fir" transform="translate(574 114) scale(2.2)"/></g>
+  <g stroke="#8d8090" stroke-width=".7" opacity=".55"><path d="m124 256 99-25 61-9 28-15 39-9m-181 65 74-19 40-5 31-12m43-18 24 6 15 11 22 5m-6 34 64-14 77 6m-371 18 55-12 42-2"/></g>
   <use href="#sprig"/><use href="#sprig" transform="translate(600) scale(-1 1)"/>
+  </g>
+  <use href="#frame" stroke="#897d89"/>
+  <rect x="7.5" y="7.5" width="585" height="307" rx="3" stroke="#d7cad2" stroke-opacity=".62"/>
 </svg>

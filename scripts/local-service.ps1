@@ -37,7 +37,7 @@ function Test-Listener([int]$Port) {
 }
 
 function Find-FrontendNode {
-    $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($nodeCommand) { return $nodeCommand.Source }
 
     foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {

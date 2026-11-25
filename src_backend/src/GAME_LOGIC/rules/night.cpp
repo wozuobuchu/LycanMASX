@@ -1,13 +1,18 @@
 #include "../game.hpp"
 
 #include <algorithm>
-#include <limits>
-#include <stdexcept>
 #include <tuple>
+#include <utility>
 
 namespace game_logic {
     void Game::begin_night() {
-        if (state_.phase.night == std::numeric_limits<std::uint16_t>::max()) throw std::overflow_error("night exhausted");
+        // All effects and victory checks from the previous day have settled before this transition.
+        if (state_.phase.night >= MAX_GAME_ROUNDS) {
+            GameOutcome outcome;
+            outcome.reason = EndReason::round_limit_draw;
+            finish(std::move(outcome));
+            return;
+        }
         ++state_.phase.night;
         resolving_exile_ = false;
         night_index_ = 0;

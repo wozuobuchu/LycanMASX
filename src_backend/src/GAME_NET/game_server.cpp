@@ -299,6 +299,7 @@ namespace game_net {
                         }
                     } while (!next_connection_id.compare_exchange_weak(connection_id, connection_id + 1, std::memory_order_relaxed));
                     endpoint->connection_id = connection_id;
+                    context->local_admin_registration = detail::permits_local_admin(*request, tcp->peerAddr().toIp());
                     context->connection_id = connection_id;
                     context->endpoint = endpoint;
                     auto* loop = trantor::EventLoop::getEventLoopOfCurrentThread();
@@ -350,6 +351,8 @@ namespace game_net {
                         command->request = request;
                         command->endpoint = context->endpoint;
                         command->session = context->session;
+                        if (op == Operation::register_user && request->admin && context->local_admin_registration)
+                            command->registration_permission = RequestPermission::ADMIN;
                         command->selected_room = context->selected_room;
                         if (op == Operation::join_room && context->session->user->permission != RequestPermission::ADMIN &&
                             context->membership && context->membership->state.load(std::memory_order_relaxed) == MembershipState::joined)
@@ -374,7 +377,8 @@ namespace game_net {
                     if (op == Operation::list_rooms) {
                         auto& io = io_states[drogon::app().getCurrentThreadIndex()];
                         io.published.read(io.rooms);
-                        const auto result = room_list_response(io.rooms ? std::span{*io.rooms} : std::span<const olroom::RoomHandle>{}, request->request_id);
+                        const auto& name = context->session->user->display_name;
+                        const auto result = room_list_response(io.rooms ? std::span{*io.rooms} : std::span<const olroom::RoomHandle>{}, request->request_id, {name.data(), name.size()});
                         context->endpoint->touch(request->received_at);
                         send_json(context->endpoint, result, {.session = context->session});
                         return;
@@ -452,7 +456,7 @@ namespace game_net {
         };
     } // namespace
 
-    game_def::Json room_list_response(std::span<const olroom::RoomHandle> rooms, std::optional<std::uint64_t> request_id) {
+    game_def::Json room_list_response(std::span<const olroom::RoomHandle> rooms, std::optional<std::uint64_t> request_id, std::string_view display_name) {
         using game_def::Json;
         // Include the trailing comma for each value and quotes for built-in keys.
         constexpr auto max_key_bytes = [] {
@@ -461,11 +465,14 @@ namespace game_net {
                 length = std::max(length, preset.key.size() + 3);
             return length;
         }();
-        static_assert(320 + (23 + 4 * 3 + max_key_bytes + 6 + 16 + 6) * olroom::GameThreadMachine::CNT_THREADS * olroom::GameThreadMachine::CNT_MAXROOM_PERWT <= MAX_MESSAGE_BYTES);
+        // A control byte in the display name can expand to a six-byte JSON escape.
+        constexpr auto MAX_NAME_FIELD_BYTES = sizeof(R"(,"display_name":"")") + 6 * User::MAX_ACCOUNT_BYTES;
+        static_assert(320 + MAX_NAME_FIELD_BYTES + (23 + 4 * 3 + max_key_bytes + 6 + 16 + 6) * olroom::GameThreadMachine::CNT_THREADS * olroom::GameThreadMachine::CNT_MAXROOM_PERWT <= MAX_MESSAGE_BYTES);
         Request request;
         request.operation = Operation::list_rooms;
         request.request_id = request_id;
         auto result = make_response_json(request);
+        result["display_name"] = display_name;
         result["capacity"] = olroom::RoomContext::MAX_PLAYERS;
         auto& masks = result["free_seat_masks"] = Json::array();
         auto& ids = result["room_ids"] = Json::array();

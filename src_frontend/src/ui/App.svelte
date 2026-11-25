@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     import mark from '../../assets/mark.svg?no-inline';
-    import ridge from '../../assets/moonridge.svg?no-inline';
-    import { roles } from '../data/roles';
-    import { previewTemplateId, templates } from '../data/templates';
+    import Login from './Login.svelte';
+    import Directory from './Lobby.svelte';
+    import { Session } from './session.svelte';
+    import { storedIdentity } from '../protocol/servers';
     import SidePanel from './SidePanel.svelte';
     import Icon from './Icon.svelte';
     import { panels, readRoute, routeHref, views, type Panel, type View } from './route';
@@ -12,101 +13,117 @@
     let route = $state(readRoute(location.hash));
     const navigation: View[] = ['lobby', 'table', 'replay'];
     const tools: Panel[] = ['help', 'guide', 'ai'];
-    const template = templates[previewTemplateId];
-    const roleNames = template.deck.map(([id]) => roles[id].name);
-    const ruleLabels = [
-        template.rules.revealEliminatedRoles ? '出局亮牌' : '出局不亮牌',
-        template.rules.sheriff ? '有警长' : '无警长',
-    ];
-    const seats = Array.from({ length: template.players }, (_, index) => index);
-    const midpoint = Math.ceil(seats.length / 2);
-    const upperSeats = seats.slice(0, midpoint);
-    const lowerSeats = seats.slice(midpoint).reverse();
-    const configuredServer = import.meta.env.VITE_GAME_WS_URL;
-    const server = configuredServer || (location.protocol === 'http:' ? 'ws://127.0.0.1:28471/ws/game' : '');
+    const session = new Session(view => {
+        location.hash = view === 'table' && route.view !== 'table' ? routeHref('table', undefined, undefined) : viewHref(view);
+    });
+    const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
+    const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
+    const roomTools = $derived(session.online && session.bound !== null && route.view !== 'replay');
+    let dock: HTMLDivElement;
+    let hovered = $state(false), pinned = $state(false);
+    let restoreFocus = true;
+    const toolsVisible = $derived(!roomTools || hovered || pinned || !!route.panel);
+    $effect(() => {
+        if (!roomTools) { hovered = false; pinned = false; }
+    });
+
+    function collapse(focus = true) {
+        hovered = pinned = false;
+        if (route.panel) {
+            restoreFocus = focus;
+            closePanel();
+        } else if (focus) document.getElementById('tool-handle')?.focus({preventScroll:true});
+    }
+    function outside(event: PointerEvent) {
+        if (roomTools && toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
+    }
+    function trackMouse(event: PointerEvent) {
+        if (!roomTools || event.pointerType !== 'mouse') return;
+        const inside = dock.contains(event.target as Node);
+        if (inside && !(event.relatedTarget instanceof Node && dock.contains(event.relatedTarget))) hovered = true;
+        else if (!inside) hovered = false;
+    }
     onMount(() => {
-        const update = () => {
+        const update = async () => {
             const previous = route.panel;
-            route = readRoute(location.hash);
-            if (previous && !route.panel) document.getElementById('tool-' + previous)?.focus({ preventScroll: true });
+            const next = readRoute(location.hash);
+            if (session.online && session.bound !== null && (next.view === 'lobby' || next.view === 'login')) {
+                session.notice = '当前仍在房间。如需返回大厅，请在房间管理中选择「离开房间」。';
+                next.view = 'table';
+                history.replaceState(history.state, '', routeHref(next.view, next.panel, next.section));
+            }
+            route = next;
+            if (previous && !route.panel) {
+                hovered = pinned = false;
+                await tick();
+                if (restoreFocus) document.getElementById(roomTools ? 'tool-handle' : 'tool-' + previous)?.focus({ preventScroll: true });
+                restoreFocus = true;
+            }
         };
         window.addEventListener('hashchange', update);
-        return () => window.removeEventListener('hashchange', update);
+        const endpoint = sessionStorage.getItem('lycan:server');
+        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) void session.login(endpoint);
+        return () => { session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
     }
     function closePanel() {
-        location.hash = routeHref(route.view);
+        location.hash = routeHref(route.view, undefined, undefined);
     }
 </script>
 
-{#snippet seatRow(numbers: number[])}
-    <div class="seats">
-        {#each numbers as seat (seat)}
-            <div class="seat"><strong>{seat} 号席</strong><span>空座</span></div>
-        {/each}
-    </div>
-{/snippet}
-
-<svelte:window onkeydown={(event) => {
-    if (event.key === 'Escape' && route.panel && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
+<svelte:window onpointerdown={outside} onpointerover={trackMouse} onkeydown={(event) => {
+    if (event.key === 'Escape' && (route.panel || (roomTools && toolsVisible)) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
         event.preventDefault();
-        closePanel();
+        collapse();
     }
 }} />
 <svelte:head><link rel="icon" href={mark} /></svelte:head>
+{#if session.bound !== null || route.panel === 'guide'}
+    {#await import('../../assets/table/cards.svg?raw') then sheet}
+        <!-- Shared by the table and guide, including details opened after going offline. -->
+        <div id="role-emblem-sheet" hidden aria-hidden="true">{@html sheet.default}</div>
+    {/await}
+{/if}
 <header class="masthead">
     <div class="header-inner">
-        <a class="brand" href={viewHref('login')} aria-label="狼人杀 登录"><img src={mark} alt="" width="36" height="36" />狼人杀</a>
+        <a class="brand" href={viewHref(session.online ? 'lobby' : 'login')} aria-label={session.online ? '狼人杀 大厅' : '狼人杀 登录'}><img src={mark} alt="" width="36" height="36" />狼人杀</a>
         <nav class="main-nav" aria-label="主导航">
             {#each navigation as item}
-                <a href={viewHref(item)} aria-current={route.view === item ? 'page' : undefined}>{views[item]}</a>
+                <a href={viewHref(item)} aria-current={activeView === item ? 'page' : undefined}>{views[item]}</a>
             {/each}
         </nav>
     </div>
 </header>
-<main class="shell" class:with-panel={route.panel}>
-    {#if route.view === 'login'}
-        <section class="login-card">
-            <div class="login-copy">
-                <p class="kicker">静态预览</p>
-                <h1>狼人杀</h1>
-                <p class="intro">从{template.name}开始，查看牌桌、角色与房规。</p>
-                <a class="primary" href={viewHref('lobby')}>预览大厅 <Icon name="forward" /></a>
-                <div class="server-info"><span>游戏服务器</span><code>{server || '尚未配置'}</code></div>
-            </div>
-            <div class="artwork"><img src={ridge} alt="月光下的狼与松林" width="600" height="322" /></div>
-        </section>
-    {:else if route.view === 'lobby'}
-        <section class="page-heading"><h1>游戏大厅</h1><p>选择一张牌桌，查看座位与本局配置。</p></section>
-        <section class="room-card">
-            <div class="artwork"><img src={ridge} alt="松林与月下狼影" width="600" height="322" /></div>
-            <div class="room-copy">
-                <p class="kicker">示例房间</p>
-                <h2>{template.name}</h2>
-                <p>{roleNames.join('、')}同桌。</p>
-                <div class="specs">
-                    <span>{template.players} 个座位</span>
-                    {#each ruleLabels as label}<i></i><span>{label}</span>{/each}
-                </div>
-                <a class="primary" href={viewHref('table')}>查看牌桌 <Icon name="forward" /></a>
-            </div>
-        </section>
-    {:else if route.view === 'table'}
-        <section class="page-heading"><a class="back" href={viewHref('lobby')}><Icon name="back" /> 返回大厅</a><h1>{template.name}</h1><p>示例牌桌 · {template.players} 席 · {ruleLabels.join(' · ')}</p></section>
-        <section class="table-layout" aria-label={template.players + ' 人座位预览'}>
-            {@render seatRow(upperSeats)}
-            <div class="felt"><img src={mark} alt="" /><strong>等待入座</strong><span>示例房间</span></div>
-            {@render seatRow(lowerSeats)}
-        </section>
-    {:else}
-        {#await import('./Replay.svelte')}<p>正在加载复盘…</p>{:then mod}<mod.default lobbyHref={viewHref('lobby')} />{:catch}<p>复盘加载失败，请刷新重试。</p>{/await}
+<main class="shell" class:with-panel={route.panel && !roomTools} class:at-table={activeView === 'table'}>
+    {#if session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
+    {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
+    {#if session.pendingRoom}<p role="status">正在恢复房间</p>{/if}
+    {#if session.gap}<p class="game-notice">本机录像有缺口</p>{/if}
+    {#if session.recoveryError}<p class="game-notice">历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></p>{/if}
+    {#if needsRoom}
+        <p class="game-notice" role="status">请先在大厅创建或加入房间，再进入牌桌。</p>
     {/if}
+    {#if route.view === 'replay'}
+        {#await import('./Replay.svelte') then mod}<mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />{/await}
+    {:else if !session.online}
+        <Login {session}/>
+    {:else if session.bound !== null}
+        {#if session.pair}
+            {#await import('./GameTable.svelte') then mod}{#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}{/await}
+        {:else}<p>已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
+    {:else}<Directory {session}/>{/if}
 </main>
-<nav class="tool-rail" aria-label="侧栏工具">
+<div bind:this={dock} class:room-dock={roomTools}>
+{#if roomTools}
+    <button id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
+        onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}></button>
+{/if}
+<nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
+    onfocusin={()=>{if (roomTools) pinned=true;}}>
     {#each tools as panel}
-        <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel)}
+        <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}
             aria-controls={route.panel === panel ? 'tool-panel' : undefined}>
             <Icon name={panel} /><span>{panels[panel]}</span>
@@ -115,6 +132,7 @@
 </nav>
 {#if route.panel}
     {#key route.panel}
-        <SidePanel panel={route.panel} view={route.view} section={route.section} templateName={template.name} close={closePanel} />
+        <SidePanel panel={route.panel} view={route.view} section={route.section} close={closePanel} />
     {/key}
 {/if}
+</div>

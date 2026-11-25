@@ -91,7 +91,7 @@ namespace game_def {
                 const auto op = request->operation;
                 if (key == "token" && op == Operation::reconnect) continue;
                 if (key == "user_id" && op == Operation::reconnect) continue;
-                if (key == "display_name" && op == Operation::register_user) continue;
+                if (op == Operation::register_user && (key == "display_name" || key == "bot" || key == "admin" || key == "avatar")) continue;
                 if (key == "room_id" && op == Operation::switch_room) continue;
                 if (key == "target_id" && (op == Operation::kick_member || op == Operation::force_kick)) continue;
                 if (key == "data" && (op == Operation::game_request || op == Operation::sync_events)) continue;
@@ -115,6 +115,14 @@ namespace game_def {
                 if (name.empty() || name.size() > User::MAX_ACCOUNT_BYTES) {
                     error = "invalid_display_name";
                     return {};
+                }
+                if ((object.contains("admin") && !object["admin"].is_boolean()) || (object.contains("bot") && !object["bot"].is_boolean())) return {};
+                request->admin = object.value("admin", false);
+                request->bot = object.value("bot", false);
+                if (object.contains("avatar")) {
+                    const auto& avatar = object["avatar"];
+                    if (!avatar.is_number_integer() || avatar < 0 || avatar > 255) return {};
+                    request->avatar = avatar.get<std::uint8_t>();
                 }
                 request->display_name.assign(name.data(), name.size());
             }

@@ -97,7 +97,7 @@ namespace olroom {
             wolf |= role->initial_faction == WOLF_FACTION;
             good |= role->initial_faction == GOOD_FACTION;
         }
-        if (total < 6 || total > MAX_PLAYERS) return invalid("deck", "expected_6_to_16_players");
+        if (total < MIN_PLAYERS || total > MAX_PLAYERS) return invalid("deck", "expected_4_to_16_players");
         if (!wolf || !good) return invalid("deck", "requires_good_and_wolves");
         t.player_count = static_cast<std::uint8_t>(total);
         auto& r = t.rules;

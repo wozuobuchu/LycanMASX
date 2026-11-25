@@ -15,6 +15,8 @@
 namespace game_logic {
     struct SkillState;
 
+    inline constexpr std::uint16_t MAX_GAME_ROUNDS = 64;
+    inline constexpr std::size_t MIN_PLAYERS = 4;
     // Storage bound matching the existing room limit, not the active template's playing capacity.
     inline constexpr std::size_t MAX_PLAYERS = 16;
 

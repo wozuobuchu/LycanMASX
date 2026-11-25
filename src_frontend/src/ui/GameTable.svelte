@@ -1,0 +1,111 @@
+<script lang="ts">
+    import { onMount, tick, untrack } from 'svelte';
+    import { templates } from '../data/templates';
+    import type { Pair, Action } from '../protocol/messages';
+    import type { Session } from './session.svelte';
+    import { TableTurn } from './table-turn.svelte';
+    import TableStatus from './TableStatus.svelte';
+    import TableSeat from './TableSeat.svelte';
+    import PersonalHand from './PersonalHand.svelte';
+    import TurnCard from './TurnCard.svelte';
+    import ActionReceipt from './ActionReceipt.svelte';
+    import Configuration from './Configuration.svelte';
+    import GameGlyph from './GameGlyph.svelte';
+    import InfoCells from './InfoCells.svelte';
+    import Chat from './Chat.svelte';
+    import './table.css';
+
+    let {session, pair}: {session:Session; pair:Pair} = $props();
+    const room=$derived(pair.room), self=$derived(pair.self);
+    const name=$derived(room.preset_key ? templates[room.preset_key as keyof typeof templates]?.name ?? room.preset_key : '自定义板');
+    const scope=$derived(JSON.stringify([room.room_id,room.game_id,room.running,self.private_stream_id]));
+    const windowKey=$derived(JSON.stringify([session.endpoint,self.user_id,scope,room.window_id]));
+    function turnFor(key:string) { return untrack(()=>new TableTurn(()=>pair,key)); }
+    const turn=$derived(turnFor(windowKey));
+    $effect(()=>{
+        const current=turn, actions=self.actions;
+        untrack(()=>current.reconcile(actions));
+    });
+    const configurable=$derived(!room.running && self.actions.some(a=>a.action==='set_template'));
+    let settings:HTMLDialogElement, personal:HTMLDialogElement, chatDialog:HTMLDialogElement;
+    let chat=$state<Chat>();
+    let roster=$state<HTMLElement>();
+    $effect(()=>{
+        const el=roster;
+        if(!el || !compact || !turn.active) return;
+        // Reserve the action card's own row while seats scroll in the remaining viewport.
+        function measure() {
+            const top=Math.max(0,el!.getBoundingClientRect().top);
+            el!.style.setProperty('--roster-top',top+'px');
+        }
+        measure();
+        const observer=new ResizeObserver(measure);
+        observer.observe(el.parentElement!);
+        window.addEventListener('resize',measure);
+        window.addEventListener('scroll',measure,{passive:true});
+        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure);};
+    });
+    let drawer=$state<'hand'|'chat'|null>(null), width=$state(1024), unread=$state(0);
+    let editing=$state(false), now=$state(performance.now());
+    const compact=$derived(width<900);
+    const seconds=$derived(session.deadline===null ? null : Math.max(0,Math.ceil((session.deadline-now)/1000)));
+    const expired=$derived(seconds===0);
+    onMount(()=>{const timer=setInterval(()=>now=performance.now(),250);return ()=>clearInterval(timer);});
+    function display(el:HTMLDialogElement, modal:boolean) {
+        if(!el) return;
+        if(!compact) {
+            if(el.matches(':modal')) el.close();
+            el.open=true;
+        } else if(modal) {
+            if(!el.matches(':modal')) {el.open=false;el.showModal();}
+        } else if(el.open) el.close();
+    }
+    $effect(()=>{display(personal,drawer==='hand');display(chatDialog,drawer==='chat');});
+    $effect(()=>{if(!configurable && editing){editing=false;settings?.close();}});
+    function configure(){if(configurable){editing=true;settings.showModal();}}
+    function toggleSkill(a:Action){turn.toggleAbility(a);drawer=null;}
+    async function openChat(){if(compact) drawer='chat';await tick();await chat?.focusPublic();}
+    const roomOps:Record<string,string>={leave_room:'离开房间',close_room:'关闭房间',force_abort:'中止本局'};
+    function manage(op:string) {
+        if(!self.room_operations.some(o=>o.op===op)) return;
+        const warning=op==='leave_room' ? (room.running ? '局中离房将永久退出本局，确认离开？' : '') : '确认'+roomOps[op]+'？';
+        if(!warning || confirm(warning)) void session.op(op);
+    }
+</script>
+<div class="live-table" bind:clientWidth={width} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>
+    <header class="table-heading page-heading">
+        <div><h1>{name}</h1><InfoCells label="牌桌信息" items={['房间 '+room.room_id,'房主 '+(room.members.find(m=>m.user_id===room.host_id)?.name ?? '待定'),room.members.length+'/16 名成员']}/></div>
+        <div class="heading-tools"><button class="icon-button" aria-label="配牌与房规" title="配牌与房规" disabled={!configurable} onclick={configure}><GameGlyph name="gear" size={20}/></button>
+            <button class="icon-button" aria-label="房间管理" title="房间管理" popovertarget="room-operations"><GameGlyph name="more"/></button>
+            <div class="table-menu" id="room-operations" popover="auto">{#each self.room_operations.filter(o=>o.op in roomOps) as o}<button aria-busy={!!session.sending[o.op]} popovertarget="room-operations" popovertargetaction="hide" onclick={()=>manage(o.op)}>{roomOps[o.op]}</button>{/each}</div></div>
+    </header>
+    {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
+    <div class="table-columns">
+        <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
+            {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
+            <PersonalHand {pair} {turn} {expired} toggle={toggleSkill}/>
+        </dialog>
+        <div class="table-center">
+            <TableStatus {pair} {session} {seconds}/>
+            <div class="roster-play" bind:this={roster}>
+            <section class="members" aria-label="房间成员"><h2>房间成员 <small>{room.members.filter(m=>m.seat!==null).length} / {room.player_count} 席</small></h2>
+                <div class="live-board">{#each Array.from({length:room.player_count},(_,i)=>i) as seat}
+                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {expired}/></div>
+                {/each}</div>
+                {#if room.members.some(m=>m.seat===null)}<h3>观战席</h3><div class="watchers">{#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
+                    <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
+                {/each}</div>{/if}
+            </section>
+            {#if turn.active}<div class="turn-slot"><TurnCard {turn} {session} {expired} {openChat}/></div>{/if}
+            </div>
+            <ActionReceipt {session}/>
+        </div>
+        <dialog class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
+            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={!compact || drawer==='chat'} onClose={compact ? ()=>drawer=null : undefined} bind:unread/>{/key}
+        </dialog>
+    </div>
+    <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>
+        {#if editing}<header><h2>配牌与房规</h2><button class="icon-button" aria-label="关闭配置" onclick={()=>settings.close()}><GameGlyph name="close"/></button></header>
+            {#if session.notice}<p role="status">{session.notice}</p>{/if}<Configuration {pair} {session}/>{/if}
+    </dialog>
+</div>

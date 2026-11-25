@@ -4,7 +4,7 @@ type Deck = readonly (readonly [RoleId, number])[];
 
 const defaultRules = { revealEliminatedRoles: false, sheriff: true };
 
-function defineTemplate(name: string, deck: Deck, rules = defaultRules) {
+export function defineTemplate(name: string, deck: Deck, rules = defaultRules) {
     const players = deck.reduce((sum, [, count]) => sum + count, 0);
     return { name, deck, players, rules } as const;
 }
@@ -95,4 +95,4 @@ export const templates = {
 } as const;
 
 export type TemplateId = keyof typeof templates;
-export const previewTemplateId = 'six_player_open' satisfies TemplateId;
+export type GameTemplate = ReturnType<typeof defineTemplate>;

@@ -6,8 +6,8 @@
 
 ## 从选房到准备
 
-1. 发送 `{"op":"register","display_name":"玩家"}`。保存成功回执中的 `user_id` 与 `token`，二者用于重连。服务端只在注册回执中返回 64 个小写十六进制字符的随机凭据。注册请求含 token 将返回 `invalid_request`。
-2. 发送 `{"op":"list_rooms"}` 获取约每秒刷新的大厅预览。`capacity` 为公共成员上限 16。`room_ids/member_counts/seated_counts/spectator_counts/player_counts/preset_keys/running/join_states/free_seat_masks` 各列按同一下标取值。`free_seat_masks[i]` 为 0–65535 的 JSON 整数，第 n 位为 1 表示零基游玩席 n 为空。`player_counts[i]` 以外的高位为零。`member_counts` 包含宽限期内的断线成员。内置模板用 `preset_keys` 映射中文名，自定义模板取 null。成员已满为 `full`，未满、空闲且有游玩空座为 `seatable`，其余为 `spectate_only`。选定条目后发送 `{"op":"switch_room","room_id":"0"}`。选房未命中清空旧选择并返回 `room_unavailable`。
+1. 发送 `{"op":"register","display_name":"玩家"}`。保存成功回执中的 `user_id` 与 `token`，二者用于重连。服务端只在注册回执中返回 64 个小写十六进制字符的随机凭据。可选 `admin/bot` 为布尔值，`avatar` 为 0–255 整数；管理员注册与 UID 标志见[身份协议](../../BACKEND_PROTOCOL.md)。注册请求含 token 将返回 `invalid_request`。
+2. 发送 `{"op":"list_rooms"}` 获取约每秒刷新的大厅预览。`display_name` 是当前已认证玩家的注册昵称，`capacity` 为公共成员上限 16。`room_ids/member_counts/seated_counts/spectator_counts/player_counts/preset_keys/running/join_states/free_seat_masks` 各列按同一下标取值。`free_seat_masks[i]` 为 0–65535 的 JSON 整数，第 n 位为 1 表示零基游玩席 n 为空。`player_counts[i]` 以外的高位为零。`member_counts` 包含宽限期内的断线成员。内置模板用 `preset_keys` 映射中文名，自定义模板取 null。成员已满为 `full`，未满、空闲且有游玩空座为 `seatable`，其余为 `spectate_only`。选定条目后发送 `{"op":"switch_room","room_id":"0"}`。选房未命中清空旧选择并返回 `room_unavailable`。
 3. 发送 `{"op":"join_room"}`，等到带 `room_id` 的成功回执后读取两份快照。新成员先观战。创建者自动入房。每个房间最多 16 名成员，离线保留资格的成员也占名额。
 4. 从本人快照的 `actions` 选择动作。房内成员通过 `template_catalog` 读取 48 个角色和 27 个预设的 key、名称。按 `sit.seats` 选择座号，随后发送 `ready`。全部游玩席在线且准备后，房主收到 `start`。正常结束后准备状态清零，成员可以更换席位、模板或再次准备。
 
@@ -33,7 +33,7 @@ S {"event":"hello","connection_id":"1","max_message_bytes":8192,"max_chat_codepo
 C {"op":"register","display_name":"Alice","request_id":"1"}
 S {"op":"register","ok":true,"request_id":"1","user_id":"72057594037927937","token":"a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718","room_pending":false}
 C {"op":"list_rooms","request_id":"2"}
-S {"op":"list_rooms","ok":true,"request_id":"2","capacity":16,"room_ids":["0"],"member_counts":[3],"seated_counts":[2],"spectator_counts":[1],"player_counts":[6],"preset_keys":["six_player_open"],"running":[false],"join_states":["seatable"],"free_seat_masks":[53]}
+S {"op":"list_rooms","ok":true,"request_id":"2","display_name":"Alice","capacity":16,"room_ids":["0"],"member_counts":[3],"seated_counts":[2],"spectator_counts":[1],"player_counts":[6],"preset_keys":["six_player_open"],"running":[false],"join_states":["seatable"],"free_seat_masks":[53]}
 C {"op":"switch_room","room_id":"0","request_id":"3"}
 S {"op":"switch_room","ok":true,"request_id":"3","room_id":"0"}
 C {"op":"join_room","request_id":"4"}
@@ -67,7 +67,7 @@ C {"op":"reconnect","user_id":"72057594037927937","token":"a1b2c3d4e5f60718a1b2c
 S {"event":"authenticated","user_id":"72057594037927937","room_pending":true}
 S {"op":"reconnect","ok":false,"request_id":"7","error":"room_closed"}
 C {"op":"list_rooms","request_id":"8"}
-S {"op":"list_rooms","ok":true,"request_id":"8","capacity":16,"room_ids":[],"member_counts":[],"seated_counts":[],"spectator_counts":[],"player_counts":[],"preset_keys":[],"running":[],"join_states":[],"free_seat_masks":[]}
+S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity":16,"room_ids":[],"member_counts":[],"seated_counts":[],"spectator_counts":[],"player_counts":[],"preset_keys":[],"running":[],"join_states":[],"free_seat_masks":[]}
 ```
 
 ### 房间配置
@@ -80,9 +80,9 @@ S {"op":"list_rooms","ok":true,"request_id":"8","capacity":16,"room_ids":[],"mem
 | `get_template` | 可选 `preset` 字符串 | `configuration`。指定 key 读取预设，省略读取房间当前配置 |
 | `set_template` | 完整 `deck`、`rules` | `configuration`，可复制到另一间房。准备期房主或管理员可写 |
 
-`deck` 是从角色 key 到正整数张数的对象。总数为 6–16，至少一张好人牌和一张狼人牌。上面的六人例子给出了全部必填房规。`victory` 为 `eliminate_faction`（屠城）或 `eliminate_group`（屠边）；`witch_self_save` 为 `forbidden`、`first_night_only` 或 `allowed`；`guard_and_save` 为 `die` 或 `survive`。其余五项为布尔值。`first_night_attacks` 和 `first_night_charm` 分别控制首夜是否允许普通团队狼刀和魅惑。狼鸦之爪的个人额外刀按自身解封条件判定。出局亮牌、票型和警长分别由 `reveal_eliminated_roles`、`public_ballots`、`sheriff` 控制。
+`deck` 是从角色 key 到正整数张数的对象。总数为 4–16，至少一张好人牌和一张狼人牌。上面的六人例子给出了全部必填房规。`victory` 为 `eliminate_faction`（屠城）或 `eliminate_group`（屠边）；`witch_self_save` 为 `forbidden`、`first_night_only` 或 `allowed`；`guard_and_save` 为 `die` 或 `survive`。其余五项为布尔值。`first_night_attacks` 和 `first_night_charm` 分别控制首夜是否允许普通团队狼刀和魅惑。狼鸦之爪的个人额外刀按自身解封条件判定。出局亮牌、票型和警长分别由 `reveal_eliminated_roles`、`public_ballots`、`sheriff` 控制。
 
-前端取回预设后在本地编辑并整份提交。非法配置回执带 `error:"invalid_template"`、`field` 和 `reason`，例如张数为零会返回 `deck.werewolf` / `invalid_count`。完整错误回执的 UTF-8 JSON 超过 8192 字节时，`field` 使用 `$` 表示 `game_request.data` 根对象，`reason` 保留原值。失败和等价提交均保留准备状态。有效变更清除全员准备，超出新人数的席位置为观战。公开房间快照的 `configuration` 随重连恢复，座位与底牌的对应关系只按对局揭示规则公布。
+前端取回预设后在本地编辑并整份提交。非法配置回执带 `error:"invalid_template"`、`field` 和 `reason`，例如狼人张数为零会返回 `deck.werewolf` / `invalid_count`，牌组总数越界会返回 `deck` / `expected_4_to_16_players`。完整错误回执的 UTF-8 JSON 超过 8192 字节时，`field` 使用 `$` 表示 `game_request.data` 根对象，`reason` 保留原值。失败和等价提交均保留准备状态。有效变更清除全员准备，超出新人数的席位置为观战。公开房间快照的 `configuration` 随重连恢复，座位与底牌的对应关系只按对局揭示规则公布。
 
 ## 应用快照和计时
 
@@ -93,12 +93,12 @@ S {"op":"list_rooms","ok":true,"request_id":"8","capacity":16,"room_ids":[],"mem
 | 载荷 | 客户端使用的字段 |
 | --- | --- |
 | 两份快照共有 | `room_id/game_id/version/public_seq/remaining_ms`。信封 `game_id` 指向可同步的对局日志，首次发牌前为 null。有日志时附最近的 `window_id`。无计时窗口时 `remaining_ms` 为 null。 |
-| `room_snapshot` | `room_state` 取 `idle/running`。`members[]` 给出当前 `user_id/name/seat/online/ready`，观战席为 null。`configuration` 是房间当前配置。`host_id/free_seats` 和预览字段描述当前房间。 |
-| `room_snapshot.current_game` | 仅进行中有值。含 `game_id/window_id/phase/day/night/night_step/speaker/sheriff/badge_discarded/candidates/bear_roared` 等局面字段，以及发牌时的 `configuration`。`participants[]` 固定 `seat/user_id/display_name`，`alive` 使用已公布的生死状态，已亮牌者附 `role`。 |
+| `room_snapshot` | `room_state` 取 `idle/running`。`members[]` 给出当前 `user_id/name/seat/online/ready` 和可选的 `avatar`，观战席为 null。`configuration` 是房间当前配置。`host_id/free_seats` 和预览字段描述当前房间。 |
+| `room_snapshot.current_game` | 仅进行中有值。含 `game_id/window_id/phase/day/night/night_step/speaker/sheriff/badge_discarded/candidates/bear_roared` 等局面字段，以及发牌时的 `configuration`。`participants[]` 固定 `seat/user_id/display_name` 和可选的 `avatar`，`alive` 使用已公布的生死状态，已亮牌者附 `role`。 |
 | `room_snapshot.last_result` | 首次开局前和进行中为 null。终局即转 idle，`current_game` 为 null。`last_result` 保存终局局面、冻结的名单、配置及 `outcome`，直到下一次成功发牌。换座、成员离房、改板和开局失败时仍可展示。 |
 | `private_snapshot` | 顶层 `user_id/seat/actions/chat/room_operations` 描述当前成员和可执行操作。`private_stream_id/private_seq` 用于同步。仍持原资格的参与者从 `current_game` 或终局后的 `last_result` 读取本局座号、局号、`last_sequence`、角色、阵营、技能、知识等。未参加该局的成员两者均为 null。原参赛者在结算后转为观战，仍可读取本人的上局结果。 |
 | `calibration` | 版本、局号、窗口、公私水位、`private_stream_id` 及剩余毫秒。用本地单调时钟显示倒计时，约每秒校正一次。只在收到同版本的一对完整快照后推进界面状态版本。 |
-| `last_result.outcome` | 正常胜利含 `reason:"victory"`、`winning_factions/winning_players` 和 `cards[]` 的 `seat/user_id/role`。管理员中止用 `administrator_abort`，其他终止原因见 `reason`。个人胜利按 `winning_players` 判断，正常胜利的私有 `last_result` 另有 `winning_faction`。 |
+| `last_result.outcome` | 正常胜利含 `reason:"victory"`、`winning_factions/winning_players` 和 `cards[]` 的 `seat/user_id/role`。第 64 回合结束仍无胜方时 `round_limit_draw` 附相同底牌和两个空的胜者列表。管理员中止用 `administrator_abort`，其他终止原因见 `reason`。个人胜利按 `winning_players` 判断，正常胜利的私有 `last_result` 另有 `winning_faction`。 |
 
 **准备与管理。** 空闲时公开 `start_requirements` 包含 `satisfied` 和三个零基座号数组 `empty_seats/offline_seats/unready_seats`。同一游玩席可以同时离线、未准备。观战席不计入。`private_snapshot.room_operations[]` 使用 `op` 给出可执行的顶层请求，包括 `leave_room/close_room/kick_member/force_kick/force_abort`。两种踢人操作附 `target_ids`，选定一个后作为请求的 `target_id`。`start` 和 `set_template` 仍从 `actions` 取得并使用 `game_request` 提交。
 

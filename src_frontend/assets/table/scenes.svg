@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="morning" x2="1" y2=".4"><stop stop-color="#e6d6c6"/><stop offset=".55" stop-color="#d1b1a3"/><stop offset="1" stop-color="#ab8e9a"/></linearGradient>
+    <linearGradient id="midnight" x2=".9" y2=".6"><stop stop-color="#343042"/><stop offset=".58" stop-color="#53475c"/><stop offset="1" stop-color="#887689"/></linearGradient>
+    <linearGradient id="light" x2=".2" y2="1"><stop stop-color="#fff4d9"/><stop offset="1" stop-color="#e5c2a6"/></linearGradient>
+    <pattern id="hatching" width="6" height="6" patternUnits="userSpaceOnUse"><path d="m0 6 6-6" stroke="#e6d7d1" stroke-width=".65"/></pattern>
+    <g id="fir" fill="currentColor">
+      <path d="M0-60c-1 13-5 19-9 25l5-2c-2 7-6 12-12 17l8-2c-4 6-9 11-16 15l19-4-1 12h7L0-11l19 4c-6-5-11-10-14-15l8 2c-5-5-9-11-11-17l6 2C4-42 1-50 0-60Z"/>
+      <path d="m0-39-3 9m3-1-7 13m9 2 5 4" fill="none" stroke="#c3afbf" stroke-width=".8" opacity=".42"/>
+    </g>
+    <g id="grove">
+      <use href="#fir" transform="translate(375 210) scale(.45)"/>
+      <use href="#fir" transform="translate(392 207) scale(.72)"/>
+      <use href="#fir" transform="translate(409 209) scale(.5)"/>
+      <use href="#fir" transform="translate(449 206) scale(.3)"/>
+      <use href="#fir" transform="translate(732 181) scale(.66)"/>
+      <use href="#fir" transform="translate(750 177) scale(.97)"/>
+      <use href="#fir" transform="translate(764 173) scale(.74)"/>
+      <use href="#fir" transform="translate(787 175) scale(1.42)"/>
+      <use href="#fir" transform="translate(808 175) scale(1.1)"/>
+    </g>
+    <path id="far" d="M0 186c107-6 153-20 226-16l65-24 34 5 51-22 28 8 46-28 37 17 51-21 22 7 49-40 18 11 14-6 39 19 34-10 25 12 61-34v136H0Z"/>
+    <path id="near" d="M0 197c117 0 189-9 276-15l106-25 42 8 51-23 38 6 34-15 28 9 51-19 47 4 34-15 37 9 56-16v95H0Z"/>
+    <path id="ledge" d="m427 200 62-10 45-6 28-12 29-4 21-12 16-17 25-4 15-2 15 5-12 8 8 2 15-3 23 9 20 4 21-1 42 10v33Z"/>
+    <g id="land" fill="none" stroke="#d8c7cf" stroke-width=".85" stroke-linecap="round" opacity=".62">
+      <path d="m325 175 53-14 17 3m11 6 17 2 48-21 15 1m43 1 19-11 17 4m-1 6 15 2 43-16 28 2m40-12 16-7 29 7m-18 5 16 5 37-9"/>
+      <path d="m522 195 44-11 21-4 27-14 17-16 25-4m-47 27 25-14 12-9m-38 33 39-21 12-13m20 9 14-4 28 9m-47 11 15-8 15 2m44-2 35 9"/>
+    </g>
+    <!-- A standing wolf, nose lifted above the rock shelf. -->
+    <path id="wolf" d="m0 45 10-10 6-14 9-5 12 1 10-6 7-9 3-12 4 8 6-10 1 13 6 5 11-2-3 6-12 6-3 9-6 6-2 14 5 7-6-1-5-6 1-15-10 7-10 2-4 11-5 4-6-1 6-7 1-7-8 6-7 10-6 1 3-8 8-14-6 4Z"/>
+    <g id="etched" fill="none" stroke="#f9e6d4" stroke-width="1" opacity=".65" stroke-linecap="round">
+      <path d="M342 59h77m-42 5h67m-11-26h52m-11 54h49m-26 4h38m176-53h43m-32 5h54"/>
+      <path d="m464 62 5 1 4 3q2-4 7-6m-28 12 3 1 2 2 4-4"/>
+    </g>
+    <clipPath id="rim"><rect width="800" height="200" rx="5"/></clipPath>
+  </defs>
+  <symbol id="waiting" viewBox="0 0 800 200" preserveAspectRatio="xMaxYMid slice">
+    <g clip-path="url(#rim)">
+      <rect width="800" height="200" fill="#c6b7ba"/>
+      <path d="M0 99Q180 62 360 91T800 59V200H0Z" fill="#d7c6c1"/>
+      <circle cx="620" cy="73" r="43" fill="#efe0cf"/><circle cx="620" cy="73" r="50" fill="none" stroke="#ead9cc"/>
+      <use href="#etched"/><use href="#far" fill="#ad99a5"/><use href="#near" fill="#837486"/>
+      <path d="M0 200q340-34 487-19t313-17v36Z" fill="#65586b"/>
+      <g stroke="#514654" stroke-width="2.5" stroke-linejoin="round">
+        <path d="M573 174v-39l41-29 51 22v46Z" fill="#7b6470"/>
+        <path d="m563 138 48-39 60 26-5 8-53-21-39 31Z" fill="#564b5b"/>
+        <path d="M635 106V89h9v22" fill="#615465"/>
+        <path d="M585 150h14v15h-14zm35-11h15v17h-15Z" fill="#ffe2a3"/>
+        <path d="M592 150v15m35-26v17m-42 1h14m21-10h15"/>
+        <path d="M603 174v-25h10v25" fill="#534651"/>
+      </g>
+      <path d="M619 173q-6 8-32 14t-30 13h53q0-8 14-15t2-12Z" fill="#c8aca3"/>
+      <path d="M638 84q-9-8 1-15t-2-15m9 21q6-7-1-13" fill="none" stroke="#e8dcda" stroke-width="2"/>
+      <use href="#grove" color="#514656"/><use href="#fir" transform="translate(554 170) scale(.69)" color="#645669"/>
+    </g>
+  </symbol>
+  <symbol id="day" viewBox="0 0 800 200" preserveAspectRatio="xMaxYMid slice">
+    <g clip-path="url(#rim)">
+      <rect width="800" height="200" fill="url(#morning)"/>
+      <g fill="none" stroke="#f7e6d2"><circle cx="620" cy="69" r="51"/><circle cx="620" cy="69" r="58" stroke-width=".7"/><circle cx="620" cy="69" r="67" stroke-dasharray="1 6" opacity=".8"/></g>
+      <circle cx="620" cy="69" r="45" fill="url(#light)"/>
+      <use href="#etched"/><use href="#far" fill="#b198a3"/><use href="#far" fill="url(#hatching)" opacity=".38"/>
+      <use href="#near" fill="#8d798a"/><use href="#ledge" fill="#554b5e"/><use href="#land"/>
+      <use href="#wolf" transform="translate(596 99) scale(.75)" fill="#3e3748"/>
+      <use href="#grove" color="#504657"/>
+    </g>
+  </symbol>
+  <symbol id="night" viewBox="0 0 800 200" preserveAspectRatio="xMaxYMid slice">
+    <g clip-path="url(#rim)">
+      <rect width="800" height="200" fill="url(#midnight)"/>
+      <g fill="none" stroke="#cbbacd" opacity=".63"><circle cx="620" cy="69" r="52"/><circle cx="620" cy="69" r="61" stroke-width=".7" stroke-dasharray="1 5"/><path d="m395 53 27-24 40 16 33-21" stroke-width=".65"/></g>
+      <path d="M638 26a44 44 0 1 0 24 63 41 41 0 0 1-24-63Z" fill="#f0e4da"/>
+      <g fill="#eee3de">
+        <circle cx="395" cy="53" r="1.3"/><circle cx="422" cy="29" r="1.8"/><circle cx="462" cy="45" r="1.3"/><circle cx="495" cy="24" r="1.5"/>
+        <circle cx="354" cy="84" r="1.3"/><circle cx="527" cy="77" r="1.1"/><circle cx="722" cy="29" r="1.6"/><circle cx="761" cy="58" r="1.2"/>
+        <path d="m552 32 1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3ZM699 61l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>
+      </g>
+      <use href="#far" fill="#796c82"/><use href="#far" fill="url(#hatching)" opacity=".28"/>
+      <use href="#near" fill="#5e526a"/><use href="#ledge" fill="#3a3548"/><use href="#land" opacity=".65"/>
+      <use href="#wolf" transform="translate(596 99) scale(.75)" fill="#302b3c"/><use href="#grove" color="#312c3c"/>
+    </g>
+  </symbol>
+</svg>

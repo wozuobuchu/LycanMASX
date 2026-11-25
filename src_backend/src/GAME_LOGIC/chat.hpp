@@ -40,6 +40,7 @@ namespace game_logic {
         std::optional<WindowId> window_id;
         std::string text;
         std::optional<DecisionId> decision_id{};
+        std::optional<std::uint8_t> avatar;
         // Routing metadata is internal; no recipient list or role information is sent on the wire.
         std::array<PlayerId, MAX_PLAYERS> recipients{};
         std::uint8_t recipient_count = 0;
