@@ -9,6 +9,6 @@ namespace network_test {
             deck["witch"] = 1;
             deck["fool"] = 1;
         }
-        return {{"action", "set_template"}, {"deck", std::move(deck)}, {"rules", {{"victory", six ? "eliminate_faction" : "eliminate_group"}, {"sheriff", !six}, {"reveal_eliminated_roles", six}, {"public_ballots", true}, {"first_night_attacks", true}, {"first_night_charm", true}, {"witch_self_save", "forbidden"}, {"guard_and_save", "die"}}}};
+        return {{"action", "set_template"}, {"deck", std::move(deck)}, {"rules", {{"victory", six ? "eliminate_faction" : "eliminate_group"}, {"sheriff", !six}, {"sheriff_badge_explosion", six ? "single" : "double"}, {"reveal_eliminated_roles", six}, {"public_ballots", true}, {"first_night_attacks", true}, {"first_night_charm", true}, {"witch_self_save", "forbidden"}, {"guard_and_save", "die"}}}};
     }
 } // namespace network_test

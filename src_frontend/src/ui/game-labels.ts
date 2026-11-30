@@ -1,5 +1,6 @@
-import { skills } from '../data/skills';
-import { roles } from '../data/roles';
+import { skills } from '../data/skills.ts';
+import { roles } from '../data/roles.ts';
+import { badgeExplosion } from '../data/sheriff-badge.ts';
 export const phaseNames: Record<string,string> = {
     preparation:'准备',dealing:'发牌',night_actions:'夜间行动',night_resolution:'夜间结算',sheriff_signup:'上警报名',sheriff_speech:'警上发言',
     sheriff_vote:'警长投票',dawn:'黎明公告',speech_order:'选择发言方向',day_speech:'白天发言',exile_vote:'放逐投票',tie_speech:'平票 PK 发言',
@@ -12,6 +13,22 @@ export const actions: Record<string,string> = {use_skill:'使用技能',decision
     sheriff_candidacy:'上警或退水',game_chat:'发言',spectator_chat:'观战发言'};
 export const choices: Record<string,string> = {accept:'同意',reject:'放弃',clockwise:'顺时针',counterclockwise:'逆时针'};
 export const factions: Record<string,string> = {'1':'好人','2':'狼人','3':'咒狐'};
+export const outcomeNames: Record<string,string> = {
+    victory:'正常胜负', round_limit_draw:'已达 16 回合，本局平局', administrator_abort:'管理员中止',
+    room_closed:'房间关闭', no_participants:'所有参赛者已离开', resource_failure:'服务端结算失败',
+};
+export const ruleNames: Record<string,string> = {
+    victory:'胜利条件', sheriff:'警长', sheriff_badge_explosion:badgeExplosion.name, reveal_eliminated_roles:'出局亮牌', public_ballots:'公开票型',
+    first_night_attacks:'首夜狼刀', first_night_charm:'首夜魅惑', witch_self_save:'女巫自救', guard_and_save:'同守同救',
+};
+const ruleValues: Record<string,string> = {
+    ...badgeExplosion.modes,
+    eliminate_group:'屠边', eliminate_faction:'屠城', forbidden:'禁止', first_night_only:'仅首夜', allowed:'允许', die:'出局', survive:'存活',
+};
+export function ruleValueName(value: boolean | string) {
+    if (typeof value === 'boolean') return value ? '开启' : '关闭';
+    return ruleValues[value] ?? value;
+}
 export const roleName = (role:unknown) => roles[role as keyof typeof roles]?.name ?? String(role);
 export const skillName = (skill:unknown) => skills[skill as keyof typeof skills]?.name ?? String(skill);
 export const seatName = (n:unknown) => n == null ? '无' : n + ' 号';

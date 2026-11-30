@@ -1,10 +1,70 @@
-import { compareSeq, localId, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
+import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
 type Water = { seq: string; gap: boolean; version?: string };
-export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent };
+export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; live?: boolean };
+export type PriorChoice = {window?:string; action:string; targets:number[]; choice:string; stance:string; publicSeq?:string; privateSeq?:string};
 export const LIVE_EVENTS_PER_STREAM = 750;
+const STORAGE_WAIT_MS = 8000;
+
+export function snapshotEvidence({room,self}: Pair) {
+    const board = room.current_game;
+    if (!board) return undefined;
+    const election = board.phase.startsWith('sheriff_') || board.vote?.kind === 'sheriff';
+    const votes = self.current_game?.wolf_attack_votes;
+    return {window:board.window_id, phase:board.phase, night:board.night, version:room.version, bearRoared:board.bear_roared,
+        candidates:election ? board.candidates : undefined,
+        wolfVotes:Array.isArray(votes) ? votes.filter(object).map(({seat,target})=>({seat,target})) : undefined};
+}
+export type EvidenceFrame = NonNullable<ReturnType<typeof snapshotEvidence>>;
+
+/** Keep changes, including a boundary when a campaign ends. Each list belongs to one private stream. */
+export function appendEvidence(frames: EvidenceFrame[], frame: EvidenceFrame | undefined) {
+    if (!frame) return;
+    const last = frames.at(-1);
+    if (!last || last.window !== frame.window || last.bearRoared !== frame.bearRoared ||
+        JSON.stringify(last.candidates) !== JSON.stringify(frame.candidates) ||
+        JSON.stringify(last.wolfVotes) !== JSON.stringify(frame.wolfVotes)) frames.push(frame);
+}
+
+export function campaignEvidence(frames: EvidenceFrame[]) {
+    const changes = [];
+    let previous: number[] | undefined;
+    let signupWindow: string | null = null;
+    let previousNight: number | undefined;
+    for (const {window,version,phase,night,candidates} of frames) {
+        if (!candidates || previousNight !== night) {
+            previous = undefined;
+            signupWindow = null;
+        }
+        previousNight = night;
+        if (!candidates) continue;
+        if (phase === 'sheriff_signup' && signupWindow !== window) {
+            signupWindow = window;
+            previous = undefined;
+        }
+        const prior = previous;
+        const added = prior && candidates.filter(n => !prior.includes(n));
+        const removed = prior?.filter(n => !candidates.includes(n));
+        if (!prior || added?.length || removed?.length)
+            changes.push({signupWindow, window, version, candidates, added, removed});
+        previous = candidates;
+    }
+    return changes;
+}
+
+export async function withinRecordingBudget<T>(work: Promise<T>, abort?: () => void): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([work, new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+                reject(new Error('本地录像等待超时'));
+                abort?.();
+            }, STORAGE_WAIT_MS);
+        })]);
+    } finally { clearTimeout(timer); }
+}
 
 function result<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -20,7 +80,7 @@ function completion(tx: IDBTransaction): Promise<void> {
 }
 
 // Locate the suffix with keys only, then fetch its payloads in one IndexedDB request.
-async function tail(store: IDBObjectStore, range: IDBKeyRange, limit: number): Promise<GameEvent[]> {
+async function tail<T = GameEvent>(store: IDBObjectStore, range: IDBKeyRange, limit: number): Promise<T[]> {
     const request = store.openKeyCursor(range, 'prev');
     let cursor = await result(request);
     if (!cursor) return [];
@@ -35,17 +95,22 @@ async function tail(store: IDBObjectStore, range: IDBKeyRange, limit: number): P
 let opening: Promise<IDBDatabase> | undefined;
 function database() {
     if (!opening) {
-        opening = new Promise<IDBDatabase>((resolve, reject) => {
-            const open = indexedDB.open('lycan-game-recordings', 1);
+        const open = indexedDB.open('lycan-game-recordings', 2);
+        // Share one native open even when an older tab holds the upgrade indefinitely.
+        opening = withinRecordingBudget(new Promise<IDBDatabase>((resolve, reject) => {
+            open.onblocked = () => reject(new Error('本地录像库升级受阻'));
             open.onupgradeneeded = () => {
-                for (const name of ['recordings', 'events', 'water', 'snapshots']) open.result.createObjectStore(name);
+                for (const name of ['recordings', 'events', 'water', 'snapshots','decisions'])
+                    if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
             };
-            open.onerror = () => reject(open.error);
+            open.onerror = () => { opening = undefined; reject(open.error); };
             open.onsuccess = () => {
-                open.result.onversionchange = () => { open.result.close(); opening = undefined; };
-                resolve(open.result);
+                const db = open.result;
+                db.onversionchange = () => { db.close(); opening = undefined; };
+                opening = Promise.resolve(db);
+                resolve(db);
             };
-        }).catch(error => { opening = undefined; throw error; });
+        }));
     }
     return opening;
 }
@@ -62,7 +127,7 @@ export class Recordings {
         const done = completion(tx);
         // Observe aborts even when a request rejects before the transaction completes.
         void done.catch(() => {});
-        try {
+        const execute = async () => {
             const records = tx.objectStore('recordings');
             const source: Source = [...this.origin, game];
             let recording = await result<Recording | undefined>(records.get(source));
@@ -73,10 +138,12 @@ export class Recordings {
             const value = await run(tx, recording.id);
             await done;
             return value;
-        } catch (error) {
+        };
+        const abort = () => {
             try { tx.abort(); } catch { /* Already aborted or complete. */ }
-            throw error;
-        }
+        };
+        try { return await withinRecordingBudget(execute(), abort); }
+        catch (error) { abort(); throw error; }
     }
 
     async append(batch: Batch) {
@@ -126,6 +193,33 @@ export class Recordings {
             IDBKeyRange.bound([id, stream], [id, stream, []]))));
     }
 
+    /** Combine delivered and archived frames using the original decision's private stream and version. */
+    async evidence(pair: Pair, memory: EvidenceFrame[], window?: string) {
+        const game = pair.room.game_id;
+        if (game === null) return {frames:[],gap:false};
+        const stream = pair.self.private_stream_id;
+        let gap = false;
+        const frames: Pair[] = await this.transaction(game,['snapshots'],async (tx,id) => {
+            const key = window ? [id,stream,window,'running'] : [id,stream];
+            const upper = window ? [...key,pair.room.version.padStart(20,'0')] : [...key,[]];
+            return result(tx.objectStore('snapshots').getAll(IDBKeyRange.bound(key,upper)));
+        }).catch(() => { gap = true; return [] as Pair[]; });
+        const versions = new Map<string,EvidenceFrame>();
+        for (const frame of [...frames.map(snapshotEvidence),...memory]) {
+            if (frame && (!window || frame.window === window) && BigInt(frame.version) <= BigInt(pair.room.version))
+                versions.set(frame.version,frame);
+        }
+        const changes: EvidenceFrame[] = [];
+        for (const frame of [...versions.values()].sort((a,b)=>BigInt(a.version)<BigInt(b.version)?-1:1))
+            appendEvidence(changes,frame);
+        return {frames:window ? changes.filter(frame =>
+            typeof frame.bearRoared === 'boolean' || frame.wolfVotes || frame.candidates) : changes, gap};
+    }
+
+    async windowEvidence(pair: Pair, window: string, memory: EvidenceFrame[] = []) {
+        return (await this.evidence(pair,memory,window)).frames;
+    }
+
     async history(game: string, stream: string, recentOnly = false): Promise<HistoryEntry[]> {
         return this.transaction(game, ['events', 'water'], async (tx, id) => {
             const store = tx.objectStore('events');
@@ -155,6 +249,28 @@ export class Recordings {
         await this.transaction(game, ['snapshots'], async (tx, id) => {
             await result(tx.objectStore('snapshots').put(pair, [id, pair.self.private_stream_id,
                 pair.room.window_id ?? '', pair.room.running ? 'running' : 'settled', pair.room.version.padStart(20, '0')]));
+        });
+    }
+
+    async decision(game: string, stream: string, entry: Record<string, unknown>) {
+        await this.transaction(game, ['decisions'], async (tx,id) => {
+            await result(tx.objectStore('decisions').add(entry,[id,stream,Date.now(),localId()]));
+        });
+    }
+
+    async recentChoices(game: string, stream: string): Promise<PriorChoice[]> {
+        return this.transaction(game,['decisions'],async(tx,id)=>{
+            const range=IDBKeyRange.bound([id,stream],[id,stream,[]]);
+            const request = tx.objectStore('decisions').openCursor(range, 'prev');
+            const notes: PriorChoice[] = [];
+            let cursor = await result(request);
+            while (cursor) {
+                if (cursor.value.note) notes.push(cursor.value.note);
+                if (notes.length === 6) break;
+                cursor.continue();
+                cursor = await result(request);
+            }
+            return notes.reverse();
         });
     }
 }

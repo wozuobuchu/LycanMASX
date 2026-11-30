@@ -42,8 +42,9 @@ namespace {
         r.public_ballots = pick(random, 2) != 0;
         r.sheriff_enabled = pick(random, 2) != 0;
         r.reveal_eliminated_roles = pick(random, 2) != 0;
+        r.sheriff_badge_explosion = pick(random, 2) ? BadgeExplosionPolicy::single : BadgeExplosionPolicy::double_explosion;
         constexpr std::array SELF_SAVE{"", "forbidden", "first_night_only", "allowed"};
-        config["rules"] = {{"victory", r.victory_mode == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group"}, {"witch_self_save", SELF_SAVE.at(static_cast<std::size_t>(r.witch_self_save))}, {"guard_and_save", r.simultaneous_guard_save == GuardSavePolicy::die ? "die" : "survive"}, {"first_night_charm", r.first_night_charm}, {"first_night_attacks", r.first_night_attacks}, {"public_ballots", r.public_ballots}, {"sheriff", r.sheriff_enabled}, {"reveal_eliminated_roles", r.reveal_eliminated_roles}};
+        config["rules"] = {{"victory", r.victory_mode == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group"}, {"witch_self_save", SELF_SAVE.at(static_cast<std::size_t>(r.witch_self_save))}, {"guard_and_save", r.simultaneous_guard_save == GuardSavePolicy::die ? "die" : "survive"}, {"first_night_charm", r.first_night_charm}, {"first_night_attacks", r.first_night_attacks}, {"public_ballots", r.public_ballots}, {"sheriff", r.sheriff_enabled}, {"sheriff_badge_explosion", r.sheriff_badge_explosion == BadgeExplosionPolicy::single ? "single" : "double"}, {"reveal_eliminated_roles", r.reveal_eliminated_roles}};
         derive_windows(t, def.roles);
         check(validate_definition(def) == CommandError::none, "generated legal deck rejected");
         return def;

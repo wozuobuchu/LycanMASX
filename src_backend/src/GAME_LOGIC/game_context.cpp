@@ -135,6 +135,7 @@ namespace olroom {
             for (auto& entry : seats_.members)
                 entry.ready = false;
             preparation_reset_ = true;
+            deck_reset_at_ = feed_.version + 1;
         }
     }
     CommandResult GameContext::process_lobby(PlayerId actor, game_def::RequestPermission permission, const LobbyAction& action, TimePoint now) noexcept {
@@ -142,8 +143,14 @@ namespace olroom {
         if (running()) return {CommandError::game_running, false};
         try {
             auto* entry = member(actor);
-            if (std::holds_alternative<Start>(action)) {
+            if (const auto* start = std::get_if<Start>(&action)) {
                 if (!manages(permission)) return {CommandError::forbidden, false};
+                std::optional<LockedCard> card;
+                if (start->locked_role) {
+                    if (permission != game_def::RequestPermission::ADMIN) return {CommandError::forbidden, false};
+                    if (!entry || !entry->seat_id) return {CommandError::spectator_forbidden, false};
+                    card = LockedCard{*entry->seat_id, *start->locked_role};
+                }
                 if (!start_requirements().satisfied()) return {CommandError::not_ready, false};
 
                 auto id = next_game_id.load(std::memory_order_relaxed);
@@ -158,7 +165,7 @@ namespace olroom {
                     for (int i = 0; i < 4; ++i)
                         seed = (seed << 8) | uuid.data()[offset + i];
                 CommandError error{};
-                auto game = Game::create(*selected_, seats_.playing_seats, id, seed, now, error);
+                auto game = Game::create(*selected_, seats_.playing_seats, id, seed, now, error, card);
                 if (!game) return {error, false};
                 // Allocate the frozen roster and configuration before replacing the previous result or journal.
                 auto configuration = configuration_;
@@ -313,17 +320,39 @@ namespace olroom {
             if (action == "set_template") {
                 if (running()) return {CommandError::game_running, false};
                 if (!manages(permission)) return {CommandError::forbidden, false};
-                return configure(data, receipt);
+                const auto result = configure(data, receipt);
+                if (result.error == CommandError::none && request->endpoint && request->request->request_id) {
+                    const auto reader = feed_.readers.find(actor);
+                    if (reader != feed_.readers.end())
+                        reader->second.last_template_request = game_sync::AppliedTemplateRequest{request->endpoint->connection_id, *request->request->request_id};
+                }
+                return result;
             }
             if (action == "sit") {
                 std::uint64_t seat{};
                 if (!fields(data, {"action", "seat"}) || !data.contains("seat") || !integer(data["seat"], MAX_PLAYERS - 1, seat)) return INVALID;
                 return process_lobby(actor, permission, Sit{static_cast<SeatId>(seat)}, now);
             }
-            if (action == "spectate" || action == "ready" || action == "unready" || action == "start") {
+            if (action == "start") {
+                if (!fields(data, {"action", "locked_role", "observed_version"})) return INVALID;
+                Start start;
+                if (const auto role = data.find("locked_role"); role != data.end()) {
+                    if (permission != game_def::RequestPermission::ADMIN) return {CommandError::forbidden, false};
+                    if (!role->is_string()) return INVALID;
+                    const auto found = std::ranges::find(ROLE_CATALOG, role->get_ref<const std::string&>(), &RoleMetadata::key);
+                    if (found == ROLE_CATALOG.end()) return {CommandError::role_not_in_deck, false};
+                    start.locked_role = found->id;
+                }
+                if (data.contains("observed_version")) {
+                    std::uint64_t version{};
+                    if (!start.locked_role || !game_def::read_id(data, "observed_version", version)) return INVALID;
+                    if (version < deck_reset_at_ || version > feed_.version) return {CommandError::stale_configuration, false};
+                }
+                return process_lobby(actor, permission, start, game_sync::game_now());
+            }
+            if (action == "spectate" || action == "ready" || action == "unready") {
                 if (!fields(data, {"action"})) return INVALID;
                 if (action == "spectate") return process_lobby(actor, permission, Spectate{}, now);
-                if (action == "start") return process_lobby(actor, permission, Start{}, game_sync::game_now());
                 return process_lobby(actor, permission, SetReady{action == "ready"}, now);
             }
             PlayerCommand command;

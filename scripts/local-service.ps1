@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory, Position = 0)][ValidateSet('run', 'stop', 'signal')][string]$Action,
     [Parameter(Mandatory, Position = 1)][string]$ProjectRoot,
-    [int]$TargetId
+    [int]$TargetId,
+    [string]$ResultFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,14 +80,39 @@ $url = if ($backend) { "ws://127.0.0.1:$port/ws/game" } else { "http://127.0.0.1
 $runtime = Join-Path $ProjectRoot 'build/run/windows'
 $record = Join-Path $runtime 'instance.json'
 [void][IO.Directory]::CreateDirectory($runtime)
-$lock = [IO.File]::Open((Join-Path $runtime 'manager.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+
+# Launch the manager in a separate hidden console so neither service can inherit a caller's pipes.
+if ($Action -eq 'run' -and -not $ResultFile) {
+    $resultPath = Join-Path $runtime ([IO.Path]::GetRandomFileName())
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
+    $start.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" run "{1}" -ResultFile "{2}"' -f $PSCommandPath, $ProjectRoot, $resultPath
+    $start.UseShellExecute = $true
+    $start.WindowStyle = 'Hidden'
+    $worker = [Diagnostics.Process]::Start($start)
+    try {
+        # Wait only for readiness reported by this manager, not for the service it started.
+        $worker.WaitForExit()
+        if (-not [IO.File]::Exists($resultPath)) { throw "Service manager exited without reporting startup (exit $($worker.ExitCode))." }
+        $message = [IO.File]::ReadAllText($resultPath)
+        if ($worker.ExitCode -ne 0) { throw $message }
+        Write-Output $message
+    } finally {
+        $worker.Dispose()
+        [IO.File]::Delete($resultPath)
+    }
+    return
+}
+
+$lock = $null
 try {
+    $lock = [IO.File]::Open((Join-Path $runtime 'manager.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     if (Test-Path -LiteralPath $record) {
         $saved = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
         $instance = Get-Process -Id $saved.id -ErrorAction SilentlyContinue
         # Pin the process handle before comparing its birth time or sending a signal.
         if ($instance -and $instance.Handle -and $instance.StartTime.ToUniversalTime().Ticks.ToString() -eq $saved.started -and $instance.Path -eq $saved.path) {
-            if ($Action -eq 'run') { Write-Output "Already running: $url (PID $($instance.Id))"; return }
+            if ($Action -eq 'run') { [IO.File]::WriteAllText($ResultFile, "Already running: $url (PID $($instance.Id))"); return }
             Stop-OwnedService $instance
         }
         Remove-Item -LiteralPath $record
@@ -110,7 +136,20 @@ try {
         $launch.ArgumentList = 'node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort'
     }
     if (Test-Listener $port) { throw "Port $port is already in use by another instance." }
-    $instance = Start-Process @launch
+    if ($backend) {
+        $instance = Start-Process @launch
+    } else {
+        # Keep Vite off the caller's keyboard and running after stdin reaches EOF.
+        $launch.RedirectStandardInput = Join-Path $runtime 'stdin.empty'
+        [IO.File]::WriteAllBytes($launch.RedirectStandardInput, [byte[]]@())
+        $previousCI = $env:CI
+        try {
+            $env:CI = 'true'
+            $instance = Start-Process @launch
+        } finally {
+            $env:CI = $previousCI
+        }
+    }
     try {
         $identity = @{ id = $instance.Id; started = $instance.StartTime.ToUniversalTime().Ticks.ToString(); path = $instance.Path }
         $identity | ConvertTo-Json | Set-Content -LiteralPath "$record.tmp" -Encoding UTF8
@@ -118,7 +157,7 @@ try {
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             if ($instance.HasExited) { throw "Startup failed (exit $($instance.ExitCode)). See $runtime." }
-            if (Test-Listener $port) { Write-Output "Running: $url (PID $($instance.Id))"; return }
+            if (Test-Listener $port) { [IO.File]::WriteAllText($ResultFile, "Running: $url (PID $($instance.Id))"); return }
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $deadline)
         throw "Startup timed out. See $runtime."
@@ -127,4 +166,9 @@ try {
         if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
         throw
     }
-} finally { $lock.Dispose() }
+} catch {
+    if ($ResultFile) { [IO.File]::WriteAllText($ResultFile, $_.Exception.Message) }
+    throw
+} finally {
+    if ($lock) { $lock.Dispose() }
+}

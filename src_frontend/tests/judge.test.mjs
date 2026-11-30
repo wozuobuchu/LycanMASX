@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RoomFeed } from '../src/protocol/feed.ts';
+import { UINT64_MAX } from '../src/protocol/messages.ts';
+import { JudgePlayback, BULLETIN_MS } from '../src/ui/judge-playback.ts';
+import { judgeEvent, privateKnowledge } from '../src/ui/judge-events.ts';
+
+function snapshot(feed, game, version, pub, priv = '0', period = {day:0, night:1}, stream = '4') {
+    const stamp = {room_id:'7', game_id:game, version, public_seq:pub, remaining_ms:null};
+    const previous = feed.pair;
+    feed.snapshot({...stamp, event:'room_snapshot', members:[], configuration:{}, current_game:game && period});
+    const pair = feed.snapshot({...stamp, event:'private_snapshot', user_id:'2', private_stream_id:stream, private_seq:priv, actions:[], chat:{}});
+    return feed.publishSnapshot(previous, pair);
+}
+function batch(game, events, extra = {}) {
+    return {room_id:'7', game_id:game, version:'2', stream:'public', event:'event_batch', water:events.at(-1).seq, events, ...extra};
+}
+
+test('a visible table plays every live bulletin for two seconds across the opening snapshot and settlement', t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    const feed = new RoomFeed('7','2'), shown = [];
+    const playback = new JudgePlayback(item => { if (item) shown.push(item); });
+    snapshot(feed, null, '1', '0');
+    const stop = feed.observeEvents(playback);
+    const first = batch('8',[{event:'window_opened', phase:'night_actions', day:0, night:1, seq:'1'}]);
+    feed.receiveBatch(first);
+    assert.deepEqual(shown, []);
+    assert.deepEqual(snapshot(feed,'8','2','1'), [first]);
+    assert.equal(shown[0].text,'第 1 夜 入夜 夜间行动');
+    const events = [
+        {event:'window_opened', phase:'night_actions', day:0, night:1},
+        {event:'window_opened', phase:'sheriff_signup', day:1, night:1},
+        {event:'public_skill_used', actor:0, skill:'duel', targets:[3]},
+        {event:'card_revealed', seat:0, role:'knight'},
+        {event:'death', seat:3}, {event:'death', seat:1},
+        {event:'window_opened', phase:'last_words', speaker:3, day:1, night:1},
+        {event:'game_ended', reason:'victory', winning_factions:[1]},
+    ].map((e,i)=>({...e,seq:String(i+2)}));
+    const live = batch('8', events);
+    feed.receiveBatch(live);
+    feed.receiveBatch(live);
+    feed.receiveBatch({...live, event:'sync_batch'});
+    snapshot(feed,'8','3','9','0',null);
+    const effects = ['night','window','sunrise','duel','reveal','out','out','speech','end'];
+    for (const [i,effect] of effects.entries()) {
+        assert.equal(shown.length,i+1);
+        assert.equal(shown[i].motion,effect);
+        if (effect === 'end') break; // Redeal while the old settlement animation is still on screen.
+        t.mock.timers.tick(BULLETIN_MS-1);
+        assert.equal(shown.length,i+1);
+        t.mock.timers.tick(1);
+    }
+    assert.deepEqual(shown.slice(3,8).map(item=>item.seats),[[0,3],[0],[3],[1],[3]]);
+    assert.equal(shown[2].text,'第 1 天 日出 上警报名');
+    assert.equal(shown[4].role,'knight');
+    assert.equal(shown[5].text,'3 号席 出局');
+    assert.equal(shown[7].text,'遗言 3 号席');
+    assert.equal(shown[8].text,'好人 获胜');
+    const next = batch('9',[first.events[0]],{version:'4'});
+    feed.receiveBatch(next);
+    snapshot(feed,'9','4','1');
+    assert.equal(shown.at(-1).motion,'night');
+    stop();
+    playback.clear();
+});
+
+test('recovery, visibility and membership boundaries isolate public and private knowledge across rollover', t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    const feed = new RoomFeed('7','2'), shown = [];
+    const playback = new JudgePlayback(item => { if (item) shown.push(item); });
+    const last = String(UINT64_MAX);
+    snapshot(feed,'8','1',last,last);
+    let stop = feed.observeEvents(playback);
+    const secret = batch('8',[{event:'knowledge', seq:'0', target:0, paired_target:2, contains_wolf:false}],
+        {stream:'private', private_stream_id:'4'});
+    feed.receiveBatch({...secret, private_stream_id:'3'});
+    feed.receiveBatch({...secret, room_id:'6'});
+    feed.receiveBatch(batch('8',[{event:'death',seat:0,seq:last}],{event:'sync_batch'}));
+    feed.receiveBatch(secret);
+    feed.receiveBatch(secret);
+    feed.receiveBatch(batch('8',[{event:'death',seq:'0',seat:0}]));
+    t.mock.timers.tick(BULLETIN_MS);
+    assert.deepEqual(shown.map(x=>[x.stream,x.motion,x.seats]),[['private','knowledge',[0,2]],['public','out',[0]]]);
+    assert.match(shown[0].text,/中无狼/);
+    stop();
+    playback.clear();
+    feed.receiveBatch(batch('8',[{event:'death',seq:'1',seat:1}]));
+    // The tab can return after a batch but before the server's next paired snapshot.
+    stop = feed.observeEvents(playback);
+    feed.receiveBatch(batch('8',[{event:'death',seq:'1',seat:1}]));
+    snapshot(feed,'8','2','1','0');
+    const recovered = batch('8',[{event:'knowledge',seq:'1',target:3,role:'witch'}],{stream:'private',private_stream_id:'4',event:'sync_batch'});
+    feed.receiveBatch(recovered);
+    feed.receiveBatch({...recovered,event:'event_batch'});
+    snapshot(feed,'8','3','1','0',{day:1,night:1},'5');
+    feed.receiveBatch({...recovered,event:'event_batch'});
+    t.mock.timers.tick(BULLETIN_MS);
+    assert.equal(shown.length,2);
+    stop();
+    playback.clear();
+});
+
+test('returning mid-deal consumes earlier opening events silently including the daylight boundary', t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    const feed = new RoomFeed('7','2'), shown = [];
+    const playback = new JudgePlayback(item => { if (item) shown.push(item); });
+    snapshot(feed,null,'1','0');
+    const opening = batch('8',[{event:'window_opened',phase:'sheriff_signup',day:1,night:1,seq:'1'}]);
+    feed.receiveBatch(opening);
+    const stop = feed.observeEvents(playback);
+    feed.receiveBatch(batch('8',[{event:'window_opened',phase:'sheriff_speech',speaker:0,day:1,night:1,seq:'2'}]));
+    snapshot(feed,'8','2','2','0',{day:1,night:1});
+    feed.receiveBatch(opening);
+    t.mock.timers.tick(BULLETIN_MS);
+    assert.deepEqual(shown.map(x=>x.motion),['speech']);
+    stop();
+    playback.clear();
+});
+
+test('the catalog reports only event evidence and preserves private inspection variants', () => {
+    const immune = judgeEvent({event:'public_skill_used',skill:'exile_immunity',actor:0,targets:[]});
+    assert.equal(immune.motion,'shield');
+    assert.deepEqual(immune.seats,[0]);
+    assert.equal(judgeEvent({event:'vote_result',result:'exile_selected',seats:[0]}).text,'选定放逐对象 0 号席');
+    assert.equal(judgeEvent({event:'badge_changed',reason:'transferred',previous:0,holder:1}).motion,'transfer');
+    assert.equal(judgeEvent({event:'badge_changed',reason:'unclaimed',previous:null,holder:null}).text,'无人当选 警徽弃置');
+    const ballots = judgeEvent({event:'ballots',kind:'sheriff',round:1,votes:[
+        {seat:0,submission:'cast',target:2}, {seat:1,submission:'cast',target:2},
+        {seat:3,submission:'pending',target:null}, {seat:4,submission:'abstained',target:null},
+    ]});
+    assert.equal(ballots.text,'警长重投 公开票型');
+    assert.deepEqual(ballots.seats,[0,2,1,3,4]);
+    assert.equal(judgeEvent({event:'public_skill_used',actor:2,skill:'future_skill'}).motion,'skill');
+    assert.equal(judgeEvent({event:'knowledge',target:2,role:'seer'}),undefined);
+    assert.equal(privateKnowledge({event:'card_dealt',role:'seer'}),undefined);
+    assert.match(privateKnowledge({event:'knowledge',target:0,role:'seer'}).text,/预言家/);
+    assert.match(privateKnowledge({event:'knowledge',target:2,faction:2}).text,/狼人阵营/);
+    assert.match(privateKnowledge({event:'knowledge',target:1,paired_target:0,contains_wolf:true}).text,/中有狼/);
+    const entry = {event:'knowledge',day:0,night:1,kind:'witch_wounds',targets:[0,3]};
+    assert.deepEqual(privateKnowledge(entry),{text:'第 1 夜 · 刀口为 0 号、3 号',motion:'knowledge',glyph:'wolf_attack',seats:[0,3]});
+    assert.equal(privateKnowledge({...entry,targets:[]}).text,'第 1 夜 · 空刀');
+    const choice = {...entry,kind:'skill_choice',skill:'exchange_targets'};
+    assert.equal(privateKnowledge(choice).text,'第 1 夜 · 已提交交换座位目标，目标 0 号、3 号');
+    assert.match(privateKnowledge({...choice,skill:'grant_skill',targets:[0],selected_skill:'poison'}).text,/目标 0 号，赠予毒药/);
+    assert.match(privateKnowledge({...choice,skill:'cooperative_poison',targets:[3],helpers:[0]}).text,/目标 3 号，邀请 0 号/);
+    assert.match(privateKnowledge({...choice,skill:'patrol',targets:[],direction:'clockwise',day:1}).text,/第 1 天.*顺时针/);
+    assert.match(privateKnowledge({...entry,kind:'cooperative_poison_result',target:0,approved:false}).text,/对 0 号 的协作毒药未获批/);
+});

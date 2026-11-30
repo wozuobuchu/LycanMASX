@@ -69,6 +69,8 @@ namespace game_logic {
         /** @copydoc BuiltinEffect */
         static BuiltinEffect bind_players;
         /** @copydoc BuiltinEffect */
+        static BuiltinEffect crow_curse;
+        /** @copydoc BuiltinEffect */
         static BuiltinEffect set_substitute;
         /** @copydoc BuiltinEffect */
         static BuiltinEffect mark_servant;

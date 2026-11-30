@@ -406,6 +406,66 @@ namespace {
             }
         }
     }
+    void sheriff_election_explosions() {
+        struct Scenario {
+            std::uint8_t players;
+            BadgeExplosionPolicy policy;
+            bool postpone_first;
+        };
+        for (const auto [count, policy, postpone_first] : {
+                 Scenario{11, BadgeExplosionPolicy::single, false}, Scenario{12, BadgeExplosionPolicy::double_explosion, true},
+                 Scenario{12, BadgeExplosionPolicy::single, false}, Scenario{11, BadgeExplosionPolicy::double_explosion, true}}) {
+            auto definition = *make_definition({TemplateId::white_wolf_king_guard, 12});
+            auto& board = definition.game_template;
+            board.player_count = count;
+            board.rules.sheriff_badge_explosion = policy;
+            board.deck = {{RoleId::white_wolf_king, 1}, {RoleId::werewolf, 3}, {RoleId::seer, 1}, {RoleId::villager, static_cast<std::uint8_t>(count - 5)}};
+            derive_windows(board, definition.roles);
+            for (const bool carry : {false, true}) {
+                Match m(definition);
+                const auto first = m.who("villager"), second = m.who("seer");
+                m.until("sheriff_signup");
+                // Leave before the first explosion so a twelve-player deal has only eleven survivors.
+                m.remove(m.who("villager", 1));
+                const auto campaign = [&] {
+                    m.act(first, SheriffCandidacy{true});
+                    m.act(second, SheriffCandidacy{true});
+                    m.until("sheriff_speech");
+                };
+                campaign();
+                if (carry)
+                    m.use(m.who("white_wolf_king"), SkillId::self_destruct_attack, first);
+                else
+                    m.act(m.who("werewolf"), UseSkill{{}, SkillId::self_destruct, {}});
+
+                const bool postponed = postpone_first && !carry;
+                if (postponed) {
+                    check(!m.room().at("badge_discarded").get<bool>() && m.events("badge_changed").empty() && m.events("vote_result").empty(), "first explosion cancelled a double-explosion election");
+                    m.until("sheriff_signup", "", 2);
+                    campaign();
+                    m.until("sheriff_vote");
+                    m.act(m.who("werewolf", 1), CastVote{first});
+                    m.act(m.who("werewolf", 2), CastVote{second});
+                    m.until("tie_speech");
+                    m.act(m.who("werewolf", 1), UseSkill{{}, SkillId::self_destruct, {}});
+                }
+                const auto results = m.events("vote_result");
+                check(results.size() == (postponed ? 2u : 1u), "missing or repeated sheriff verdict");
+                const auto& verdict = results.back();
+                const auto badges = m.events("badge_changed");
+                check(m.room().at("badge_discarded").get<bool>() && verdict.at("kind") == "sheriff" && verdict.at("result") == "no_sheriff" && verdict.at("round") == (postponed ? 1 : 0), "wrong explosion election verdict");
+                check(badges.size() == 1 && badges.front().at("reason") == "election_cancelled", "missing or repeated badge cancellation");
+            }
+            Match elected(definition);
+            const auto holder = elected.who("villager");
+            elected.until("sheriff_signup");
+            elected.act(holder, SheriffCandidacy{true});
+            elected.until("day_speech");
+            elected.act(elected.who("werewolf"), UseSkill{{}, SkillId::self_destruct, {}});
+            check(elected.room().at("sheriff") == holder && elected.events("badge_changed").size() == 1, "daytime explosion swallowed an elected sheriff's badge");
+        }
+    }
+
     void sheriff_departure_verdicts() {
         for (const auto phase : {"sheriff_speech", "sheriff_vote", "tie_speech", "tie_vote"}) {
             for (const bool both_leave : {false, true}) {
@@ -529,6 +589,7 @@ int main() {
         sheriff_speech_departures();
         sheriff_signup_withdrawal();
         sheriff_departure_verdicts();
+        sheriff_election_explosions();
         tie_snapshot();
         dream_gate();
         idol();

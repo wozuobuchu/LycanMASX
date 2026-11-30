@@ -9,7 +9,7 @@ export function requestSettings(env) {
         return value;
     }
     return {
-        timeout: integer('VITE_GAME_REQUEST_TIMEOUT_MS', 5000, 1),
+        timeout: integer('VITE_GAME_REQUEST_TIMEOUT_MS', 6000, 1),
         retries: integer('VITE_GAME_REQUEST_MAX_RETRIES', 2, 0),
     };
 }

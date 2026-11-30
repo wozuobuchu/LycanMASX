@@ -27,7 +27,7 @@
 - `TemplateKey` 以模板 ID 和人数定位预设。`GameDefinition` 包含角色、阵营、技能注册表及 `GameTemplate`。后者以 `RoleCount` 表达重复牌，以 `SkillOverride` 表达角色技能参数，以 `RuleDefinition` 保存时限、平票、亮牌、胜利和模板特例。房间接受完整牌组和已支持的房规，推导夜窗和咒狐胜利条件，整份校验通过才替换原配置。开局复制可信调用方自建的注册表和覆盖参数，内置注册表可只读共享。客户端可提交的配置字段见[房间配置协议](../GAME_SYNC/PROTOCOL.md#房间配置)。
 - `RoleDefinition` 组合初始阵营、屠边分组与原生技能，同一技能可供多种身份复用。模板、角色和技能的静态 key 与显示名引用程序期有效的不可变文本。新增身份或技能时，在对应枚举的 `SIZE` 之前追加，保留已有项的顺序。[角色标识](role_ids.hpp) · [技能标识](skill_ids.hpp)
 - `PlayerState` 分别保存原始牌、当前身份、展示身份、实际阵营、屠边分组和个人胜方。狼队互认、继承刀权、警徽和崇拜关系分别记录。生死有存活、待公布出局、延期出局、已出局四态，连接可用性单独记录。
-- `Knowledge` 记录单席查验，联合查验只记录两席以及其中是否有狼。`WolfAttackKnowledge` 区分没有刀口和无权获知刀口。协作邀请记录目标与协助者，各人的具体答复留在决策状态中。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../GAME_SYNC/PROTOCOL.md)
+- `Knowledge` 按时间保留玩家提交的技能与原选目标、查验或身份报告、有权获知的药剂窗刀口（含空刀）和协作毒药整体裁定。联合查验只记录两席以及其中是否有狼。协作邀请记录目标与协助者，各人的具体答复留在决策状态中。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../GAME_SYNC/PROTOCOL.md)
 
 ### 技能实例与结算队列
 
@@ -48,7 +48,7 @@
 
 `SpeechState` 保存发言顺序和游标。`VoteState` 保存候选、资格、票重和轮次，警选另记曾报名者。`completed_vote_` 在投票结算期间持有本轮有效票型。`Continuation` 记录当前死亡批次完成后应开始白天、恢复被打断的发言、进入放逐投票或入夜。各分支中的实际响应顺序见[白天行动窗口](RULES.md#白天行动窗口按玩家响应顺序)。
 
-`DeathSource` 分别保留同一席的伤害来源、原死因、穿透属性、昼夜和预留序号。`DeathBatch` 保存批次前的人数与咒狐席位、待处理伤害、跟随、死亡技能、警徽和遗言队列。实际出局每席只生成一条 `DeathRecord`。`initial_counts_` 区分开局就缺席的屠边类别。`GameOutcome` 保存结束原因、胜方、个人获胜名单和决定胜负的死亡序号。批次处理后释放，供重连使用的事件由同步层保留。[死亡批次定义](rules/death_batch.hpp) · [技能与死亡结算](RULES.md#技能与死亡结算)
+`DeathSource` 分别保留同一席的伤害来源、原死因、穿透属性、昼夜和预留序号。`DeathBatch` 保存批次开始时各席的存活、阵营与屠边分组、待处理伤害、跟随、死亡技能、警徽和遗言队列。实际出局每席只生成一条 `DeathRecord`。`initial_counts_` 区分开局就缺席的屠边类别。`GameOutcome` 保存结束原因、胜方、个人获胜名单和决定胜负的死亡序号。批次处理后释放，供重连使用的事件由同步层保留。[死亡批次定义](rules/death_batch.hpp) · [技能与死亡结算](RULES.md#技能与死亡结算)
 
 ## C++ 接入
 
@@ -61,7 +61,7 @@
 使用既有 `game_request` 包装，JSON 整体不超过 8192 字节。身份、权限和接收时间由会话／房间适配器提供，不接受客户端指定 actor。
 
 ```json
-{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":1,"villager":1,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
+{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":1,"villager":1,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"sheriff_badge_explosion":"single","reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
 {"op":"game_request","data":{"action":"sit","seat":0}}
 {"op":"game_request","data":{"action":"ready"}}
 {"op":"game_request","data":{"action":"start"}}
@@ -137,7 +137,7 @@
 ./src_backend/scripts/test-release.ps1
 ```
 
-默认套件在规则层逐个启动并推进全部 27 个内置模板，WebSocket 整局覆盖标准场、六人明牌场、动物梦境和云端探查。构建后在 `src_backend/` 下运行 `ctest --preset release-full` 可通过真实客户端验证全部 27 个模板。配置、回调故障与序号回绕在进程内验证。
+默认套件在规则层逐个启动并推进全部 32 个内置模板，WebSocket 整局覆盖标准场、六人明牌场、动物梦境和云端探查。构建后在 `src_backend/` 下运行 `ctest --preset release-full` 可通过真实客户端验证全部 32 个模板。配置、回调故障与序号回绕在进程内验证。
 
 网络验收通过回环 WebSocket 注册、入座、读取各自快照并提交命令，覆盖胜利、再次开局和个人胜利目标。测试进程可推进游戏时钟，发牌仍使用所属 worker 的随机源。
 

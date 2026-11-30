@@ -1,9 +1,9 @@
-import { bytes, GameError, isId, object, UINT64_MAX, type Fields, type Reply } from './messages.ts';
+import { bytes, GameError, isId, object, UINT64_MAX, type Fields, type Reply, type RequestIdentity } from './messages.ts';
 
 export type Settings = {timeout: number; retries: number};
 declare const __GAME_REQUEST_SETTINGS__: Settings;
 export const deploymentSettings = () => __GAME_REQUEST_SETTINGS__;
-export type Progress = (sending: boolean) => void;
+export type Progress = (sending: boolean, request?: RequestIdentity) => void;
 type Pending = {op: string; finish: (reply?: Reply, error?: GameError) => void; progress?: Progress};
 
 /** A socket owns its request IDs, timers and push dispatch for its entire lifetime. */
@@ -14,7 +14,7 @@ export class Connection {
     private next = 0n;
     private pending = new Map<string, Pending>();
     private closed = false;
-    private welcomed = false;
+    private connectionId?: string;
     private stopHandshake!: (e: GameError) => void;
     private readonly settings: Settings;
 
@@ -30,12 +30,12 @@ export class Connection {
                 let m: unknown;
                 try { m = JSON.parse(data); } catch { this.close('invalid_frame'); return; }
                 if (!object(m)) { this.close('invalid_frame'); return; }
-                if (!this.welcomed) {
+                if (this.connectionId === undefined) {
                     if (m.event !== 'hello' || !isId(m.connection_id) ||
                         ![m.max_message_bytes, m.max_chat_codepoints, m.max_chat_bytes].every(v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0)) {
                         this.close('invalid_hello'); return;
                     }
-                    this.welcomed = true;
+                    this.connectionId = m.connection_id;
                     clearTimeout(timer);
                     this.limits = {message: Math.min(8192, Number(m.max_message_bytes)), codepoints: Math.min(500, Number(m.max_chat_codepoints)),
                         chatBytes: Math.min(2048, Number(m.max_chat_bytes))};
@@ -69,7 +69,8 @@ export class Connection {
     }
 
     send(op: string, fields: Fields = {}, progress?: Progress): Promise<Reply> {
-        if (this.closed || !this.welcomed) return Promise.reject(new GameError('disconnected'));
+        const connectionId = this.connectionId;
+        if (this.closed || connectionId === undefined) return Promise.reject(new GameError('disconnected'));
         this.next = (this.next + 1n) & UINT64_MAX;
         const id = String(this.next);
         const text = JSON.stringify({...fields, op, request_id: id});
@@ -85,8 +86,9 @@ export class Connection {
                 else reject(new GameError(reply?.error ?? 'invalid_reply', reply));
             }};
             this.pending.set(id, p);
-            try { this.socket.send(text); } catch { p.finish(undefined, new GameError('disconnected')); return; }
-            progress?.(true);
+            // Let room writes persist their identity before the frame can leave this tab.
+            progress?.(true, {connection_id:connectionId, request_id:id});
+            try { this.socket.send(text); } catch { p.finish(undefined, new GameError('disconnected')); }
         });
     }
 }

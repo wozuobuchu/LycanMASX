@@ -1,5 +1,6 @@
 /** Decimal strings are the wire and storage representation, including zero. */
 export type Id = string;
+export type RequestIdentity = {connection_id: Id; request_id: Id};
 export const UINT64_MAX = (1n << 64n) - 1n;
 /** Serial-number ordering within one retained event stream, including uint64 rollover. */
 export function compareSeq(a:Id,b:Id) {
@@ -38,6 +39,7 @@ export type Room = Envelope & { event: 'room_snapshot'; members: Member[]; host_
     running: boolean; preset_key: string | null; configuration: Configuration; current_game: Board | null; last_result: Board | null;
     start_requirements?: { satisfied: boolean; empty_seats: number[]; offline_seats: number[]; unready_seats: number[] } };
 export type Private = Envelope & { event: 'private_snapshot'; user_id: Id; private_seq: Id; private_stream_id: Id;
+    last_template_request?: RequestIdentity;
     seat: number | null; actions: Action[]; room_operations: {op: string; target_ids?: Id[]}[];
     chat: Record<string, 'read' | 'write'>; current_game: Hand | null; last_result: Hand | null };
 export type Pair = {room: Room; self: Private};

@@ -149,6 +149,7 @@ namespace game_logic {
         const auto parameters = instance->parameters;
         if (!parameters) return CommandError::skill_unavailable;
         if (state_.phase.night < parameters->first_night) return CommandError::wrong_phase;
+        if (!instance->available_in_window(window())) return CommandError::wrong_phase;
         if (!instance_ready(actor, instance, action_at_night(actor))) return CommandError::resource_exhausted;
         if (state_.phase.phase == Phase::night_actions) {
             if (!night_skill(action.skill_id)) return CommandError::wrong_phase;
@@ -233,12 +234,18 @@ namespace game_logic {
         invocation->selected_skill = action.selected_skill;
         invocation->direction = action.direction;
         invocation->at_night = action_at_night(actor);
+        // Remember the accepted choice before a swap, reflection or team tally changes its targets.
+        const auto gift = action.selected_skill ? definition_.skills->at(*action.selected_skill).key : std::string_view{};
+        learn(actor, window(), PrivateSkillUse{definition_.skills->at(action.skill_id).key, instance->wire_id, instance->origin, instance->granted_by,
+                                               action.targets, action.helpers, gift, action.direction});
         if (state_.phase.phase == Phase::night_actions) {
             intents_.emplace(actor, std::move(invocation));
             return {CommandError::none, true, action.skill_id == SkillId::wolf_attack};
         }
         const bool explosion = action.skill_id == SkillId::self_destruct || action.skill_id == SkillId::self_destruct_attack;
         const bool duel = action.skill_id == SkillId::duel;
+        // A missed duel can turn its good target into a wolf when the duelist dies.
+        const bool dueled_wolf = duel && player(action.targets.seats[0]).faction == WOLF_FACTION;
         const bool existing_batch = death_batch_.active;
         if (duel || explosion) begin_batch();
         const auto original_phase = state_.phase.phase;
@@ -258,7 +265,7 @@ namespace game_logic {
             state_.voting.reset();
         }
         if (duel) {
-            continuation_ = player(action.targets.seats[0]).faction == WOLF_FACTION ? Continuation::night : Continuation::resume_speech;
+            continuation_ = dueled_wolf ? Continuation::night : Continuation::resume_speech;
             if (continuation_ == Continuation::resume_speech) {
                 suspended_phase_ = original_phase;
                 suspended_speech_ = state_.speaking;
@@ -266,8 +273,9 @@ namespace game_logic {
             state_.speaking.reset();
         }
         if (explosion && during_election) {
+            const bool double_explosion = definition_.game_template.rules.sheriff_badge_explosion == BadgeExplosionPolicy::double_explosion;
             ++election_explosions_;
-            if (action.skill_id == SkillId::self_destruct_attack || election_explosions_ >= 2) {
+            if (action.skill_id == SkillId::self_destruct_attack || election_explosions_ >= (double_explosion ? 2 : 1)) {
                 election_pending_ = false;
                 const std::uint16_t round = original_phase == Phase::tie_speech ? 1 : 0;
                 events_.emplace_back(game_sync::VoteResult{window(), VoteKind::sheriff, round, "no_sheriff", {}});

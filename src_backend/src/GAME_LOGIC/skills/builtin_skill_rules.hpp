@@ -215,6 +215,11 @@ namespace game_logic {
          600, {.targets = ONE_OTHER, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
                .first_night = 2},
          SkillCharge::on_effect, BuiltinSkillEffects::mark_servant},
+        // Cooldown tracks the original selection; settlement marks the exchanged seat for this day.
+        {SkillId::crow_curse, "crow_curse", NightStep::bindings, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
+         600, {.targets = ONE_SEAT, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE,
+               .target_cooldown_nights = 1},
+         SkillCharge::on_effect, BuiltinSkillEffects::crow_curse},
         // Privately choose an idol on night one. The effective seat controls personal victory. Keep the original choice
         // private to its holder. Established allegiance survives the idol leaving.
         {SkillId::choose_idol, "choose_idol", NightStep::idol, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
@@ -240,8 +245,8 @@ namespace game_logic {
         {SkillId::transfer_claw, "transfer_claw", NightStep::transfer, SkillTrigger::active, NIGHT_ACTIONS_WINDOW,
          800, {.targets = ONE_OTHER, .max_uses_per_game = ONE_USE, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::give_claw},
-        // Install ordinary-knife immunity at night start. A copied fox inherits the inspection weakness. Only native
-        // foxes intercept victory.
+        // Install ordinary-knife immunity at night start. A copied fox inherits the inspection weakness. Living members of the fox faction
+        // intercept victory, including an awakened maiden who inherited it.
         {SkillId::cursed_fox_survival, "cursed_fox_survival", NightStep::SIZE, SkillTrigger::night_start, NIGHT_ACTIONS_WINDOW,
          700, {.targets = NO_TARGET, .max_uses_per_game = std::nullopt, .max_uses_per_window = ONE_USE},
          SkillCharge::on_effect, BuiltinSkillEffects::protect_fox},

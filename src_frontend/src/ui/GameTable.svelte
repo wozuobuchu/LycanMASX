@@ -1,15 +1,22 @@
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
     import { templates } from '../data/templates';
+    import { DeckLock } from './deck-lock.svelte';
+    import { isAdminId } from '../protocol/messages';
     import type { Pair, Action } from '../protocol/messages';
     import type { Session } from './session.svelte';
     import { TableTurn } from './table-turn.svelte';
+    import { SeatMarks } from './seat-marks.svelte';
+    import { JudgePlayback, type Announcement } from './judge-playback';
     import TableStatus from './TableStatus.svelte';
     import TableSeat from './TableSeat.svelte';
     import PersonalHand from './PersonalHand.svelte';
+    import PrivateKnowledge from './PrivateKnowledge.svelte';
+    import LastResult from './LastResult.svelte';
     import TurnCard from './TurnCard.svelte';
     import ActionReceipt from './ActionReceipt.svelte';
     import Configuration from './Configuration.svelte';
+    import TableDeck from './TableDeck.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import InfoCells from './InfoCells.svelte';
     import Chat from './Chat.svelte';
@@ -22,13 +29,44 @@
     const windowKey=$derived(JSON.stringify([session.endpoint,self.user_id,scope,room.window_id]));
     function turnFor(key:string) { return untrack(()=>new TableTurn(()=>pair,key)); }
     const turn=$derived(turnFor(windowKey));
+    const markScope=$derived(JSON.stringify([session.endpoint,self.user_id,room.room_id,room.game_id,session.client?.credentials?.recordingKey]));
+    const marks=$derived.by(()=>{
+        const key=markScope;
+        return untrack(()=>new SeatMarks(key));
+    });
     $effect(()=>{
         const current=turn, actions=self.actions;
         untrack(()=>current.reconcile(actions));
     });
     const configurable=$derived(!room.running && self.actions.some(a=>a.action==='set_template'));
+    const lockScope=$derived(configurable && isAdminId(self.user_id)
+        ? JSON.stringify([session.endpoint,session.client?.credentials?.recordingKey,self.user_id,room.room_id,self.private_stream_id,room.game_id]) : null);
+    const lock=$derived.by(()=>{
+        const key=lockScope, resetAt=session.deckResetAt;
+        return key ? untrack(()=>new DeckLock(key,room.configuration.deck,resetAt,()=>room.version)) : undefined;
+    });
     let settings:HTMLDialogElement, personal:HTMLDialogElement, chatDialog:HTMLDialogElement;
     let chat=$state<Chat>();
+    let announcement=$state.raw<Announcement | null>(null);
+    const tableFeed=$derived(session.client?.feed?.pair===pair ? session.client.feed : null);
+    $effect(()=>{
+        const feed=tableFeed;
+        if(!feed) return;
+        const playback=new JudgePlayback(item=>announcement=item);
+        let unsubscribe: (()=>void) | undefined;
+        function stop() {
+            unsubscribe?.();
+            unsubscribe=undefined;
+            playback.clear();
+        }
+        function visibility() {
+            if(document.hidden) stop();
+            else if(!unsubscribe) unsubscribe=feed!.observeEvents(playback);
+        }
+        untrack(visibility);
+        document.addEventListener('visibilitychange',visibility);
+        return ()=>{document.removeEventListener('visibilitychange',visibility);stop();};
+    });
     let roster=$state<HTMLElement>();
     $effect(()=>{
         const el=roster;
@@ -75,22 +113,30 @@
 <div class="live-table" bind:clientWidth={width} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>
     <header class="table-heading page-heading">
         <div><h1>{name}</h1><InfoCells label="牌桌信息" items={['房间 '+room.room_id,'房主 '+(room.members.find(m=>m.user_id===room.host_id)?.name ?? '待定'),room.members.length+'/16 名成员']}/></div>
-        <div class="heading-tools"><button class="icon-button" aria-label="配牌与房规" title="配牌与房规" disabled={!configurable} onclick={configure}><GameGlyph name="gear" size={20}/></button>
+        <div class="heading-tools">
+            <TableDeck {name} {lock} configuration={room.current_game?.configuration ?? room.configuration}/>
+            <button class="icon-button" aria-label="配牌与房规" title="配牌与房规" disabled={!configurable} onclick={configure}><GameGlyph name="gear" size={20}/></button>
             <button class="icon-button" aria-label="房间管理" title="房间管理" popovertarget="room-operations"><GameGlyph name="more"/></button>
             <div class="table-menu" id="room-operations" popover="auto">{#each self.room_operations.filter(o=>o.op in roomOps) as o}<button aria-busy={!!session.sending[o.op]} popovertarget="room-operations" popovertargetaction="hide" onclick={()=>manage(o.op)}>{roomOps[o.op]}</button>{/each}</div></div>
+        {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
     </header>
-    {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
     <div class="table-columns">
         <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
             {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
             <PersonalHand {pair} {turn} {expired} toggle={toggleSkill}/>
+            {#if self.current_game}
+                {#key scope}<PrivateKnowledge hand={self.current_game}/>{/key}
+            {/if}
         </dialog>
         <div class="table-center">
-            <TableStatus {pair} {session} {seconds}/>
+            <TableStatus {lock} {pair} {session} {seconds} {announcement}/>
+            {#if !room.current_game && room.last_result}
+                {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
+            {/if}
             <div class="roster-play" bind:this={roster}>
             <section class="members" aria-label="房间成员"><h2>房间成员 <small>{room.members.filter(m=>m.seat!==null).length} / {room.player_count} 席</small></h2>
                 <div class="live-board">{#each Array.from({length:room.player_count},(_,i)=>i) as seat}
-                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {expired}/></div>
+                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {marks} {expired} {announcement}/></div>
                 {/each}</div>
                 {#if room.members.some(m=>m.seat===null)}<h3>观战席</h3><div class="watchers">{#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
                     <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>

@@ -13,7 +13,7 @@ const providers = [
     { id: 'openai', model: 'gpt-6-luna', endpoint: 'https://api.openai.com/v1/responses' },
 ];
 const files = await readdir(credentials, { withFileTypes: true });
-const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 5173, strictPort: true, open: false } });
+const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: true, open: false } });
 let browser;
 let failed = false;
 try {
@@ -34,6 +34,7 @@ try {
         const page = await browser.newPage();
         try {
             await page.goto(new URL('#/lobby?panel=ai', origin).href);
+            await page.getByRole('tab',{name:'连接测试'}).click();
             await page.getByLabel('厂商', { exact: true }).selectOption(provider.id);
             assert.equal(await page.getByLabel('模型 ID').inputValue(), provider.model);
             assert.equal(await page.locator('.destination code').innerText(), provider.endpoint);
@@ -45,10 +46,29 @@ try {
             await page.getByLabel('临时 API Key').fill(key);
             await page.getByRole('button', { name: '测试直连' }).click();
             const result = page.locator('.probe-result:is([data-state="passed"], [data-state="failed"])');
-            await result.waitFor({ timeout: 60_000 });
+            await result.waitFor({ timeout: 75_000 });
             const passed = await result.getAttribute('data-state') === 'passed';
             console.log(JSON.stringify({ origin, browser: 'Edge ' + browser.version(), ...provider, passed, detail: await result.innerText() }));
             failed ||= !passed;
+            if (passed) {
+                // Exercise the same Worker used by seats with a synthetic, single-option ballot.
+                const decision = await page.evaluate(async config => {
+                    const worker = new Worker('/src/ai/probe.worker.ts', { type: 'module' });
+                    try {
+                        return await new Promise((resolve, reject) => {
+                            const timer = setTimeout(() => reject(new Error('Decision timeout')), 65_000);
+                            worker.onerror = () => { clearTimeout(timer); reject(new Error('Worker failed')); };
+                            worker.onmessage = event => { clearTimeout(timer); resolve(event.data); };
+                            worker.postMessage({ ...config, kind: 'decision', timeoutMs: 60_000, optionCount: 1,
+                                observation: '本次任务为投票。仅有选项 0，目标只允许 2 号，填 targets:[2]。其他字段填空。' });
+                        });
+                    } finally { worker.terminate(); }
+                }, { provider: provider.id, model: provider.model, apiKey: key });
+                const valid = decision.ok && decision.move.option === 0 && JSON.stringify(decision.move.targets) === '[2]';
+                failed ||= !valid;
+                console.log(JSON.stringify({ provider: provider.id, model: provider.model, decision: Boolean(valid),
+                    detail: decision.ok ? '决策参数核对' : decision.detail, status: decision.status }));
+            }
         } catch (error) {
             // Browser automation errors can include the arguments of failed input operations.
             console.error(provider.id + ': ' + (error instanceof assert.AssertionError ? 'Validation prerequisite failed' : 'Browser test did not finish'));

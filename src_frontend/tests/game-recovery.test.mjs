@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, enter, forwardSocket, player, seatAndReady } from './room-browser.mjs';
+import { button, configure, createTable, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 async function advanceTo(host, server, match) {
     for (let n=0;n<90;++n) {
         const phase=host.locator('.live-phase');
         const current=await phase.evaluate(el=>({...el.dataset}));
         if (Object.entries(match).every(([k,v])=>current[k]===v)) return;
-        await server.advance(190000);
+        await server.advance();
         await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,current.window,{polling:30});
     }
     throw new Error('Never reached '+JSON.stringify(match));
@@ -73,6 +73,60 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
     assert.equal(chat.count,1);
 });
 
+test('identical deck reapplication is reconciled against the sender after a disconnect', {timeout:90000}, async t => {
+    const server = await gameServer(t), {context,origin} = await openReleaseBrowser(t);
+    const host = await player(context,origin,server.url,'配牌房主');
+    await button(host,'创建房间').click();
+    await configure(host,'six_player_open');
+    const room = await host.locator('.live-table').getAttribute('data-room');
+    const admin = await player(context,origin,server.url,'锁牌员',{admin:true});
+    await enter(admin,room);
+    await button(admin,'配牌').click();
+    const card = button(admin,'预言家 第1张');
+    const lock = card.getByRole('img',{name:'已锁定'});
+
+    let fault, receipt, writes = 0;
+    await forwardSocket(host,server.url,server.url,async (m,route,upstream) => {
+        if (m.data?.action !== 'set_template') return;
+        ++writes;
+        if (fault === 'receipt') { receipt = m.request_id; return; }
+        if (fault === 'peer') {
+            // Another member's identical apply clears the lock but cannot confirm the host's write.
+            await button(admin,'关闭配牌').click();
+            await button(admin,'配牌与房规').click();
+            await button(admin,'应用配牌与房规').click();
+            await button(admin,'关闭配置').click();
+            await button(admin,'配牌').click();
+            await card.waitFor();
+            await lock.waitFor({state:'detached'});
+        }
+        route.close();
+        upstream.close();
+        return false;
+    }, (m,route,upstream) => {
+        if (receipt !== undefined && m.request_id === receipt && m.ok === true) {
+            receipt = undefined;
+            route.close();
+            upstream.close();
+            return false;
+        }
+    });
+    await host.reload();
+    for (const boundary of ['request','receipt','peer']) {
+        fault = boundary;
+        if (!await lock.count()) await toggleCardLock(admin,'预言家');
+        await lock.waitFor();
+        const previousWrites = writes;
+        await button(host,'配牌与房规').click();
+        await button(host,'应用配牌与房规').click();
+        const message = boundary === 'receipt' ? '已核对，房间操作已生效' : '房间操作结果未确认，请查看当前房间后重新选择';
+        await host.getByText(message,{exact:true}).waitFor();
+        await host.locator('.live-table[data-room="' + room + '"][data-preset="six_player_open"]').waitFor();
+        await lock.waitFor({state:boundary === 'request' ? 'visible' : 'detached'});
+        assert.equal(writes,previousWrites + 1,'the host must send the apply only once');
+    }
+});
+
 test('lost speech and ballot receipts recover once from the actual game', {timeout:180000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const chatWrites=new Map();
@@ -80,7 +134,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
         const data=JSON.parse(payload).data;
         if (['game_chat','spectator_chat'].includes(data?.action)) chatWrites.set(page,(chatWrites.get(page) ?? 0)+1);
     })));
-    const {host,pages}=await createTable(context,origin,server.url,{avatar:5});
+    const {host,pages}=await createTable(context,origin,server.url,{avatar:'熊'},{admin:true});
     await configure(host,'six_player_open'); await seatAndReady(pages,6);
     await button(host,'开始发牌').click(); await host.locator('.live-phase').waitFor();
     const seats=pages.slice(0,6);
@@ -89,7 +143,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     const inspect=seer.locator('.turn-card[data-skill="inspect_alignment"]');
     for (let n=0; n<30 && !await inspect.count(); n++) {
         const window=await host.locator('.live-phase').getAttribute('data-window');
-        await server.advance(190000);
+        await server.advance();
         await seer.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
     }
     await button(seer,'查验阵营').click();
@@ -206,7 +260,7 @@ test('a knight can fold a duel during speech and resume the same selection', {ti
     await advanceTo(knight,server,{phase:'day_speech'});
     for (let n=0;n<seats.length && !await knight.locator('.turn-card[data-action="end_speech"]').count();n++) {
         const id=await phase.getAttribute('data-window');
-        await server.advance(190000);
+        await server.advance();
         await knight.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,id);
     }
     const tabs=knight.getByRole('tablist',{name:'切换待办'}), duel=tabs.getByRole('tab',{name:'决斗',exact:true});

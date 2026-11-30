@@ -4,9 +4,9 @@
 #include <algorithm>
 
 namespace game_logic {
-    void Game::learn(SeatId seat, Knowledge knowledge) {
+    void Game::learn(SeatId seat, WindowId window_id, PrivateReport report) {
         auto& owner = player(seat);
-        owner.knowledge.push_back(knowledge);
+        const auto& knowledge = owner.knowledge.emplace_back(Knowledge{window_id, state_.phase.day, state_.phase.night, report});
         events_.emplace_back(game_sync::Learned{owner.player_id, knowledge});
     }
 
@@ -25,19 +25,21 @@ namespace game_logic {
                 const auto role = std::find_if(game.definition_.roles.begin(), game.definition_.roles.end(), [&](const auto& entry) { return entry.id == identity; });
                 faction = role->initial_faction;
             }
-            if (identity == RoleId::hidden_wolf || identity == RoleId::cursed_fox || faction == FOX_FACTION) faction = GOOD_FACTION;
+            if (observed.dealt_role != RoleId::awakened_lonely_maiden &&
+                (identity == RoleId::hidden_wolf || identity == RoleId::cursed_fox || faction == FOX_FACTION)) faction = GOOD_FACTION;
             contains_wolf = contains_wolf || faction == WOLF_FACTION;
             if (id != SkillId::inspect_pair) {
-                Knowledge knowledge{invocation.selected_targets.seats[index], {}, {}, invocation.window_id};
+                InspectionReport knowledge{invocation.selected_targets.seats[index], {}, {}};
                 if (id == SkillId::inspect_alignment)
                     knowledge.observed_faction = faction;
                 else
                     knowledge.observed_role = identity;
-                game.learn(actor, knowledge);
+                game.learn(actor, invocation.window_id, knowledge);
             }
             game.invoke_passive(victim, SkillId::retaliate, SkillTrigger::investigated_or_poisoned, true, SeatTargets{{actor}, 1});
-            const bool fox = game.has_ability(victim, SkillId::cursed_fox_survival) || identity == RoleId::cursed_fox;
-            if (fox && (id == SkillId::inspect_alignment || id == SkillId::inspect_pair))
+            // A mimic shows the fox immediately but acquires its inspection weakness at night end.
+            if ((id == SkillId::inspect_alignment || id == SkillId::inspect_pair) &&
+                (observed.faction == FOX_FACTION || game.has_ability(victim, SkillId::cursed_fox_survival)))
                 game.add_damage(actor, victim, DeathCause::inspection, id);
             if (game.state_.phase.night >= 2 && id == SkillId::pure_white_inspection && !instance->enhanced &&
                 observed.faction == WOLF_FACTION && identity != RoleId::cursed_fox)
@@ -46,10 +48,10 @@ namespace game_logic {
                 game.add_damage(actor, victim, DeathCause::inspection, id);
         }
         if (id == SkillId::inspect_pair) {
-            Knowledge knowledge{invocation.selected_targets.seats[0], {}, {}, invocation.window_id};
+            InspectionReport knowledge{invocation.selected_targets.seats[0], {}, {}};
             knowledge.paired_target = invocation.selected_targets.seats[1];
             knowledge.contains_wolf = contains_wolf;
-            game.learn(actor, knowledge);
+            game.learn(actor, invocation.window_id, knowledge);
         }
         return {CommandError::none, true};
     }
@@ -69,7 +71,7 @@ namespace game_logic {
 
     CommandResult BuiltinSkillEffects::report_exile(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
-        if (game.previous_exile_) game.learn(actor, {*game.previous_exile_, {}, game.player(*game.previous_exile_).faction, invocation.window_id});
+        if (game.previous_exile_) game.learn(actor, invocation.window_id, InspectionReport{*game.previous_exile_, {}, game.player(*game.previous_exile_).faction});
         return {CommandError::none, true};
     }
 
@@ -136,9 +138,13 @@ namespace game_logic {
     }
 
     void Game::settle_modifiers() {
-        // Entries were appended in resolution order. Each competing use pairs at most once.
+        const auto holds_modifier = [&](SeatId seat) {
+            return has_ability(seat, SkillId::amplify) || has_ability(seat, SkillId::weaken);
+        };
+        // Wolf targets participate in clashes and can be weakened even if they hold a modifier.
         for (auto& mark : modifiers_)
-            mark.cancelled = has_ability(mark.target, SkillId::amplify) || has_ability(mark.target, SkillId::weaken);
+            mark.cancelled = player(mark.target).faction != WOLF_FACTION && holds_modifier(mark.target);
+        // Entries were appended in resolution order. Each competing use pairs at most once.
         for (auto it = modifiers_.begin(); it != modifiers_.end(); ++it) {
             if (it->cancelled) continue;
             for (auto other = std::next(it); other != modifiers_.end(); ++other) {
@@ -159,7 +165,7 @@ namespace game_logic {
             if (mark.skill == SkillId::weaken) {
                 suppressed_.insert(target);
                 if (player(target).faction == WOLF_FACTION) team_attack_weakened_ = true;
-            } else {
+            } else if (!holds_modifier(target)) {
                 amplified_.insert(target);
                 if (player(target).faction == WOLF_FACTION) {
                     auto skill = grant_skill(target, SkillId::awakened_attack, SkillOrigin::granted, mark.caster);

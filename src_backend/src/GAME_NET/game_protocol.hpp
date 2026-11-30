@@ -367,6 +367,11 @@ namespace game_def {
         return permission <= RequestPermission::ADMIN && required && permission >= *required;
     }
 
+    /** @brief Check the phase restriction after authority checks. @param permission Effective room authority. @param operation Requested operation. @return Whether it is allowed during a match. */
+    constexpr bool permits_while_running(RequestPermission permission, Operation operation) noexcept {
+        return operation != Operation::kick_member && (operation != Operation::close_room || permission == RequestPermission::ADMIN);
+    }
+
     /** @brief Check a generation immediately before work or output. @param session Identity lease. @param endpoint Transport generation. @return Whether current and not revoked. */
     bool is_current(const std::shared_ptr<SessionState>& session, const std::shared_ptr<Endpoint>& endpoint) noexcept;
     /** @brief Check room presence. @param session Identity. @param endpoint Bound generation. @return True while current, connected and responsive. */

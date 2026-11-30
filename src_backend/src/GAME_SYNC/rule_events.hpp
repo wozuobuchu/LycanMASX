@@ -34,6 +34,12 @@ namespace game_sync {
         game_logic::SeatId actor;
         game_logic::SeatTargets targets;
     };
+    struct CrowVotesAdded {
+        game_logic::WindowId window;
+        std::uint16_t round;
+        game_logic::SeatId target;
+        unsigned extra_votes;
+    };
     struct VoteResult {
         game_logic::WindowId window;
         game_logic::VoteKind kind;
@@ -46,5 +52,5 @@ namespace game_sync {
         std::optional<game_logic::SeatId> previous, holder;
         std::string_view reason;
     };
-    using RuleEvent = std::variant<WindowOpened, DeathAnnounced, BallotsPublished, Learned, CardRevealed, CardDealt, PublicSkillUsed, VoteResult, BadgeChanged>;
+    using RuleEvent = std::variant<WindowOpened, DeathAnnounced, BallotsPublished, Learned, CardRevealed, CardDealt, PublicSkillUsed, VoteResult, BadgeChanged, CrowVotesAdded>;
 } // namespace game_sync

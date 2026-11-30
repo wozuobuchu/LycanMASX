@@ -148,6 +148,16 @@
     <path d="m7 19 17-7 17 7-17 8Zm0 0v15l17 7 17-7V19m-17 8v14m-8-18 16-7m0 7v6"/>
     <path d="M24 13q-11 1-12-4 0-5 6-3 4 2 6 7Zm0 0q11 1 12-4 0-5-6-3-4 2-6 7Z" fill="currentColor" fill-opacity=".28"/>
   </symbol>
+  <symbol id="crow" viewBox="0 0 48 48">
+    <path d="m5 35 8-10 6-6q4-14 14-10l4 5 7 4-10 2q-3 11-13 13l-8 5 2-7Z" fill="currentColor" fill-opacity=".23"/>
+    <circle cx="30.5" cy="13.5" r="1.4" fill="currentColor"/>
+    <path d="m12 31 10-6 5-8m-9 12 7-3m-3 7-2 7-5 2m13-11-1 8 5 2M6 43l32-5"/>
+  </symbol>
+  <symbol id="awakened_lonely_maiden" viewBox="0 0 48 48">
+    <path d="M9 39q3-8 3-16Q12 12 23 6q10 6 11 17l5 15-10-3-6 5-6-5Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="m14 27 6-9 9-4 3 11-4 7-5 2-6-4m2-7 3 1m4-2 3-1m-9 14 3 5 4-6"/>
+    <use href="#spark" transform="translate(37 10) scale(.8)"/>
+  </symbol>
   <symbol id="lonely_maiden" viewBox="0 0 48 48">
     <path d="M24 5q6 6 13 8l-2 9q-3 9-11 15-8-6-11-15l-2-9q7-2 13-8Z"/>
     <path d="M24 28c-9-5-7-13-2-10l2 2 2-2c5-3 7 5-2 10Z" fill="currentColor" stroke="none"/><path d="m19 33-4 10 7-4 4 4 3-10"/>

@@ -27,7 +27,8 @@ export async function gameServer(t) {
         try { await exited; } finally { clearTimeout(kill); }
     });
     const ready = await Promise.race([next('ready'), exited.then(() => { throw new Error('Game server stopped ' + diagnostics); })]);
-    return {admin:ready.admin, url: 'ws://127.0.0.1:' + ready.ports[0] + '/ws/game', advance: async ms => {
+    // The default step exceeds the longest built-in speech window.
+    return {admin:ready.admin, url: 'ws://127.0.0.1:' + ready.ports[0] + '/ws/game', advance: async (ms = 220_000) => {
         child.stdin.write(JSON.stringify({op: 'advance', ms}) + '\n');
         await next('advanced');
     }};

@@ -23,6 +23,12 @@ namespace game_logic {
 
     struct BuiltinSkillEffects;
 
+    /** @brief Assign one copy of a role to a verified playing seat during the deal. */
+    struct LockedCard {
+        SeatId seat;
+        RoleId role;
+    };
+
     /** @brief One worker-confined match, owned by its room and temporarily retained by skill callbacks. */
     struct Game : std::enable_shared_from_this<Game> {
         /**
@@ -32,10 +38,11 @@ namespace game_logic {
          * @param game_id Server-generated match identity.
          * @param random_seed Server-owned random input.
          * @param now Monotonic start time.
+         * @param locked_card Optional guaranteed card for one seat.
          * @param error Receives the failure reason, or none.
          * @return Started match, or null without publishing a partially created match.
          */
-        static std::shared_ptr<Game> create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error) noexcept;
+        static std::shared_ptr<Game> create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error, std::optional<LockedCard> locked_card = {}) noexcept;
         /**
          * @brief Execute an authorized intent in its arrival window.
          * @param command Trusted actor and receipt time with untrusted action fields.
@@ -188,6 +195,7 @@ namespace game_logic {
         SeatId exchanged_target(SeatId target) const;
         std::map<SeatId, RoleId> pending_copies_;
         SeatTargets mist_targets_;
+        std::array<unsigned, MAX_PLAYERS> crow_votes_{};
         bool wolf_pack_feared_ = false;
         bool team_attack_weakened_ = false;
         std::uint16_t sealed_night_ = 0;
@@ -239,6 +247,7 @@ namespace game_logic {
         };
         Prevention prevention_for(const DeathSource& death, const DeathPreview* preview = nullptr) const;
         const DawnReplacement* night_replacement(SeatId seat, std::span<const std::shared_ptr<SkillState>> spent) const;
+        bool can_replace_at_dawn(const DawnReplacement& link) const;
         std::optional<DeathSource> replacement_hit(const DeathSource& hit, const DawnReplacement& link) const noexcept;
         SeatId effect_target(SeatId actor, SeatId target, SkillId id);
         void add_damage(SeatId actor, SeatId target, DeathCause cause, SkillId skill, bool bypass = false);
@@ -246,6 +255,7 @@ namespace game_logic {
         void apply_poison(SeatId actor, SeatId target, SkillId skill);
         void invoke_passive(SeatId actor, SkillId id, SkillTrigger trigger, bool at_night, SeatTargets targets = {});
         void queue_passive(SeatId actor, const std::shared_ptr<SkillState>& instance, SkillTrigger trigger, bool at_night, SeatTargets targets = {}, DeathCause cause = DeathCause::none);
+        void inherit_idol(SeatId actor, const DeathSource& death);
         void acquire_copy(SeatId actor, RoleId role);
         void return_borrowed();
         void update_wolf_knowledge();
@@ -269,7 +279,7 @@ namespace game_logic {
         PlayerState& player(SeatId seat);
         const PlayerState& player(SeatId seat) const;
         std::optional<SeatId> seat_of(PlayerId id) const noexcept;
-        std::shared_ptr<SkillState> ready_skill(SeatId seat, SkillId skill_id, bool at_night) const;
+        std::shared_ptr<SkillState> ready_skill(SeatId seat, SkillId skill_id, bool at_night, std::optional<WindowId> use_window = {}) const;
         std::shared_ptr<SkillState> companion_skill(SeatId seat, const SkillState& source, SkillId id) const;
         std::shared_ptr<const SkillParameters> parameter_handle(SeatId seat, SkillId skill_id) const;
         bool alive(SeatId seat) const;
@@ -287,7 +297,7 @@ namespace game_logic {
         void reveal(SeatId seat);
         void announce_skill(const SkillInvocation& invocation, SeatTargets public_targets = {});
         void open_window(Phase phase, Duration timeout, std::optional<SeatId> speaker = {});
-        void learn(SeatId owner, Knowledge knowledge);
+        void learn(SeatId owner, WindowId window_id, PrivateReport report);
         void begin_night();
         void close_night_step();
         void resolve_night();
@@ -304,9 +314,11 @@ namespace game_logic {
         void finish_vote();
         void begin_batch();
         std::optional<DeathSource> pending_lethal_source(SeatId seat) const;
+        bool awaits_earlier_death(SeatId seat, std::uint64_t order, bool include_idols = true) const noexcept;
         void commit_dawn();
         DeathSource reserve_death(DeathSource death);
-        void eliminate(DeathSource death);
+        void announce_elimination(SeatId seat);
+        void eliminate(DeathSource death, bool links_settled = false);
         void drain_linked_deaths();
         void continue_resolution();
         void resume_speech();

@@ -9,13 +9,16 @@
     "scripts": {
         "dev": "vite",
         "build": "node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && node node_modules/vite/bin/vite.js build",
-        "test": "node --experimental-strip-types --test tests/release.test.mjs tests/browser.test.mjs tests/ai-mock.test.mjs tests/protocol.test.mjs tests/actions.test.mjs",
+        "test": "node --experimental-strip-types --test tests/release.test.mjs tests/browser.test.mjs tests/ai-mock.test.mjs tests/ai-turn.test.mjs tests/protocol.test.mjs tests/actions.test.mjs tests/judge.test.mjs",
         "test:browser": "node --experimental-strip-types --test tests/browser.test.mjs tests/ai-mock.test.mjs",
-        "test:game": "node --test --test-concurrency=2 tests/game-protocol.test.mjs tests/game-room.test.mjs tests/game-recovery.test.mjs tests/game-match.test.mjs",
+        "test:game": "node --experimental-strip-types --test --test-concurrency=2 tests/game-protocol.test.mjs tests/game-room.test.mjs tests/game-recovery.test.mjs tests/game-match.test.mjs tests/game-ai.test.mjs tests/game-ai-dialogue.test.mjs tests/game-ai-boards.test.mjs",
+        "test:ai:boards": "node --experimental-strip-types --test tests/game-ai-boards.test.mjs",
         "test:recovery": "node --test tests/game-recovery.test.mjs",
         "test:matches": "node --test tests/game-match.test.mjs",
-        "test:ai:mock": "node --test tests/ai-mock.test.mjs",
-        "test:live": "node tests/live-probe.mjs"
+        "test:ai:mock": "node --experimental-strip-types --test tests/ai-mock.test.mjs",
+        "test:live": "node tests/live-probe.mjs",
+        "test:live:match": "node --experimental-strip-types --test tests/live-match.mjs",
+        "test:live:election": "node --experimental-strip-types tests/live-match.mjs --election"
     },
     "dependencies": {
         "@ai-sdk/anthropic": "^4.0.106",

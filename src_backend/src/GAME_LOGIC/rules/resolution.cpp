@@ -68,7 +68,7 @@ namespace game_logic {
             // Callbacks own all arguments while executing, but never own other queued skill instances.
             const auto result = found->second.handler(shared_from_this(), invocation, parameters);
             if (result.error != CommandError::none) throw std::runtime_error("skill callback failed");
-            if (!result.state_changed) continue;
+            if (!result.state_changed || invocation->automatic_team_attack) continue;
             if (instance->remaining_uses && definition.charge != SkillCharge::deferred)
                 *instance->remaining_uses -= cost;
             if (instance->last_used_window != invocation->window_id) instance->uses_in_window = 0;
@@ -93,8 +93,7 @@ namespace game_logic {
         if (death_batch_.active) return;
         death_batch_.active = true;
         death_batch_.judged = false;
-        death_batch_.starting_counts.fill(0);
-        death_batch_.starting_foxes.clear();
+        death_batch_.starting_alive = {};
         death_batch_.death_choices.clear();
         death_batch_.records.clear();
         death_batch_.badges.clear();
@@ -102,10 +101,9 @@ namespace game_logic {
         for (const auto& [seat, id] : seats_) {
             (void)id;
             const auto& participant = player(seat);
-            if (participant.life != LifeState::eliminated) {
-                ++death_batch_.starting_counts[static_cast<std::size_t>(participant.victory_group)];
-                if (participant.current_role == RoleId::cursed_fox) death_batch_.starting_foxes.insert(seat);
-            }
+            death_batch_.starting_groups[seat] = participant.victory_group;
+            death_batch_.starting_factions[seat] = participant.faction;
+            if (participant.life != LifeState::eliminated) death_batch_.starting_alive.set(seat);
         }
     }
     DeathSource Game::reserve_death(DeathSource death) {
@@ -123,7 +121,7 @@ namespace game_logic {
         for (const auto& hit : plan.hits)
             if (hit.at_night && player(hit.seat).life != LifeState::delayed_elimination) preview.pending_night[hit.seat] = true;
         for (const auto& hit : DeathBatch::direct_candidates(plan.hits)) {
-            if (!election_eligible(hit.seat) || preview.eliminated.contains(hit.seat)) continue;
+            if (!player(hit.seat).in_play() || preview.eliminated.contains(hit.seat)) continue;
             const auto decision = prevention_for(hit, &preview);
             if (decision.delayed) continue;
             if (decision.passive) {
@@ -143,12 +141,49 @@ namespace game_logic {
         }
         return {};
     }
+    bool Game::awaits_earlier_death(SeatId seat, std::uint64_t order, bool include_idols) const noexcept {
+        if (dawn_committed_ || death_batch_.pending.empty()) return false;
+        SeatTargets lineage;
+        while (!lineage.contains(seat)) {
+            lineage.remember(seat);
+            const auto& owner = player(seat);
+            if (!include_idols || owner.dealt_role != RoleId::awakened_lonely_maiden || !owner.idol) break;
+            seat = *owner.idol;
+        }
+        const auto precedes_succession = [&](const DeathSource& hit) {
+            return hit.reserved_order && *hit.reserved_order < order && lineage.contains(hit.seat);
+        };
+        for (const auto& hit : death_batch_.pending) {
+            if (precedes_succession(hit)) return true;
+            if (!deferred_dawn_ || !hit.at_night || dawn_replacements_.empty()) continue;
+            // Rescue or departure can change which hit spends a shield or substitute. Follow
+            // possible transfers with this hit's defenses and the substitute's reserved order.
+            SeatTargets reachable;
+            reachable.remember(hit.seat);
+            for (std::size_t i = 0; i < reachable.count; ++i) {
+                for (const auto& link : dawn_replacements_) {
+                    if (link.actor != reachable.seats[i] || !can_replace_at_dawn(link)) continue;
+                    if (const auto redirected = replacement_hit(hit, link)) {
+                        if (precedes_succession(*redirected)) return true;
+                        reachable.remember(link.target);
+                    }
+                }
+            }
+        }
+        return false;
+    }
     void Game::commit_dawn() {
         if (dawn_committed_) return;
         dawn_committed_ = true;
+        auto effects = std::move(death_batch_.deferred_effects);
         for (const auto& death : DeathBatch::direct_candidates(death_batch_.pending))
-            if (player(death.seat).availability != Availability::removed) eliminate(death);
+            if (player(death.seat).availability != Availability::removed) effects.push_back({death, {}});
         death_batch_.pending.clear();
+        std::ranges::stable_sort(effects, {}, [](const auto& effect) { return effect.death.reserved_order; });
+        for (const auto& effect : effects) {
+            if (!effect.heir) eliminate(effect.death, effect.links_settled);
+            else inherit_idol(*effect.heir, effect.death);
+        }
         // Rescue and replacement can cancel separate lethal effects on the same seat.
         for (auto& participant : state_.players)
             if (participant.life == LifeState::pending_elimination && participant.availability != Availability::removed)
@@ -165,12 +200,41 @@ namespace game_logic {
         }
         drain_skills();
     }
-    void Game::eliminate(DeathSource death) {
+    void Game::announce_elimination(SeatId seat) {
+        auto& participant = player(seat);
+        if (participant.death_announced) return;
+        participant.death_announced = true;
+        participant.can_speak = false;
+        participant.can_vote = false;
+        events_.emplace_back(game_sync::DeathAnnounced{seat});
+    }
+    void Game::eliminate(DeathSource death, bool links_settled) {
         auto& participant = player(death.seat);
         const bool already_eliminated = participant.life == LifeState::eliminated;
         if (!already_eliminated) {
             if (!death_batch_.active) throw std::logic_error("death outside settlement");
-            if (prevent_elimination(death)) return;
+            if (death.cause != DeathCause::departure && participant.dealt_role == RoleId::awakened_lonely_maiden && participant.idol &&
+                awaits_earlier_death(*participant.idol, death.reserved_order.value_or(next_death_))) {
+                if (!death.reserved_order) death = reserve_death(death);
+                const bool day_follow = !death.at_night && (death.cause == DeathCause::linked_fate || death.cause == DeathCause::charm);
+                if (day_follow && !participant.death_announced) {
+                    const auto prevention = prevention_for(death);
+                    if (!prevention.delayed && !prevention.passive && !prevention.substitute) {
+                        // The follow is public now. Replay its cause, allegiance and death skills in reserved order.
+                        participant.death_order = death.reserved_order;
+                        if (definition_.game_template.rules.reveal_eliminated_roles) reveal(death.seat);
+                        announce_elimination(death.seat);
+                        if (!awaits_earlier_death(death.seat, *death.reserved_order, false)) {
+                            death_links(death);
+                            links_settled = true;
+                        }
+                    }
+                }
+                death_batch_.deferred_effects.push_back({death, {}, links_settled});
+                return;
+            }
+            const bool confirmed_follow = participant.death_announced && participant.death_order == death.reserved_order;
+            if (!confirmed_follow && prevent_elimination(death)) return;
         }
         // A night follow still removes a seat from the dawn ring if a public daytime action killed it first.
         if (death.at_night || death.cause == DeathCause::departure) dawn_survivors_[death.seat] = false;
@@ -193,9 +257,9 @@ namespace game_logic {
             }
             return;
         }
-        if (!death.reserved_order && next_death_ == std::numeric_limits<std::uint64_t>::max()) throw std::overflow_error("death order exhausted");
-        const auto order = death.reserved_order ? *death.reserved_order : next_death_++;
-        death_batch_.records.push_back({death, participant.victory_group, participant.faction, order});
+        if (!death.reserved_order) death = reserve_death(death);
+        const auto order = *death.reserved_order;
+        death_batch_.records.push_back({death, order});
         if (death.last_words) death_batch_.last_words.push_back(death.seat);
         if (state_.sheriff.holder == death.seat && death.cause != DeathCause::departure) death_batch_.badges.push_back(death.seat);
         participant.life = LifeState::eliminated;
@@ -204,16 +268,23 @@ namespace game_logic {
         participant.death_order = order;
         participant.death_at_night = death.at_night;
         if (definition_.game_template.rules.reveal_eliminated_roles) reveal(death.seat);
-        participant.can_speak = false;
-        participant.can_vote = false;
         death_batch_.judged = false;
         if (death.cause == DeathCause::exile) previous_exile_ = death.seat;
+        for (const auto& [seat, identity] : seats_) {
+            const auto& owner = player(seat);
+            if (owner.dealt_role != RoleId::awakened_lonely_maiden || owner.idol != death.seat) continue;
+            if (awaits_earlier_death(seat, order)) {
+                death_batch_.deferred_effects.push_back({death, seat});
+            } else {
+                inherit_idol(seat, death);
+            }
+        }
         enqueue_death_choices(death);
-        death_links(death);
+        if (!links_settled) death_links(death);
         if (death.cause == DeathCause::departure && state_.sheriff.holder == death.seat) {
             change_badge({}, "departure");
         }
-        events_.emplace_back(game_sync::DeathAnnounced{death.seat});
+        announce_elimination(death.seat);
     }
     bool Game::finished_elimination(SeatId seat) const {
         if (player(seat).life != LifeState::eliminated) return false;
@@ -238,11 +309,23 @@ namespace game_logic {
 
     void Game::judge_batch() {
         std::ranges::sort(death_batch_.records, {}, &DeathRecord::order);
-        auto counts = death_batch_.starting_counts;
-        auto foxes = death_batch_.starting_foxes;
+        // Dawn orders can be reserved before a public action. Reconstruct allegiance at each decisive prefix.
+        auto groups = death_batch_.starting_groups;
+        auto factions = death_batch_.starting_factions;
+        auto alive = death_batch_.starting_alive;
         for (const auto& record : death_batch_.records) {
-            --counts[static_cast<std::size_t>(record.group)];
-            foxes.erase(record.death.seat);
+            const auto victim = record.death.seat;
+            alive.reset(victim);
+            std::array<int, static_cast<std::size_t>(VictoryGroup::SIZE)> counts{};
+            for (const auto& [seat, identity] : seats_) {
+                if (!alive.test(seat)) continue;
+                if (player(seat).dealt_role == RoleId::awakened_lonely_maiden && player(seat).idol == victim) {
+                    const bool exiled = record.death.cause == DeathCause::exile;
+                    groups[seat] = exiled ? VictoryGroup::werewolf : groups[victim];
+                    factions[seat] = exiled ? WOLF_FACTION : factions[victim];
+                }
+                ++counts[static_cast<std::size_t>(groups[seat])];
+            }
             const auto wolves = counts[static_cast<std::size_t>(VictoryGroup::werewolf)];
             const auto villagers = counts[static_cast<std::size_t>(VictoryGroup::villager)];
             const auto deities = counts[static_cast<std::size_t>(VictoryGroup::deity)];
@@ -255,7 +338,7 @@ namespace game_logic {
                        (initial_counts_[static_cast<std::size_t>(VictoryGroup::deity)] > 0 && deities == 0))
                 winner = WOLF_FACTION;
             if (!winner) continue;
-            if (definition_.game_template.rules.fox_intercepts_victory && !foxes.empty()) winner = FOX_FACTION;
+            if (definition_.game_template.rules.fox_intercepts_victory && counts[static_cast<std::size_t>(VictoryGroup::independent)] > 0) winner = FOX_FACTION;
             GameOutcome outcome;
             outcome.reason = EndReason::victory;
             outcome.winning_factions.push_back(*winner);
@@ -263,12 +346,12 @@ namespace game_logic {
             for (const auto& [seat, identity] : seats_) {
                 SeatTargets visited;
                 auto target = seat;
-                while (player(target).idol && !visited.contains(target)) {
+                while (player(target).dealt_role != RoleId::awakened_lonely_maiden && player(target).idol && !visited.contains(target)) {
                     visited.seats[visited.count++] = target;
                     target = *player(target).idol;
                 }
-                player(seat).winning_faction = player(target).faction;
-                if (*winner == FOX_FACTION ? foxes.contains(target) : player(seat).winning_faction == *winner)
+                player(seat).winning_faction = factions[target];
+                if (*winner == FOX_FACTION ? (alive.test(target) && factions[target] == FOX_FACTION) : player(seat).winning_faction == *winner)
                     outcome.winning_players.push_back(identity);
             }
             finish(std::move(outcome));
@@ -324,7 +407,7 @@ namespace game_logic {
             const auto [seat, weak] = death_batch_.death_choices.front();
             death_batch_.death_choices.pop_front();
             const auto skill = weak.lock();
-            if (!owns_skill(seat, skill) || !instance_ready(seat, skill, player(seat).death_at_night) || player(seat).availability == Availability::removed || living().empty()) continue;
+            if (!owns_skill(seat, skill) || !instance_ready(seat, skill, player(seat).death_at_night, window() + 1) || player(seat).availability == Availability::removed || living().empty()) continue;
             choice_skill_ = skill;
             open_choice(Phase::death_skill, seat);
             return;
@@ -412,7 +495,11 @@ namespace game_logic {
                 auto& participant = player(seat);
                 DeathSource departure{seat, DeathCause::departure, false, false};
                 // Only inherit a hit that would eliminate this seat; departure itself never triggers a passive.
-                if (auto earlier = pending_lethal_source(seat)) departure.reserved_order = earlier->reserved_order;
+                if (auto earlier = pending_lethal_source(seat)) {
+                    departure.reserved_order = earlier->reserved_order;
+                    // Keep the earlier cause of an already announced follow when departure removes its pending hits.
+                    if (participant.death_announced) death_batch_.deferred_effects.push_back({*earlier, {}});
+                }
                 participant.availability = Availability::removed;
                 intents_.erase(seat);
                 pending_copies_.erase(seat);
@@ -424,7 +511,8 @@ namespace game_logic {
                 if (state_.sheriff.holder == seat) {
                     change_badge({}, "departure");
                 }
-                eliminate(departure);
+                if (!participant.death_announced) eliminate(departure);
+                dawn_survivors_[seat] = false;
             }
             std::erase_if(death_batch_.pending, [&](const auto& death) { return player(death.seat).availability == Availability::removed; });
             if (phase() == Phase::night_actions) {

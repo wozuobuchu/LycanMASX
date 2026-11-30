@@ -38,11 +38,19 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
+.live-table,.manager { --paper:#f7f3ed; --rim:#cfc5c8; --plum:#61485e; --soft:#ede5e7; color:var(--ink); }
+.live-table button,.table-menu button,.ai-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 11px; color:var(--ink); background:var(--paper,#f7f3ed); border:1px solid var(--rim,#cfc5c8); border-radius:5px; font:inherit; font-size:14px; }
+.live-table button:where(:not(.seat-hit, .deck-card)):enabled:hover,.table-menu button:hover,.ai-actions button:enabled:hover { background:#e8dfe5; }
+.live-table .accent-button,.live-table .send:enabled,.live-table .accept:enabled,.ai-actions .accent-button:enabled { color:#fff9f3; background:var(--plum); border-color:var(--plum); }
+.live-table .accent-button:hover,.live-table .send:enabled:hover,.live-table .accept:enabled:hover,.ai-actions .accent-button:enabled:hover { background:#513d50; }
+.ai-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.manager .ai-check { display:flex; align-items:center; gap:8px; }
+.manager .ai-check input { width:17px; height:17px; margin:0; accent-color:var(--plum); flex:none; }
 .game-form, .game-form label { display: grid; gap: 6px; }
 .game-form { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; gap: 12px; }
 .game-form label { font-size: 14px; font-weight: 600; }
 .game-form small, .game-box p, .live-lobby .page-heading p { color: var(--muted); overflow-wrap: anywhere; }
-.game-form :is(input,select), .game-box :is(select,input,textarea) {
+.game-form :is(input,select), .game-box :is(select,input,textarea), .manager :where(label):not(.ai-check) > :is(select,input):not(.probe-form *) {
     width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; color: var(--ink);
     background: var(--panel); border: 1px solid var(--control-line); border-radius: var(--control-radius);
 }
@@ -102,15 +110,34 @@ h2 { font-size: clamp(1.8rem, 3.6vw, 2.9rem); line-height: 1.2; letter-spacing: 
     display: grid; place-items: center; width: 44px; height: 44px; flex: none;
     padding: 0; border: 0; border-radius: var(--control-radius); color: var(--ink);
 }
+.catalog-detail {
+    --sheet-width: 640px;
+    width: min(var(--sheet-width), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px);
+    margin: auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--control-line); border-radius: var(--panel-radius); box-shadow: 0 16px 48px rgb(48 43 53 / .22);
+}
+.catalog-detail.role-detail { --sheet-width: 800px; }
+.catalog-detail.help-detail { --sheet-width: 520px; }
+.catalog-detail[open] { display: flex; flex-direction: column; }
+html:has(.catalog-detail:modal) { overflow: hidden; }
+html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable; }
+.catalog-detail::backdrop { background: rgb(48 43 53 / .48); }
+.catalog-detail .detail-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px 9px clamp(16px, 4vw, 28px); border-bottom: 1px solid var(--line); }
+.catalog-detail .detail-head h2 { margin-inline-end: auto; font-size: clamp(26px, 5vw, 34px); }
+.catalog-detail .detail-body { --detail-padding: clamp(16px, 4vw, 28px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--detail-padding); }
+.catalog-detail .detail-body:focus-visible { outline-offset: -3px; }
+@media (width > 580px) {
+    .role-detail .detail-body:has(> .detail-intro) {
+        container-type: size; height: 360px; padding: 0;
+        margin: min(var(--detail-padding), 4dvh) var(--detail-padding);
+        scrollbar-gutter: stable;
+    }
+}
 .shell {
-    --right-space: var(--rail-space);
     width: auto;
     margin-block: var(--content-top) 40px;
     margin-left: max(var(--gutter), (100% - 1080px) / 2);
-    margin-right: max(var(--right-space), (100% - 1080px) / 2);
-}
-@media (min-width: 1000px) {
-    .shell.with-panel { --right-space: calc(var(--rail-space) + var(--panel-width) + 18px); }
+    margin-right: max(var(--rail-space), (100% - 1080px) / 2);
 }
 .page-heading { margin-bottom: 26px; }
 .page-heading p { margin-top: 10px; }

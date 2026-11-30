@@ -31,6 +31,13 @@ namespace game_logic {
         die,          // Combined guard and antidote cause elimination.
         SIZE          // Number of entries; not a valid value.
     };
+    /** @brief Effective ordinary explosions required to cancel a sheriff election. */
+    enum class BadgeExplosionPolicy : std::uint8_t {
+        unconfigured,
+        single,
+        double_explosion,
+        SIZE
+    };
     /** @brief Voting ties may use another window or end without an elimination. */
     enum class TiePolicy : std::uint8_t {
         unconfigured,      // No tie policy has been chosen.
@@ -81,6 +88,7 @@ namespace game_logic {
         VictoryMode victory_mode = VictoryMode::unconfigured;
         SelfSavePolicy witch_self_save = SelfSavePolicy::unconfigured;
         GuardSavePolicy simultaneous_guard_save = GuardSavePolicy::unconfigured;
+        BadgeExplosionPolicy sheriff_badge_explosion = BadgeExplosionPolicy::unconfigured;
         TiePolicy exile_tie = TiePolicy::unconfigured;
         TiePolicy sheriff_tie = TiePolicy::unconfigured;
         UnavailablePolicy unavailable_player = UnavailablePolicy::unconfigured;

@@ -3,7 +3,8 @@
     import { playerAvatarHref } from '../data/game-art';
     import type { Fields, Pair } from '../protocol/messages';
     import { actionKey, chatText } from '../protocol/actions';
-    import { phaseNames, seatName, seatList, skillName, roleName } from './game-labels';
+    import { seatName } from './game-labels';
+    import { judgeEvent, periodOf, type Period } from './judge-events';
     import type { Session } from './session.svelte';
     import GameGlyph from './GameGlyph.svelte';
     let {session,pair,expired,visible,onClose,unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;onClose?:()=>void;unread?:number}=$props();
@@ -25,16 +26,21 @@
     const writable=$derived(!!action && self.chat[tab.channel]==='write' && !(expired && action.action==='game_chat') && session.online);
     const audience=$derived(!room.running ? '全房可见' : tab.key==='main' ? '公开发言' : tab.key==='faction' ? '仅互认狼队友可见' : tab.key==='spectator' ? '仅观战区可见' : '仅本组协助者可见');
     const system:Record<string,string>={member_joined:'加入了房间',member_left:'离开了房间',member_kicked:'已被移出',host_changed:'成为房主'};
-    const judges=['window_opened','death','card_revealed','badge_changed','public_skill_used','ballots','vote_result','game_ended'];
-    type Line={id:string;m:Fields;kind:'system'|'judge'|'chat'};
+    type Line={id:string;m:Fields;kind:'system'|'judge'|'chat';text?:string};
     const groups=$derived.by(()=>{
         const groups:Record<string,Line[]> = Object.fromEntries(tabs.map(t=>[t.key,[]]));
+        let period:Period|undefined = session.history[0]?.stream==='public' && session.history[0].event.seq==='1' ? 'start' : undefined;
         function append(m:Fields,id:string,isPublic:boolean,idle=false) {
             const event=String(m.event);
             if(event==='chat') {
                 const key=idle || (isPublic && m.channel==='game') ? 'main' : m.channel==='collaboration' ? 'invite/'+m.decision_id : String(m.channel);
                 if ((idle || (isPublic ? m.channel==='game' : m.channel!=='game')) && groups[key]) groups[key].push({m,id,kind:'chat'});
-            } else if(isPublic && (system[event] || judges.includes(event))) groups.main.push({m,id,kind:system[event] ? 'system' : 'judge'});
+            } else if(isPublic && Object.hasOwn(system,event)) groups.main.push({m,id,kind:'system'});
+            else if(isPublic) {
+                const item=judgeEvent(m,period);
+                if(item) groups.main.push({m,id,kind:'judge',text:item.text});
+                if(event==='window_opened') period=periodOf(m) ?? period;
+            }
         }
         for(const row of session.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public');
         if(!room.running) for(const m of session.messages) append(m,'room/'+m.local_index,true,true);
@@ -78,20 +84,6 @@
     function person(m:Fields,id:unknown) {
         return String(m.name ?? session.memberName(id) ?? room.members.find(p=>p.user_id===id)?.name ?? participants.find(p=>p.user_id===id)?.display_name ?? ('UID '+id));
     }
-    function bulletin(m:Fields) {
-        switch(m.event) {
-            case 'window_opened': return (phaseNames[String(m.phase)] ?? m.phase)+(typeof m.speaker==='number' ? '，'+seatName(m.speaker)+'席发言' : '');
-            case 'death': return seatName(m.seat)+'席出局';
-            case 'card_revealed': return seatName(m.seat)+'席亮牌　'+roleName(m.role);
-            case 'badge_changed': return m.holder==null ? '警徽已离席' : '警徽交给 '+seatName(m.holder)+'席';
-            case 'public_skill_used': return seatName(m.actor)+'席发动'+skillName(m.skill)+(Array.isArray(m.targets)&&m.targets.length ? '　'+seatList(m.targets) : '');
-            case 'ballots': return '公开票型';
-            case 'game_ended':
-                if (m.reason==='round_limit_draw') return '已达 64 回合，本局平局';
-                return m.reason==='victory' ? '本局已分出胜负' : '本局已结束';
-            default: return ({elected:'当选警长',exile_selected:'放逐候选',pk:'进入 PK',no_sheriff:'无警长',no_exile:'无人放逐'}[String(m.result)] ?? '投票裁定')+(Array.isArray(m.seats)&&m.seats.length ? '　'+seatList(m.seats) : '');
-        }
-    }
     async function send() {
         const key=tab.key,text=drafts[key] ?? '';
         if(!action || !writable || !chatText(text)) return;
@@ -115,8 +107,8 @@
                 <li class={line.kind} class:mine={line.kind==='chat' && m.sender===self.user_id} data-channel-kind={m.channel}>
                     {#if line.kind==='system'}{person(m,m.user_id)} {system[String(m.event)]}
                     {:else if line.kind==='judge'}<b><GameGlyph name="judge" size={14}/>法官</b>
-                        {#if m.event==='ballots' && Array.isArray(m.votes)}<details><summary>公开票型</summary>{#each m.votes as v}<p>{seatName(v.seat)} → {v.submission==='cast' ? seatName(v.target) : v.submission==='pending' ? '未投' : '弃权'}（权重 {v.weight}）</p>{/each}</details>
-                        {:else}{bulletin(m)}{/if}
+                        {#if m.event==='ballots' && Array.isArray(m.votes)}<details><summary>{line.text}</summary>{#each m.votes as v}<p>{seatName(v.seat)} → {v.submission==='cast' ? seatName(v.target) : v.submission==='pending' ? '未投' : '弃权'}（权重 {v.weight}）</p>{/each}</details>
+                        {:else}{line.text}{/if}
                     {:else}{@const seat=senderSeat(m)}
                         <svg class="chat-avatar" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(String(m.sender), m.avatar)}/></svg>
                         <div class="message-body">

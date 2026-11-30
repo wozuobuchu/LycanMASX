@@ -8,12 +8,6 @@
     let {session}: {session:Session} = $props();
     const labels: Record<string,string> = {seatable:'可入座', spectate_only:'仅观战', full:'已满'};
     const statusLabels = {idle:'空闲', playing:'游戏中', unavailable:'不可用'};
-    let roomAction = $state<string|null>(null);
-    async function act(key: string, send: () => Promise<unknown>) {
-        if (roomAction !== null) return;
-        roomAction = key;
-        try { await send(); } finally { roomAction = null; }
-    }
     const title = (preset:string|null) => preset ? templates[preset as keyof typeof templates]?.name ?? preset : '自定义板';
     onMount(() => {
         void session.directory();
@@ -40,7 +34,7 @@
     <section class="room-card">
         <div class="artwork"><img src={ridge} alt="松林与月下狼影" width="600" height="322" /></div>
         <div class="room-copy"><h2>创建房间</h2><p>邀请同服玩家入座，选择板型与房规。</p>
-            <button class="primary" aria-busy={!!session.sending.create_room} disabled={roomAction !== null} onclick={() => act('create_room', () => session.op('create_room'))}>创建房间</button></div>
+            <button class="primary" aria-busy={!!session.sending.create_room} disabled={session.lobbyAction !== null} onclick={() => session.op('create_room')}>创建房间</button></div>
     </section>
     <section class="game-box"><div class="game-bar"><h2>房间目录</h2><button aria-busy={!!session.sending.directory} onclick={() => session.directory(true)}>刷新房间</button></div>
         {#each session.rooms as room (room.id)}
@@ -59,11 +53,11 @@
                 <InfoCells label="房间信息" emphasizeFirst items={[labels[room.state], '房间 ' + room.id,
                     '游玩席 ' + room.seats + '/' + room.players, '观战 ' + room.watchers, '成员 ' + room.count + '/' + session.capacity]} /></div>
                 <div class="game-row">
-                    <button disabled={room.state === 'full' || roomAction !== null} aria-busy={roomAction === 'join/'+room.id && !!session.sending.join}
-                        onclick={() => act('join/'+room.id, () => session.join(room.id))}>进入房间</button>
+                    <button disabled={room.state === 'full' || session.lobbyAction !== null} aria-busy={session.lobbyAction === 'join/'+room.id && !!session.sending.join}
+                        onclick={() => session.join(room.id)}>进入房间</button>
                     {#if isAdminId(session.client?.credentials?.user_id)}
-                        <button disabled={roomAction !== null} aria-busy={!!session.sending['close/'+room.id]}
-                            onclick={() => act('close/'+room.id, () => session.closeFromLobby(room.id))}>关房</button>
+                        <button disabled={session.lobbyAction !== null} aria-busy={!!session.sending['close/'+room.id]}
+                            onclick={() => session.closeFromLobby(room.id)}>关房</button>
                     {/if}
                 </div></div>
         {:else}<p>还没有房间。创建房间后，同服玩家就能在这里找到你。</p>{/each}

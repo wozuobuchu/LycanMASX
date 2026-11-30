@@ -33,6 +33,11 @@ namespace game_logic {
         cloud_investigation,    // Multi-faction cloud investigation activity.
         salon_night,            // Salon activity including the independent cursed fox.
         six_player_open,        // Six-player open-card, no-sheriff, eliminate-all-good family.
+        awakened_lonely_maiden,      // Ten-player awakened lonely maiden family.
+        cursed_fox_crow,             // Cursed fox and crow family.
+        ten_knight_white_wolf_king,  // Ten-player knight and white wolf king family.
+        ten_miracle_merchant,        // Ten-player miracle merchant family.
+        twelve_awakened_lonely_maiden, // Twelve-player awakened lonely maiden family.
         SIZE                    // Number of entries; not a valid identifier.
     };
 } // namespace game_logic

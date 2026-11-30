@@ -77,7 +77,7 @@ namespace {
             room_id = ok(host.link->request("create_room")).at("room_id");
             host.refresh();
             const auto catalog = ok(host.command({{"action", "template_catalog"}})).at("catalog");
-            require(catalog.at("roles").size() == 48 && catalog.at("presets").size() == 27, "incomplete catalogue");
+            require(catalog.at("roles").size() == 50 && catalog.at("presets").size() == 32, "incomplete catalogue");
             const auto applied = apply_preset(family);
             int count = 0;
             for (const auto& copies : applied.at("deck"))
@@ -194,7 +194,7 @@ namespace {
             require(host.command({{"action", "pass"}}, true).at("error") == "spectator_forbidden", "spectator acted");
             require(host.command({{"action", "set_template"}}).at("error") == "game_running", "active template changed");
             require(observers.front().command({{"action", "sit"}, {"seat", 0}}).at("error") == "game_running", "observer replaced participant");
-            require(Player::room_operation(host.self, "kick_member").is_null() && !Player::room_operation(host.self, "close_room").is_null() && player.self.at("room_operations") == Json::array({Json{{"op", "leave_room"}}}), "management permissions disagree with the match phase");
+            require(Player::room_operation(host.self, "kick_member").is_null() && Player::room_operation(host.self, "close_room").is_null() && player.self.at("room_operations") == Json::array({Json{{"op", "leave_room"}}}), "management permissions disagree with the match phase");
             require(host.link->request("kick_member", {{"target_id", player.id}}).at("error") == "room_running", "host kicked an active player");
             require(player.command({{"action", "spectator_chat"}, {"text", "invalid"}}).at("error") == "forbidden", "seated player entered observer chat");
             select_room(*admin, room_id);
@@ -392,7 +392,7 @@ namespace {
             auto& villager = by_role("villager");
             const auto hunter_seat = hunter.self.at("seat");
             const auto villager_seat = villager.self.at("seat");
-            const auto hunter_cursor = hunter.self.at("private_seq").get<std::string>();
+            auto hunter_cursor = hunter.self.at("private_seq").get<std::string>();
             const auto villager_cursor = villager.self.at("private_seq").get<std::string>();
             const auto say = [&](std::string text) { ok(host.command({{"action", "spectator_chat"}, {"text", text}})); };
             const auto blocked = [&](Player& p, const std::string& cursor) {
@@ -415,6 +415,12 @@ namespace {
             ok(hunter.command({{"action", "decision"}, {"decision_id", hunter.action("decision").at("decision_id")}, {"choice", "accept"}, {"targets", {villager_seat}}}, true));
             hunter.refresh();
             require(hunter.room.at("current_game").at("phase") == "badge_transfer", "dead sheriff not prompted to transfer");
+            const auto shot = replay(hunter, hunter_cursor);
+            const auto& reports = shot.at("events");
+            require(reports.size() == 1 && reports.front().at("event") == "knowledge" && reports.front().at("kind") == "skill_choice" &&
+                        reports.front().at("skill") == "shoot" && reports.front().at("targets") == Json::array({villager_seat}),
+                    "hunter should see only their own shot before spectator admission");
+            hunter_cursor = shot.at("water").get<std::string>();
             blocked(hunter, hunter_cursor);
             ok(hunter.command({{"action", "decision"}, {"decision_id", hunter.action("decision").at("decision_id")}, {"choice", "reject"}, {"targets", Json::array()}}, true));
             hunter.refresh();
@@ -543,7 +549,61 @@ namespace {
             } while (Clock::now() < deadline);
             throw std::runtime_error("directory did not converge to expected counts and preset");
         }
+        void locked_deals() {
+            Player manager;
+            manager.link = std::move(admin);
+            manager.link->keep_game_messages = true;
+            select_room(*manager.link, room_id);
+            Json request{{"action", "start"}, {"locked_role", "seer"}};
+            require(host.command(request).at("error") == "forbidden", "host could force a card");
+            require(players.front().command(request).at("error") == "forbidden", "player could force a card");
+            require(manager.command(request).at("error") == "spectator_forbidden", "external admin could force a card");
+            ok(manager.link->request("join_room"));
+            require(manager.command(request).at("error") == "spectator_forbidden", "spectator could force a card");
+            const auto seat = players.size() - 1;
+            ok(players.back().command({{"action", "spectate"}}));
+            ok(manager.command({{"action", "sit"}, {"seat", seat}}));
+            for (const auto* role : {"seer", "villager"}) {
+                for (std::size_t i = 0; i < seat; ++i) ok(players[i].command({{"action", "ready"}}));
+                ok(manager.command({{"action", "ready"}}));
+                manager.refresh();
+                request["observed_version"] = manager.room.at("version");
+                apply_preset("standard");
+                require(manager.command(request).at("error") == "stale_configuration", "reapplying a template preserved an old lock");
+                manager.refresh();
+                require(manager.room.at("start_requirements").at("satisfied"), "equal configuration reset readiness");
+                request["observed_version"] = manager.room.at("version");
+                request["locked_role"] = "gargoyle";
+                require(manager.command(request).at("error") == "role_not_in_deck", "absent card was dealt");
+                request["locked_role"] = role;
+                // API clients may request just a role; the UI additionally fences stale selections.
+                if (std::string_view(role) == "villager") request.erase("observed_version");
+                const auto receipt = ok(manager.command(request));
+                manager.read_snapshot([&](const Json& m) { return m.at("game_id") == receipt.at("game_id"); });
+                require(manager.self.at("current_game").at("role") == role && !Player::room_operation(manager.self, "close_room").is_null(), "wrong admin hand or permissions");
+                Json counts = Json::object();
+                counts[role] = 1;
+                for (std::size_t i = 0; i < seat; ++i) {
+                    players[i].enter_window(manager.room);
+                    const auto card = players[i].self.at("current_game").at("role").get<std::string>();
+                    counts[card] = counts.value(card, 0) + 1;
+                }
+                require(counts == manager.room.at("configuration").at("deck"), "locking changed the deck composition");
+                ok(manager.link->request("force_abort"));
+            }
+            ok(manager.link->request("leave_room"));
+            admin = std::move(manager.link);
+            ok(players.back().command({{"action", "sit"}, {"seat", seat}}));
+        }
         void custom_room() {
+            const auto catalog = ok(host.command({{"action", "template_catalog"}})).at("catalog");
+            for (const auto& preset : catalog.at("presets")) {
+                const auto& key = preset.at("key");
+                const auto config = ok(host.command({{"action", "get_template"}, {"preset", key}})).at("configuration");
+                const bool single = key == "six_player_open" || key == "awakened_lonely_maiden" || key == "cursed_fox_crow" ||
+                                    key == "ten_knight_white_wolf_king" || key == "ten_miracle_merchant";
+                require(config.at("rules").at("sheriff_badge_explosion") == (single ? "single" : "double"), "unexpected preset sheriff badge rule");
+            }
             expect_listing(13, 12, 12, "standard");
             auto observer = connect("directoryViewer");
             select_room(*observer.link, room_id);
@@ -575,6 +635,16 @@ namespace {
             invalid = set;
             invalid["rules"].erase("victory");
             require(host.command(invalid).at("field") == "rules.victory", "incomplete rules accepted");
+            for (const auto reason : {"missing_field", "wrong_type", "unknown_value"}) {
+                invalid = set;
+                auto& rules = invalid.at("rules");
+                if (std::string_view(reason) == "missing_field") rules.erase("sheriff_badge_explosion");
+                else if (std::string_view(reason) == "wrong_type") rules["sheriff_badge_explosion"] = true;
+                else rules["sheriff_badge_explosion"] = "by_player_count";
+                rejection = host.command(invalid);
+                require(rejection.at("error") == "invalid_template" && rejection.at("field") == "rules.sheriff_badge_explosion" &&
+                            rejection.at("reason") == reason, "incorrect sheriff badge rule validation");
+            }
             const auto max_id = std::to_string(UINT64_MAX);
             const Json error{{"request_id", max_id}, {"op", "game_request"}, {"ok", false}, {"error", "invalid_template"}, {"reason", "unknown_field"}, {"field", ""}};
             const Json envelope{{"request_id", max_id}, {"op", "game_request"}, {"data", {{"action", "set_template"}, {"", 0}}}};
@@ -596,6 +666,7 @@ namespace {
             set["deck"] = {{"magician", 2}, {"awakened_hidden_wolf", 2}, {"villager", 6}, {"werewolf", 3}, {"fool", 1}, {"seer", 1}, {"witch", 1}};
             set["rules"]["first_night_attacks"] = false;
             set["rules"]["first_night_charm"] = true;
+            set["rules"]["sheriff_badge_explosion"] = "single";
             const auto configured = ok(host.command(set)).at("configuration");
             require(configured.at("rules") == set.at("rules"), "independent night rules did not round-trip");
             for (unsigned s = 6; s < players.size(); ++s)
@@ -615,13 +686,16 @@ namespace {
             host.read_snapshot([&](const Json& frame) { return frame.at("game_id") == start.at("game_id"); });
             require(host.room.at("current_game").at("participants").size() == 16 && host.room.at("current_game").at("night_step") == "exchange", "custom first window");
             read_player_windows();
-            require(ok(host.command({{"action", "get_template"}})).at("configuration") == configured && ok(host.command({{"action", "template_catalog"}})).at("catalog").at("roles").size() == 48, "template queries during play");
+            require(ok(host.command({{"action", "get_template"}})).at("configuration") == configured && ok(host.command({{"action", "template_catalog"}})).at("catalog").at("roles").size() == 50, "template queries during play");
+            require(host.room.at("current_game").at("configuration") == configured, "dealt game lost its custom rules");
             reconnect(players.front());
             require(players.front().room.at("configuration").at("deck") == set.at("deck") && players.front().self.at("current_game").contains("role"), "custom reconnect lost configuration or card");
             expect_listing(16, 16, 16, nullptr);
             ok(players.back().link->request("leave_room"));
             expect_listing(15, 15, 16, nullptr);
-            ok(host.link->request("close_room"));
+            require(host.link->request("close_room").at("error") == "room_running", "host closed a running room");
+            select_room(*admin, room_id);
+            ok(admin->request("close_room"));
             expect_listing(0, 0, 0, nullptr);
         }
         void sheriff_and_private_history() {
@@ -692,7 +766,9 @@ namespace {
             const auto restored = ok(recovery.await_response("reconnect"));
             require(restored.at("request_id") == "11" && restored.at("room_id") == room_id, "restore correlation lost");
             recovery.disconnect();
-            ok(host.link->request("close_room"));
+            require(host.link->request("close_room").at("error") == "room_running", "host closed a running room");
+            select_room(*admin, room_id);
+            ok(admin->request("close_room"));
             second.link->until([](const Json& frame) { return frame.value("event", "") == "room_closed"; });
             Client lobby(port);
             const auto unbound = ok(lobby.request("reconnect", {{"user_id", seer.id}, {"token", seer.token}, {"request_id", "13"}}));
@@ -710,7 +786,7 @@ namespace {
             advance_public_window();
             seer.enter_window(host.room);
             const auto frozen = seer.self.at("current_game").at("knowledge");
-            require(frozen.size() == 16000 && frozen.dump().size() > game_def::Endpoint::PENDING_BYTE_LIMIT, "fixture did not produce a large history");
+            require(frozen.size() == 16001 && frozen.front().at("kind") == "skill_choice" && frozen.dump().size() > game_def::Endpoint::PENDING_BYTE_LIMIT, "fixture did not produce a large history");
             const auto request_sync = [&] {
                 auto receipt = ok(seer.link->request("sync_events", {{"data", {{"private_stream_id", seer.self.at("private_stream_id")}, {"game_id", seer.room.at("game_id")}, {"public_seq", "0"}, {"private_seq", "0"}}}}));
                 auto first = seer.link->until([](const auto& m) { return m.value("event", "") == "sync_batch" && m.at("stream") == "public"; });
@@ -945,8 +1021,11 @@ namespace {
                     for (auto& p : players) {
                         const auto& winners = end.at("winning_players");
                         const bool included = std::find(winners.begin(), winners.end(), p.id) != winners.end();
-                        const auto target = p.self.at("last_result").at("idol");
-                        const auto expected = target.is_null() ? p.self.at("last_result").at("faction") : players.at(target.get<std::size_t>()).self.at("last_result").at("faction");
+                        const auto& result = p.self.at("last_result");
+                        const auto& target = result.at("idol");
+                        const auto expected = result.at("dealt_role") == "lonely_maiden" && !target.is_null()
+                                                  ? players.at(target.get<std::size_t>()).self.at("last_result").at("faction")
+                                                  : result.at("faction");
                         require(p.self.at("last_result").at("winning_faction") == expected && included == (expected == end.at("winning_factions").front()), "individual victory disagrees with the chosen idol or faction");
                     }
                     return;
@@ -1134,9 +1213,10 @@ int main(int argc, char** argv) {
             table.collaboration_windows();
         else if (family == "eliminated_observer")
             table.eliminated_observer();
-        else if (family == "custom")
+        else if (family == "custom") {
+            table.locked_deals();
             table.custom_room();
-        else if (family == "sheriff_departure") {
+        } else if (family == "sheriff_departure") {
             auto config = ok(table.host.command({{"action", "get_template"}})).at("configuration");
             config["action"] = "set_template";
             config["deck"].erase("fool");
@@ -1170,7 +1250,7 @@ int main(int argc, char** argv) {
             table.start();
             require(table.host.room.at("game_id") != first, "rematch reused ID");
             table.play(2);
-            if (family == "cloud_investigation" || family == "salon_night") {
+            if (family == "cloud_investigation" || family == "salon_night" || family == "cursed_fox_crow") {
                 table.start();
                 table.play(3);
             }

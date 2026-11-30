@@ -17,7 +17,11 @@ namespace {
     void require(bool ok, const char* why) {
         if (!ok) throw std::runtime_error(why);
     }
-    TemplateKey key(TemplateId id) { return {id, static_cast<std::uint16_t>(id == TemplateId::six_player_open ? 6 : 12)}; }
+    TemplateKey key(TemplateId id) {
+        for (const auto& preset : TEMPLATE_CATALOG)
+            if (preset.id == id) return {id, preset.player_count};
+        throw std::runtime_error("unknown test preset");
+    }
     void callbacks() {
         auto definition = *make_definition(key(TemplateId::six_player_open));
         definition.game_template.deck.front().count = 0;
@@ -54,6 +58,20 @@ namespace {
             require(game->process_command({200, game->window(), seats.at(i), 0, now, use}).error == CommandError::resource_error, "callback failure missing from closing command");
         }
         require(game->status() == GameStatus::aborted && Projection::outcome(*game).at("reason") == "resource_failure", "callback failure escaped");
+
+        definition = *make_definition(key(TemplateId::cursed_fox_crow));
+        registry = std::make_shared<SkillRegistry>(*definition.skills);
+        bool opening_passive_ran = false;
+        registry->at(SkillId::cursed_fox_survival).handler = [&](auto opening_game, auto, auto) {
+            opening_passive_ran = true;
+            opening_game->abort(EndReason::resource_failure);
+            return CommandResult{CommandError::none, false};
+        };
+        definition.skills = registry;
+        for (SeatId seat = 0; seat < definition.game_template.player_count; ++seat)
+            seats[seat] = FIRST_PLAYER + seat;
+        const auto aborted = Game::create(definition, seats, 201, 45, TimePoint{}, error);
+        require(opening_passive_ran && !aborted && error == CommandError::resource_error, "creation published a match aborted by its opening passive");
     }
     void round_limit(bool final_vote) {
         const auto definition = *make_definition(key(TemplateId::six_player_open));
@@ -77,9 +95,9 @@ namespace {
         bool final_day = false;
         for (unsigned step = 0; step < 3000 && game->status() == GameStatus::running; ++step) {
             const auto room = Projection::room(*game);
-            require(room.at("night") <= 64, "opened a 65th night");
+            require(room.at("night") <= 16, "opened a 17th night");
             const auto deadline = Projection::deadline(*game).value();
-            if (room.at("day") == 64 && game->phase() == Phase::exile_vote) {
+            if (room.at("day") == 16 && game->phase() == Phase::exile_vote) {
                 final_day = true;
                 if (final_vote) {
                     const auto window = game->window();
@@ -98,15 +116,50 @@ namespace {
         require(outcome.at("reason") == (final_vote ? "victory" : "round_limit_draw") && outcome.at("cards").size() == seats.size(), "incorrect final outcome");
         require(outcome.at("winning_players").empty() == !final_vote && outcome.at("winning_factions").empty() == !final_vote, "wrong winners");
         game->advance_time(TimePoint::max());
-        require(Projection::outcome(*game) == outcome && Projection::room(*game).at("night") == 64, "terminal state advanced");
+        require(Projection::outcome(*game) == outcome && Projection::room(*game).at("night") == 16, "terminal state advanced");
         const auto next = Game::create(definition, seats, 201, 46, TimePoint{}, error);
         require(next && Projection::room(*next).at("night") == 1, "next game inherited the limit");
+    }
+
+    void victory_group_validation() {
+        auto definition = *make_definition(key(TemplateId::six_player_open));
+        SeatMap seats;
+        for (SeatId seat = 0; seat < definition.game_template.player_count; ++seat)
+            seats.emplace(seat, FIRST_PLAYER + seat);
+        auto& wolf = *std::ranges::find(definition.roles, RoleId::werewolf, &RoleDefinition::id);
+        wolf.victory_group = VictoryGroup::villager;
+        for (const auto mode : {VictoryMode::eliminate_opposing_faction, VictoryMode::eliminate_wolves_or_good_group}) {
+            definition.game_template.rules.victory_mode = mode;
+            CommandError error{};
+            const auto game = Game::create(definition, seats, 1, 77, TimePoint{}, error);
+            require(!game && error == CommandError::invalid_template, "creation accepted wolves counted as villagers");
+        }
+        wolf.victory_group = VictoryGroup::werewolf;
+        auto& seer = *std::ranges::find(definition.roles, RoleId::seer, &RoleDefinition::id);
+        seer.victory_group = VictoryGroup::werewolf;
+        require(validate_definition(definition) == CommandError::invalid_template, "good role counted as a wolf");
+        seer.victory_group = VictoryGroup::villager;
+        require(validate_definition(definition) == CommandError::none, "good role could not use the villager group");
+        auto& fox = *std::ranges::find(definition.roles, RoleId::cursed_fox, &RoleDefinition::id);
+        fox.victory_group = VictoryGroup::deity;
+        require(validate_definition(definition) == CommandError::invalid_template, "independent role counted as a deity");
     }
 
     void definition_errors() {
         auto definition = *make_definition(key(TemplateId::mirror_mystery));
         definition.game_template.deck.back().role_id = RoleId::knight;
         require(validate_definition(definition) == CommandError::none, "cross-template copy rejected");
+        auto& rules = definition.game_template.rules;
+        for (auto* duration : {&rules.phases.front().duration, &rules.sheriff_speech_duration, &rules.self_destruct_last_words_duration}) {
+            const auto original = *duration;
+            *duration = std::chrono::minutes{75};
+            require(validate_definition(definition) == CommandError::none, "maximum phase duration rejected");
+            *duration += Duration{1};
+            require(validate_definition(definition) == CommandError::invalid_template, "oversized phase duration accepted");
+            *duration = Duration::zero();
+            require(validate_definition(definition) == CommandError::invalid_template, "zero phase duration accepted");
+            *duration = original;
+        }
         definition = *make_definition(key(TemplateId::salon_night));
         definition.game_template.rules.night_windows.clear();
         require(validate_definition(definition) == CommandError::invalid_template, "empty schedule enabled");
@@ -329,6 +382,7 @@ int main() {
     try {
         require(SkillCatalog::initialize(), "skill registry startup");
         callbacks();
+        victory_group_validation();
         definition_errors();
         round_limit(false);
         round_limit(true);

@@ -124,6 +124,7 @@ namespace game_logic {
                 case RoleId::miracle_merchant:
                     role.initial_skills = {SkillId::grant_skill};
                     break;
+                case RoleId::awakened_lonely_maiden:
                 case RoleId::lonely_maiden:
                     role.victory_group = VictoryGroup::villager;
                     role.initial_skills = {SkillId::choose_idol};
@@ -178,6 +179,9 @@ namespace game_logic {
                 case RoleId::pufferfish:
                     role.initial_skills = {SkillId::retaliate_against_voters};
                     break;
+                case RoleId::crow:
+                    role.initial_skills = {SkillId::crow_curse};
+                    break;
                 case RoleId::bear:
                     role.initial_skills = {SkillId::detect_neighbor_wolf};
                     break;
@@ -227,12 +231,12 @@ namespace game_logic {
                 return {SkillId::awakened_attack};
             case RoleId::hidden_wolf:
             case RoleId::villager:
+            case RoleId::awakened_lonely_maiden:
             case RoleId::lonely_maiden:
                 return {};
             default: {
                 auto skills = role.initial_skills;
                 std::erase(skills, SkillId::wolf_attack);
-                std::erase(skills, SkillId::copy_skill);
                 return skills;
             }
         }

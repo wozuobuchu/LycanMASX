@@ -76,7 +76,9 @@ namespace game_logic {
         RoleMetadata{RoleId::bear, "bear", "熊"},
         RoleMetadata{RoleId::fox, "fox", "子狐"},
         RoleMetadata{RoleId::cursed_fox, "cursed_fox", "咒狐"},
-        RoleMetadata{RoleId::hidden_wolf, "hidden_wolf", "隐狼"}
+        RoleMetadata{RoleId::hidden_wolf, "hidden_wolf", "隐狼"},
+        RoleMetadata{RoleId::awakened_lonely_maiden, "awakened_lonely_maiden", "觉醒孤独少女"},
+        RoleMetadata{RoleId::crow, "crow", "乌鸦"}
     };
     /** @brief Build independent definitions for the all implemented cards. @return Basic role compositions; allocation failure propagates to the definition factory. */
     std::vector<RoleDefinition> make_roles();

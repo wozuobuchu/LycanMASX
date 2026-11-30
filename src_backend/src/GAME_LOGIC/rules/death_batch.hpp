@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -43,21 +44,28 @@ namespace game_logic {
 
     struct DeathRecord {
         DeathSource death; // Effective main cause, including a late same-night follow.
-        VictoryGroup group = VictoryGroup::none;
-        FactionId faction = UNASSIGNED_FACTION;
         std::uint64_t order = 0; // Actual registration order for victory, independent of a later change of cause.
+    };
+
+    // A reserved dawn hit can precede a public death while an alchemist can still cancel it.
+    struct OrderedDeathEffect {
+        DeathSource death;
+        std::optional<SeatId> heir; // Set for succession; empty for the actual elimination.
+        bool links_settled = false;
     };
 
     /** @brief Worker-owned pending sources, actual deaths and post-death obligations for one batch. */
     struct DeathBatch {
         std::vector<DeathSource> pending;
+        std::vector<OrderedDeathEffect> deferred_effects;
         std::deque<DeathSource> follows;
         std::vector<DeathRecord> records;
         std::deque<std::pair<SeatId, std::weak_ptr<SkillState>>> death_choices;
         std::deque<SeatId> badges;
         std::deque<SeatId> last_words;
-        std::array<int, static_cast<std::size_t>(VictoryGroup::SIZE)> starting_counts{};
-        std::set<SeatId> starting_foxes;
+        std::array<VictoryGroup, MAX_PLAYERS> starting_groups{};
+        std::array<FactionId, MAX_PLAYERS> starting_factions{};
+        std::bitset<MAX_PLAYERS> starting_alive;
         bool active = false;
         bool judged = false;
 
@@ -83,13 +91,13 @@ namespace game_logic {
         void clear() noexcept {
             active = judged = false;
             pending.clear();
+            deferred_effects.clear();
             follows.clear();
             records.clear();
             death_choices.clear();
             badges.clear();
             last_words.clear();
-            starting_foxes.clear();
-            starting_counts.fill(0);
+            starting_alive = {};
         }
     };
 } // namespace game_logic

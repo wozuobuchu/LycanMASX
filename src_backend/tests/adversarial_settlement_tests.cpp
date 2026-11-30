@@ -66,7 +66,7 @@ namespace {
             match.until("night_actions", "seer");
             match.act(seer, UseSkill{{}, SkillId::inspect_alignment, SeatTargets{{first, second}, 2}});
             match.until("day_speech");
-            const auto reports = match.self(seer).at("knowledge");
+            const auto reports = match.inspections(seer);
             check(reports.size() == 2 && reports[0].at("target") == first && reports[1].at("target") == second,
                   "each originally selected seat must receive its own report");
             check(reports[0].at("faction") == GOOD_FACTION && reports[1].at("faction") == (both_reflected ? GOOD_FACTION : WOLF_FACTION),
@@ -93,6 +93,30 @@ namespace {
               "expected exile, puffer retaliation, then charm follow under the current ordering");
     }
 
+    void pufferfish_wolf_attack() {
+        for (const bool enabled : {true, false}) {
+            auto definition = *make_definition({TemplateId::animal_dream, 12});
+            if (!enabled) {
+                auto parameters = std::make_shared<SkillParameters>(*definition.skills->at(SkillId::retaliate_against_voters).parameters);
+                parameters->max_uses_per_window = 0;
+                definition.game_template.skill_overrides.push_back({RoleId::pufferfish, SkillId::retaliate_against_voters, parameters});
+            }
+            Match match(std::move(definition));
+            const auto beauty = match.who("wolf_beauty"), fish = match.who("pufferfish"), charmed = match.who("alpaca");
+            match.until("night_actions", "bindings", 2);
+            match.use(beauty, SkillId::charm, charmed);
+            match.until("night_actions", "wolves", 2);
+            match.use(match.who("werewolf"), SkillId::wolf_attack, fish);
+            match.until("exile_vote", "", 2);
+            const auto fish_card = match.room().at("participants").at(fish);
+            check(!match.alive(fish) && match.alive(charmed), "the knife must eliminate only the pufferfish");
+            check(fish_card.value("role", "") == (enabled ? "pufferfish" : ""), "pufferfish reveal ignored skill availability");
+            match.act(charmed, CastVote{beauty});
+            match.tick();
+            check(!match.alive(beauty) && match.alive(charmed) == enabled, "pufferfish charm suppression ignored skill availability");
+        }
+    }
+
     void interrupted_speech_time() {
         using namespace std::chrono_literals;
         Match match(TemplateId::wolf_beauty_knight);
@@ -110,7 +134,7 @@ namespace {
         check(match.game->phase() == Phase::day_speech && match.room().at("speaker") == speaker,
               "the interrupted speaker must resume");
         const auto remaining = Projection::deadline(*match.game).value() - match.now;
-        check(remaining == 150s, "the resumed speaker must receive the full ordinary speech duration under the current ruling");
+        check(remaining == 180s, "the resumed speaker must receive the full ordinary speech duration under the current ruling");
         std::puts("Pending ruling: the interrupted speaker had one second left and resumed with 150 seconds.");
     }
 
@@ -128,7 +152,7 @@ namespace {
         const auto actions = match.self(hunter).at("actions");
         check(std::ranges::any_of(actions, [](const auto& action) { return action.value("skill", "") == "patrol"; }),
               "expected the hunter's patrol decision");
-        check(Projection::deadline(*match.game).value() - match.now == 45s, "the patrol decision must retain its full timeout");
+        check(Projection::deadline(*match.game).value() - match.now == 60s, "the patrol decision must retain its full timeout");
         match.tick();
         check(match.game->status() == GameStatus::finished && Projection::outcome(*match.game).at("winning_factions") == Json::array({GOOD_FACTION}),
               "good must win when the unanswered patrol times out");
@@ -412,6 +436,8 @@ int main(int argc, char** argv) {
             amplified_reflected_inspection();
         else if (scenario == "exiled_beauty_charmed_puffer")
             exiled_beauty_charmed_puffer();
+        else if (scenario == "pufferfish_wolf_attack")
+            pufferfish_wolf_attack();
         else if (scenario == "interrupted_speech_time")
             interrupted_speech_time();
         else if (scenario == "patrol_without_wolves")

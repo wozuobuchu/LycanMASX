@@ -3,9 +3,10 @@ import { deploymentSettings, type Progress } from '../protocol/connection';
 import { compareSeq, GameError, isId, type Credentials, type Registration, type Fields, type Pair, type Reply } from '../protocol/messages';
 import { saveIdentity, storedIdentity } from '../protocol/servers';
 import { ActionQueue, type State } from '../protocol/actions.ts';
-import { LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../storage/recordings.ts';
-import type { Action, Batch, Participant } from '../protocol/messages.ts';
+import { appendEvidence, LIVE_EVENTS_PER_STREAM, snapshotEvidence, type EvidenceFrame, type HistoryEntry } from '../storage/recordings.ts';
+import type { Action, Batch, Cursor, Participant } from '../protocol/messages.ts';
 import { roomResult, type RoomWrite } from '../protocol/room-result';
+import { upgradeSeatMarks } from './seat-marks.svelte';
 
 const errors: Record<string, string> = {
     local_admin_required:'请从本机前端直连或通过 SSH 本地转发注册管理员', invalid_host:'请输入有效的 IP 地址或域名', invalid_port:'端口须为 1–65535 的整数', invalid_name:'昵称须为 1–16 个 UTF-8 字节',
@@ -13,12 +14,15 @@ const errors: Record<string, string> = {
     replaced:'此身份已在另一连接打开', invalid_credentials:'临时身份已失效，请重新注册', session_expired:'身份已过期，请重新注册',
     room_unavailable:'房间已关闭或目录已更新，请重新选房', room_closed:'房间已关闭', room_full:'房间已满，请重新选房',
     invalid_seat:'该座位不可用，请重新选择', seat_occupied:'该席已有人，请重新选择', invalid_template:'房规或配牌无效',
+    room_running:'对局正在进行，此操作仅在闲置大厅可用', role_not_in_deck:'当前牌组中没有所锁的身份',
+    stale_configuration:'配牌已刷新，请重新选择身份', spectator_forbidden:'此操作需要本人入座',
     unsupported_rule:'此房规不受支持', forbidden:'当前没有此权限', invalid_permission:'当前没有此权限',
     wrong_phase:'阶段已变，请按最新牌面重新选择', invalid_target:'当前目标不可用', deadline_passed:'行动时间已结束',
     stale_window:'行动窗口已变', wrong_game:'对局已变', duplicate_action:'操作已提交，正在核对', invalid_command:'操作参数无效',
     message_too_large:'消息超出服务器限额', not_ready:'开局条件尚未满足', not_member:'当前不在房间内',
     already_in_room:'当前已在房内', cancelled:'操作已取消', logged_out:'身份已注销', invalid_reply:'服务端返回的数据无效',
-    unconfirmed:'结果未确认', verification_closed:'已结束核对，请查看当前牌桌后再操作', retry_exhausted:'已达到重试上限，请重新选择',invalid_chat:'发言须包含有效内容，且不超过 500 个码点和 2048 字节',
+    unconfirmed:'结果未确认', verification_closed:'已结束核对，请查看当前牌桌后再操作', decision_closed:'此项决策已关闭，可继续其他操作',
+    retry_exhausted:'已达到重试上限，请重新选择',invalid_chat:'发言须包含有效内容，且不超过 500 个码点和 2048 字节',
 };
 export function reason(error: unknown) {
     const code = error instanceof Error ? error.message : String(error);
@@ -40,16 +44,23 @@ export class Session {
     gap = $state(false);
     sending = $state<Record<string, boolean>>({});
     rooms = $state.raw<DirectoryRoom[]>([]);
+    lobbyAction = $state<string|null>(null);
     capacity = $state(16);
+    deckResetAt = $state('0');
     endpoint = $state('');
     displayName = $state('');
     messages = $state.raw<Fields[]>([]);
     private roomMessageIndex = 0;
     private memberNames = new Map<string,string>();
     history = $state.raw<HistoryEntry[]>([]);
+    evidenceFrames: EvidenceFrame[] = [];
+    private readingHistory = $state(false);
+    private waitingForBoard = $state(false);
+    historyPending = $derived(this.readingHistory || this.waitingForBoard);
     queue?: ActionQueue;
     actionStatus = $state.raw<{key:string; state:State; code?:string} | null>(null);
     private logScope = '';
+    private memoryCursor?: Cursor;
     private management?: {write:RoomWrite; key:string; verify:boolean};
     managementStatus = $state('');
     closedGame = $state.raw<{room:string; game:string; players:Participant[]} | null>(null);
@@ -60,7 +71,8 @@ export class Session {
     private lastRoom: string | null = null;
     private navigate: Navigate;
     private jobs = new Set<string>();
-    constructor(navigate: Navigate) { this.navigate = navigate; }
+    private readonly profile?: string;
+    constructor(navigate: Navigate, profile?: string) { this.navigate = navigate; this.profile = profile; }
 
     reset() {
         ++this.generation;
@@ -69,27 +81,33 @@ export class Session {
         this.client = undefined;
         this.online = this.connecting = this.pendingRoom = false;
         this.pair = null; this.bound = this.lastRoom = null; this.messages = []; this.memberNames.clear(); this.rooms = [];
-        this.history = []; this.logScope = ''; this.queue = undefined; this.actionStatus = null;
+        this.history = []; this.evidenceFrames = []; this.logScope = ''; this.memoryCursor = undefined; this.queue = undefined; this.actionStatus = null;
+        this.readingHistory = false; this.waitingForBoard = false;
         this.management = undefined; this.managementStatus = '';
-        this.closedGame = null;
+        this.closedGame = null; this.deckResetAt = '0';
         this.displayName = '';
-        this.jobs.clear(); this.sending = {}; this.notice = this.recoveryError = ''; this.gap = false;
+        this.jobs.clear(); this.lobbyAction = null; this.sending = {}; this.notice = this.recoveryError = ''; this.gap = false;
         this.lostAt = this.attempts = 0;
     }
 
     async login(endpoint: string, name?: Registration | string, retry = false, supplied?: Credentials) {
         if (!retry) this.reset();
-        else { this.jobs.clear(); this.sending = {}; this.online = false; }
+        else { this.jobs.clear(); this.lobbyAction = null; this.sending = {}; this.online = false; }
         const generation = this.generation;
-        const identity = supplied ?? (name === undefined ? storedIdentity(endpoint) : null);
+        const identity = supplied ?? (name === undefined ? storedIdentity(endpoint, this.profile) : null);
         if (!identity && name === undefined) return;
         this.endpoint = endpoint;
-        sessionStorage.setItem('lycan:server', endpoint);
-        sessionStorage.removeItem('lycan:paused:' + endpoint);
+        const pausedKey = this.profile ? JSON.stringify(['lycan:bot-paused', endpoint, this.profile]) : 'lycan:paused:' + endpoint;
+        if (!this.profile) sessionStorage.setItem('lycan:server', endpoint);
+        sessionStorage.removeItem(pausedKey);
         this.connecting = true;
-        const client = new GameClient(endpoint, deploymentSettings(), {
+        let pairedFeed: GameClient['feed'] = null;
+        const client: GameClient = new GameClient(endpoint, deploymentSettings(), {
+            memoryCursor: pair => this.client === client && this.pair?.room.room_id === pair.room.room_id &&
+                this.memoryCursor?.game_id === pair.room.game_id && this.memoryCursor?.private_stream_id === pair.self.private_stream_id
+                ? this.memoryCursor : undefined,
             identity: value => {
-                if (generation === this.generation && (!supplied || value || storedIdentity(endpoint)?.token === supplied.token)) saveIdentity(endpoint, value);
+                if (generation === this.generation && (!supplied || value || storedIdentity(endpoint, this.profile)?.token === supplied.token)) saveIdentity(endpoint, value, this.profile);
             },
             change: () => {
                 if (generation !== this.generation || this.client !== client) return;
@@ -98,9 +116,13 @@ export class Session {
                     this.messages = []; this.memberNames.clear();
                     if (this.online && client.connection) this.navigate(room === null ? 'lobby' : 'table');
                     this.lastRoom = room;
+                    this.deckResetAt = '0';
                 }
-                const previousMembers = this.pair?.room.members;
+                const previousPair = this.pair;
+                const previousMembers = previousPair?.room.members;
                 this.bound = room; this.pair = client.feed?.pair ?? null;
+                const firstPair = this.pair !== null && pairedFeed !== client.feed;
+                pairedFeed = this.pair ? client.feed : null;
                 if (this.pair) {
                     const pair = this.pair;
                     // Notices can follow the snapshot that removed their subject.
@@ -111,26 +133,37 @@ export class Session {
                         }
                         while (this.memberNames.size > 256) this.memberNames.delete(this.memberNames.keys().next().value!);
                     }
-                    const scope = JSON.stringify([room,pair.room.game_id,pair.self.private_stream_id]);
+                    const scope = JSON.stringify([endpoint,client.credentials?.recordingKey,pair.self.user_id,room,pair.room.game_id,pair.self.private_stream_id]);
                     const scopeChanged = scope !== this.logScope;
                     if (scopeChanged) {
                         this.logScope = scope; this.messages = []; this.history = [];
+                        this.evidenceFrames = [];
+                        this.memoryCursor = pair.room.game_id === null ? undefined : {game_id:pair.room.game_id,
+                            private_stream_id:pair.self.private_stream_id, public_seq:'0', private_seq:'0'};
                         if (!this.queue?.hasPending) this.actionStatus = null;
                     }
-                    // A new connection may journal missed batches before its first paired snapshot.
-                    if (scopeChanged || !previousMembers) {
+                    if (this.profile && pair !== previousPair) appendEvidence(this.evidenceFrames,snapshotEvidence(pair));
+                    // Each new feed restores its own history even when reconnecting to the same game and stream.
+                    if (scopeChanged || firstPair) {
+                        this.readingHistory = true;
+                        const feed = client.feed;
+                        const stillReadingThisSeat = () => this.client === client && this.logScope === scope && client.feed === feed;
                         void client.history(pair, true).then(rows => {
-                            if (this.client === client && this.logScope === scope) this.merge(rows);
-                        }).catch(() => {});
+                            if (stillReadingThisSeat()) this.merge(rows);
+                        }).catch(() => {}).finally(() => {
+                            if (stillReadingThisSeat()) this.readingHistory = false;
+                        });
                     }
-                    this.queue?.restore(pair);
+                    if (!this.profile) this.queue?.restore(pair);
                 }
                 this.pendingRoom = client.recoveringRoom; this.deadline = client.feed?.deadline ?? null;
+                this.waitingForBoard = client.historyPending;
                 this.gap = client.recordingGap; this.recoveryError = client.notice;
                 if (this.online && client.connection) this.checkManagement();
             },
             message: m => {
                 if (generation !== this.generation || client !== this.client) return;
+                if (m.event === 'deck_reset' && m.room_id === client.feed?.roomId && isId(m.version)) this.deckResetAt = m.version;
                 if (m.room_id === this.bound && !this.pair?.room.running &&
                     ['chat','member_joined','member_left','member_kicked','host_changed'].includes(String(m.event))) {
                     const member = this.pair?.room.members.find(p => p.user_id === (m.sender ?? m.user_id));
@@ -140,7 +173,21 @@ export class Session {
                 }
                 if (m.event === 'event_batch' || m.event === 'sync_batch') {
                     const batch = m as Batch;
-                    this.merge(batch.events.map(event => ({stream:batch.stream,event})));
+                    this.merge(batch.events.map(event => ({stream:batch.stream,event,live:batch.event==='event_batch'})));
+                    const cursor = this.memoryCursor;
+                    if (cursor && cursor.game_id === batch.game_id && (batch.stream === 'public' || cursor.private_stream_id === batch.private_stream_id)) {
+                        const key = batch.stream === 'public' ? 'public_seq' : 'private_seq';
+                        // A replay establishes the authoritative suffix. Live batches only advance a contiguous cut.
+                        if (batch.event === 'sync_batch') {
+                            cursor[key] = batch.water;
+                            if (batch.truncated) client.recordingGap = true;
+                        } else {
+                            for (const event of batch.events) {
+                                if (BigInt(event.seq) === BigInt.asUintN(64,BigInt(cursor[key])+1n)) cursor[key] = event.seq;
+                            }
+                            if (compareSeq(batch.water,cursor[key]) > 0 && !client.historyPending) void client.recover();
+                        }
+                    }
                 }
                 if (m.event === 'room_closed' || m.event === 'member_kicked' && m.user_id === client.credentials?.user_id) {
                     const room = this.pair?.room;
@@ -155,23 +202,27 @@ export class Session {
                 if (generation !== this.generation || client !== this.client) return;
                 this.online = false; this.connecting = false;
                 this.notice = reason(new GameError(code));
-                if (code === 'replaced') sessionStorage.setItem('lycan:paused:' + endpoint, '1');
+                if (code === 'replaced') sessionStorage.setItem(pausedKey, '1');
                 const saved = identityForRetry();
                 if (saved && (!supplied || saved.token === supplied.token) && ['disconnected','timeout'].includes(code)) this.scheduleReconnect(generation);
                 else this.navigate('login');
             },
         });
-        const identityForRetry = () => storedIdentity(endpoint);
+        const identityForRetry = () => storedIdentity(endpoint, this.profile);
         this.client = client;
         this.queue = new ActionQueue(client,(key,state,code) => {
             if (this.client !== client) return;
             if (state !== 'queued') this.sending[key] = state === 'sending';
             this.actionStatus = {key,state,code};
-        });
+        }, () => this.history);
         try {
             await client.connect(identity ?? name!, active => { if (this.client === client) this.sending.login = active; });
             if (generation !== this.generation || client !== this.client) return;
-            if (supplied && client.credentials) saveIdentity(endpoint, client.credentials);
+            if (!this.profile && client.credentials) {
+                const reconnect = !!identity && (!supplied || storedIdentity(endpoint)?.recordingKey === supplied.recordingKey);
+                upgradeSeatMarks(endpoint,client.credentials,reconnect);
+            }
+            if (supplied && client.credentials) saveIdentity(endpoint, client.credentials, this.profile);
             const savedName = client.credentials?.display_name;
             if (typeof savedName === 'string') this.displayName = savedName;
             this.online = true; this.connecting = false; this.notice = '';
@@ -199,8 +250,11 @@ export class Session {
         for (const item of items) {
             const rows = streams[item.stream];
             const event = item.event;
-            const name = event.name ?? rows.get(event.seq)?.event.name ?? this.memberName(event.sender ?? event.user_id);
-            rows.set(event.seq, name === undefined ? item : {...item, event:{...event, name}});
+            const previous = rows.get(event.seq);
+            const name = event.name ?? previous?.event.name ?? this.memberName(event.sender ?? event.user_id);
+            // Duplicate deliveries retain the original live/recovered classification for AI replies.
+            const live = previous ? previous.live : item.live;
+            rows.set(event.seq,{...item,live,event:name===undefined ? event : {...event,name}});
         }
         this.history = [streams.public, streams.private].flatMap(rows =>
             [...rows.values()].sort((a,b) => compareSeq(a.event.seq,b.event.seq)).slice(-LIVE_EVENTS_PER_STREAM));
@@ -218,13 +272,23 @@ export class Session {
         }, delay);
     }
 
-    async perform<T>(key: string, task: (client: GameClient, progress: Progress) => Promise<T>): Promise<T | undefined> {
+    async perform<T>(key: string, task: (client: GameClient, progress: Progress) => Promise<T>, lobbyAction?: string): Promise<T | undefined> {
         const client = this.client;
         if (!client || !this.online || this.jobs.has(key)) return;
+        if (lobbyAction) {
+            // Selection lives on the connection and survives navigation away from the lobby.
+            if (this.bound !== null || this.lobbyAction !== null) return;
+            this.lobbyAction = lobbyAction;
+        }
         this.notice = ''; this.jobs.add(key);
         try { return await task(client, active => { if (this.client === client) this.sending[key] = active; }); }
         catch (error) { if (this.client === client) this.notice = reason(error); }
-        finally { if (this.client === client) this.jobs.delete(key); }
+        finally {
+            if (this.client === client) {
+                this.jobs.delete(key);
+                if (lobbyAction) this.lobbyAction = null;
+            }
+        }
     }
 
     private managementKey(client:GameClient) {
@@ -241,11 +305,17 @@ export class Session {
     }
     async roomWrite(client:GameClient, op:string, fields:Fields, progress:Progress, target?:string) {
         if (this.management) throw new GameError('busy');
-        const pending = {key:this.managementKey(client),verify:false,write:{op,fields,room:this.bound,game:this.pair?.room.game_id ?? null,target}};
+        const write:RoomWrite = {op,fields,room:this.bound,game:this.pair?.room.game_id ?? null,target};
+        const pending = {key:this.managementKey(client),verify:false,write};
         this.managementStatus = ''; this.management = pending;
-        try { sessionStorage.setItem(pending.key,JSON.stringify(pending.write)); } catch { /* Still check on this connection. */ }
         try {
-            const reply = await client.request(op,fields,progress);
+            const reply = await client.request(op,fields,(sending,request) => {
+                if (sending) {
+                    write.request = request;
+                    try { sessionStorage.setItem(pending.key,JSON.stringify(write)); } catch { /* Keep the in-memory record. */ }
+                }
+                progress(sending);
+            });
             try { sessionStorage.removeItem(pending.key); } catch { /* Storage disabled. */ }
             if (this.management === pending) this.management = undefined;
             return reply;
@@ -271,7 +341,7 @@ export class Session {
             ? client.request('game_request',fields,progress) : this.roomWrite(client,'game_request',fields,progress));
     }
     op(op: string, fields: Fields = {}) {
-        return this.perform(op, (client, progress) => this.roomWrite(client,op,fields,progress));
+        return this.perform(op, (client, progress) => this.roomWrite(client,op,fields,progress), op === 'create_room' ? op : undefined);
     }
 
     private applyDirectory(r: Reply) {
@@ -299,20 +369,24 @@ export class Session {
         await this.perform('close/' + id, async (client, progress) => {
             const connection = client.connection;
             if (!connection) throw new GameError('disconnected');
-            // Keep both writes adjacent on this transport. A lost receipt must never replay a close.
-            await Promise.all([connection.send('switch_room', {room_id:id}), connection.send('close_room', {}, progress)]);
-        });
+            // A failed selection can leave the previous admin target active.
+            const selected = await connection.send('switch_room', {room_id:id});
+            if (selected.room_id !== id) throw new GameError('invalid_reply');
+            if (this.client !== client || client.connection !== connection || this.bound !== null) throw new GameError('cancelled');
+            await connection.send('close_room', {}, progress);
+        },'close/'+id);
     }
 
-    async join(id: string) {
+    async join(id: string, current = () => true) {
         await this.perform('join', async (client, progress) => {
             const list = await client.request('list_rooms', {}, progress);
-            if (this.client !== client || !this.online || this.bound !== null) return;
+            if (this.client !== client || !this.online || this.bound !== null || !current()) return;
             this.applyDirectory(list);
             if (!this.rooms.some(r => r.id === id && r.state !== 'full')) throw new GameError('room_unavailable');
             await client.request('switch_room', {room_id:id}, progress);
+            if (!current()) return;
             await this.roomWrite(client,'join_room',{},progress,id);
-        });
+        },'join/'+id);
         if (this.bound === null) await this.directory();
     }
 }

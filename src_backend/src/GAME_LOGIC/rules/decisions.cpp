@@ -39,6 +39,7 @@ namespace game_logic {
             if (approved || !definition_.game_template.rules.cooperative_refund_on_rejection) {
                 --*instance->remaining_uses;
             }
+            learn(invocation.actor, window(), CooperativePoisonResult{invocation.selected_targets.seats[0], approved});
             if (approved) {
                 apply_poison(invocation.actor, invocation.targets.seats[0], SkillId::cooperative_poison);
                 instance->selections.record_success(invocation.selected_targets.seats[0], invocation.night, instance->parameters->once_per_target);
@@ -61,7 +62,7 @@ namespace game_logic {
             (void)identity;
             if (!election_eligible(seat)) continue;
             for (const auto& skill : player(seat).skills) {
-                if (skill->skill_id != SkillId::alchemical_antidote || !instance_ready(seat, skill, true) || !offered_instances_.insert(skill->instance_id).second) continue;
+                if (skill->skill_id != SkillId::alchemical_antidote || !instance_ready(seat, skill, true, window() + 1) || !offered_instances_.insert(skill->instance_id).second) continue;
                 choice_skill_ = skill;
                 open_choice(Phase::alchemy, seat);
                 return true;
@@ -89,7 +90,7 @@ namespace game_logic {
             const bool just_exiled = !prince && std::any_of(death_batch_.records.begin(), death_batch_.records.end(), [seat](const auto& r) { return r.death.seat == seat && r.death.cause == DeathCause::exile; });
             if (!alive(seat) && !just_exiled) continue;
             for (const auto& skill : player(seat).skills) {
-                if (skill->skill_id != id || !instance_ready(seat, skill, false) || !offered_instances_.insert(skill->instance_id).second) continue;
+                if (skill->skill_id != id || !instance_ready(seat, skill, false, window() + 1) || !offered_instances_.insert(skill->instance_id).second) continue;
                 choice_skill_ = skill;
                 open_choice(phase, seat);
                 return true;

@@ -13,7 +13,8 @@ namespace game_logic {
             "spectator_forbidden", "wrong_game", "stale_window", "wrong_phase", "invalid_target",
             "skill_unavailable", "resource_exhausted", "duplicate_action", "deadline_passed",
             "game_not_running", "resource_error", "forbidden", "not_member", "seat_occupied",
-            "not_ready", "game_running", "room_full", "room_closed", "ambiguous_skill", "message_too_large"
+            "not_ready", "game_running", "room_full", "room_closed", "ambiguous_skill", "message_too_large",
+            "role_not_in_deck", "stale_configuration"
         };
         const auto index = static_cast<std::size_t>(error);
         return index < NAMES.size() ? NAMES[index] : "invalid_command";
@@ -32,7 +33,7 @@ namespace game_logic {
     Game::Game(GameDefinition definition, SeatMap seats, std::uint64_t random_seed)
         : definition_(std::move(definition)), seats_(std::move(seats)), random_(random_seed) {}
 
-    std::shared_ptr<Game> Game::create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error) noexcept {
+    std::shared_ptr<Game> Game::create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error, std::optional<LockedCard> locked_card) noexcept {
         error = validate_definition(definition);
         if (error != CommandError::none) return {};
         try {
@@ -63,7 +64,21 @@ namespace game_logic {
             std::vector<RoleId> deck;
             for (const auto& card : game->definition_.game_template.deck)
                 deck.insert(deck.end(), card.count, card.role_id);
+            if (locked_card) {
+                if (!game->seats_.contains(locked_card->seat)) {
+                    error = CommandError::invalid_target;
+                    return {};
+                }
+                const auto card = std::ranges::find(deck, locked_card->role);
+                if (card == deck.end()) {
+                    error = CommandError::role_not_in_deck;
+                    return {};
+                }
+                deck.erase(card);
+            }
+            // Shuffle only the unassigned cards so duplicate roles remain uniformly distributed.
             std::shuffle(deck.begin(), deck.end(), game->random_);
+            if (locked_card) deck.insert(deck.begin() + locked_card->seat, locked_card->role);
             for (const auto& [seat, id] : game->seats_) {
                 const auto role = std::find_if(game->definition_.roles.begin(), game->definition_.roles.end(), [&](const auto& entry) { return entry.id == deck[seat]; });
                 PlayerState participant;
@@ -96,6 +111,10 @@ namespace game_logic {
             game->state_.status = GameStatus::running;
             game->begin_night();
             game->settle_completed_windows();
+            if (game->status() == GameStatus::aborted) {
+                error = CommandError::resource_error;
+                return {};
+            }
             error = CommandError::none;
             return game;
         } catch (...) {
@@ -117,9 +136,9 @@ namespace game_logic {
             if (identity == id) return seat;
         return {};
     }
-    std::shared_ptr<SkillState> Game::ready_skill(SeatId seat, SkillId id, bool at_night) const {
+    std::shared_ptr<SkillState> Game::ready_skill(SeatId seat, SkillId id, bool at_night, std::optional<WindowId> use_window) const {
         for (const auto& skill : player(seat).skills)
-            if (skill->skill_id == id && instance_ready(seat, skill, at_night)) return skill;
+            if (skill->skill_id == id && instance_ready(seat, skill, at_night, use_window)) return skill;
         return {};
     }
     std::shared_ptr<SkillState> Game::companion_skill(SeatId seat, const SkillState& source, SkillId id) const {
@@ -139,7 +158,7 @@ namespace game_logic {
         return parameters;
     }
     bool Game::alive(SeatId seat) const {
-        return seats_.contains(seat) && (player(seat).life == LifeState::alive || player(seat).life == LifeState::delayed_elimination) && player(seat).availability != Availability::removed;
+        return election_eligible(seat) && player(seat).life != LifeState::pending_elimination;
     }
     bool Game::living_packmates(SeatId first, SeatId second) const {
         return first != second && alive(first) && alive(second) &&
@@ -147,7 +166,7 @@ namespace game_logic {
                player(first).known_wolves.contains(second) && player(second).known_wolves.contains(first);
     }
     bool Game::election_eligible(SeatId seat) const {
-        return seats_.contains(seat) && player(seat).life != LifeState::eliminated && player(seat).availability != Availability::removed;
+        return seats_.contains(seat) && player(seat).in_play() && (dawn_committed_ || !player(seat).death_announced);
     }
     bool Game::skill_ready(SeatId seat, SkillId id, bool at_night) const {
         return static_cast<bool>(ready_skill(seat, id, at_night));
@@ -192,7 +211,7 @@ namespace game_logic {
                 for (const auto& [seat, identity] : seats_) {
                     (void)identity;
                     if (alive(seat) && skill_ready(seat, SkillId::antidote, true))
-                        player(seat).wolf_attack_knowledge = WolfAttackKnowledge{state_.phase.window_id, wolf_target_, antidote_targets()};
+                        learn(seat, window(), WitchWounds{antidote_targets()});
                 }
         }
     }

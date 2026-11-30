@@ -5,6 +5,7 @@ namespace game_logic {
     namespace {
         using Json = nlohmann::json;
         constexpr std::array<std::string_view, 4> SELF_SAVE{"", "forbidden", "first_night_only", "allowed"};
+        constexpr std::array<std::string_view, 3> BADGE_EXPLOSION{"", "single", "double"};
 
         Json encode_config(const GameDefinition& definition) {
             const auto& t = definition.game_template;
@@ -14,7 +15,17 @@ namespace game_logic {
                 const auto role = std::find_if(ROLE_CATALOG.begin(), ROLE_CATALOG.end(), [&](const auto& entry) { return entry.id == card.role_id; });
                 deck[role->key] = card.count;
             }
-            return {{"deck", std::move(deck)}, {"rules", {{"victory", r.victory_mode == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group"}, {"sheriff", r.sheriff_enabled}, {"reveal_eliminated_roles", r.reveal_eliminated_roles}, {"public_ballots", r.public_ballots}, {"first_night_attacks", r.first_night_attacks}, {"first_night_charm", r.first_night_charm}, {"witch_self_save", SELF_SAVE.at(static_cast<unsigned>(r.witch_self_save))}, {"guard_and_save", r.simultaneous_guard_save == GuardSavePolicy::die ? "die" : "survive"}}}};
+            Json rules{
+                {"victory", r.victory_mode == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group"},
+                {"sheriff", r.sheriff_enabled},
+                {"sheriff_badge_explosion", BADGE_EXPLOSION.at(static_cast<unsigned>(r.sheriff_badge_explosion))},
+                {"reveal_eliminated_roles", r.reveal_eliminated_roles},
+                {"public_ballots", r.public_ballots},
+                {"first_night_attacks", r.first_night_attacks},
+                {"first_night_charm", r.first_night_charm},
+                {"witch_self_save", SELF_SAVE.at(static_cast<unsigned>(r.witch_self_save))},
+                {"guard_and_save", r.simultaneous_guard_save == GuardSavePolicy::die ? "die" : "survive"}};
+            return {{"deck", std::move(deck)}, {"rules", std::move(rules)}};
         }
 
         std::shared_ptr<const GameDefinition> default_definition() {
@@ -26,8 +37,7 @@ namespace game_logic {
         static const auto presets = [] {
             Json result = Json::object();
             for (const auto& entry : TEMPLATE_CATALOG) {
-                const auto count = static_cast<std::uint16_t>(entry.id == TemplateId::six_player_open ? 6 : 12);
-                result[entry.key] = encode_config(make_definition({entry.id, count}).value());
+                result[entry.key] = encode_config(make_definition({entry.id, entry.player_count}).value());
             }
             return result;
         }();
@@ -110,6 +120,9 @@ namespace olroom {
         const auto self_save = std::find(SELF_SAVE.begin() + 1, SELF_SAVE.end(), rules.at("witch_self_save").get_ref<const std::string&>());
         if (self_save == SELF_SAVE.end()) return invalid("rules.witch_self_save", "unknown_value");
         r.witch_self_save = static_cast<SelfSavePolicy>(self_save - SELF_SAVE.begin());
+        const auto badge = std::find(BADGE_EXPLOSION.begin() + 1, BADGE_EXPLOSION.end(), rules.at("sheriff_badge_explosion").get_ref<const std::string&>());
+        if (badge == BADGE_EXPLOSION.end()) return invalid("rules.sheriff_badge_explosion", "unknown_value");
+        r.sheriff_badge_explosion = static_cast<BadgeExplosionPolicy>(badge - BADGE_EXPLOSION.begin());
         if (rules.at("guard_and_save") == "survive")
             r.simultaneous_guard_save = GuardSavePolicy::survive;
         else if (rules.at("guard_and_save") == "die")
@@ -126,7 +139,11 @@ namespace olroom {
         if (error != CommandError::none) return {error, false};
         auto config = encode_config(*definition);
         receipt["configuration"] = config;
-        if (configuration_ == config) return {CommandError::none, false};
+        if (configuration_ == config) {
+            // Reapplying expires private card selections, while preserving seats and readiness.
+            deck_reset_at_ = feed_.version + 1;
+            return {CommandError::none, true};
+        }
         const auto& presets = preset_configurations();
         const auto match = std::find_if(TEMPLATE_CATALOG.begin(), TEMPLATE_CATALOG.end(), [&](const auto& preset) {
             return presets.at(preset.key) == config;
@@ -135,6 +152,7 @@ namespace olroom {
         preset_index_ = static_cast<std::uint8_t>(match - TEMPLATE_CATALOG.begin());
         selected_ = std::move(definition);
         configuration_.swap(config);
+        deck_reset_at_ = feed_.version + 1;
         for (auto& participant : seats_.members) {
             participant.ready = false;
             if (participant.seat_id && *participant.seat_id >= total) {

@@ -48,9 +48,14 @@ async function playBoard(host, pages, server, preset) {
             return el ? {id:el.dataset.window,phase:el.dataset.phase} : null;
         });
         if (!view) {
-            await host.locator('[data-outcome] summary').click();
-            assert.equal(await host.locator('[data-outcome]').getAttribute('data-outcome'),'victory');
-            assert.equal(await host.locator('[data-outcome] ol > li').count(),pages.length);
+            const result = host.locator('[data-outcome]');
+            assert.equal(await result.evaluate(el => el.open), false);
+            await result.locator('summary').click();
+            assert.equal(await result.getAttribute('data-outcome'),'victory');
+            assert.equal(await result.locator('ol > li').count(),pages.length);
+            const personalResult = pages[0].locator('[data-outcome="victory"]');
+            await personalResult.locator('summary').click();
+            await personalResult.getByText(/^你(?:获胜了|未获胜)$/).waitFor();
             return {windows:n, casts};
         }
         const sent = await Promise.all(pages.map((page, seat) => page.evaluate(async ({view,enemies,seat,hunter}) => {
@@ -84,7 +89,7 @@ async function playBoard(host, pages, server, preset) {
         await new Promise(r=>setTimeout(r,140));
         const current = await host.locator('.live-phase').getAttribute('data-window',{timeout:350}).catch(()=>null);
         if (current === view.id) {
-            await server.advance(190000);
+            await server.advance();
             await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window !== id,view.id,{timeout:7000,polling:30});
         }
     }
@@ -95,7 +100,7 @@ test('every preset and the custom collaboration deck finish and redeal through t
     const server=await gameServer(t);
     const {context,origin}=await openReleaseBrowser(t);
     const accepted=observeSkills(context);
-    const {host,pages,presets}=await createTable(context,origin,server.url);
+    const {host,pages,presets}=await createTable(context,origin,server.url,{}, {admin:true});
     const requested=process.env.LYCAN_TEST_PRESETS?.split(',') ?? [...presets,'custom'];
     assert.ok(requested.length && requested.every(key=>presets.includes(key) || key==='custom'));
     const startedAt=new Date().toISOString();
@@ -130,6 +135,7 @@ test('every preset and the custom collaboration deck finish and redeal through t
         evidence.acceptedSkills=[...accepted].sort();
         assert.ok(evidence.casts>0,'At least one browser action was submitted');
         await seatAndReady(pages,count);
+        assert.ok(await host.locator('[data-outcome]').evaluate(el => el.open));
         await button(host,'开始发牌').click();
         await host.waitForFunction(id=>document.querySelector('.live-table')?.dataset.running==='true' &&
             document.querySelector('.live-table').dataset.game!==id,first);

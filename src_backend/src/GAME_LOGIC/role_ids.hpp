@@ -54,6 +54,8 @@ namespace game_logic {
         fox,                  // Fox role with disruption of wolf actions.
         cursed_fox,           // Cursed fox role with independent victory rules.
         hidden_wolf,          // Hidden wolf with alignment camouflage and conditional attack.
+        awakened_lonely_maiden, // Good villager who inherits a fallen idol.
+        crow,                  // Good deity who secretly adds an exile vote.
         SIZE                  // Number of entries; not a valid identifier.
     };
 } // namespace game_logic

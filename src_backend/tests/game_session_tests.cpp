@@ -1041,7 +1041,7 @@ namespace {
             enqueue_room(host, {{"op", "room_snapshot"}});
             wait_for([&] { return host.gate->blocked.load(); });
             enqueue_room(client, request);
-            game_sync::session_game_offset_ms.fetch_add(std::chrono::milliseconds{61s}.count(), std::memory_order_relaxed);
+            game_sync::session_game_offset_ms.fetch_add(std::chrono::milliseconds{76s}.count(), std::memory_order_relaxed);
             host.gate->released.store(true);
             return await_response(client, Operation::game_request);
         };
@@ -1071,7 +1071,7 @@ namespace {
         const auto& actions = view.at("actions");
         const auto inspect = std::ranges::find_if(actions, [](const auto& action) { return action.value("skill", "") == "inspect_alignment"; });
         require(inspect != actions.end(), "seer must receive a live inspection action");
-        require(view.at("remaining_ms").get<std::int64_t>() > 55000, "queue delay shortened the new 60-second inspection window");
+        require(view.at("remaining_ms").get<std::int64_t>() > 70000, "queue delay shortened the new 75-second inspection window");
         const Json use{{"action", "use_skill"}, {"game_id", game_id}, {"window_id", view.at("window_id")}, {"sequence", "1"},
                        {"skill_instance_id", inspect->at("skill_instance_id")}, {"targets", {inspect->at("candidates").at(0)}}};
         require(room_request(*seer, {{"op", "game_request"}, {"data", use}}).at("ok") == true, "seer could not use the inspection window");

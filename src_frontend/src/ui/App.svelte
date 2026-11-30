@@ -96,7 +96,7 @@
         </nav>
     </div>
 </header>
-<main class="shell" class:with-panel={route.panel && !roomTools} class:at-table={activeView === 'table'}>
+<main class="shell" class:at-table={activeView === 'table'}>
     {#if session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
     {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
     {#if session.pendingRoom}<p role="status">正在恢复房间</p>{/if}
@@ -132,7 +132,7 @@
 </nav>
 {#if route.panel}
     {#key route.panel}
-        <SidePanel panel={route.panel} view={route.view} section={route.section} close={closePanel} />
+        <SidePanel {session} panel={route.panel} view={route.view} section={route.section} close={closePanel} />
     {/key}
 {/if}
 </div>

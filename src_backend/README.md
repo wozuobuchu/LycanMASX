@@ -3,7 +3,7 @@
 C++20 + CMake + VS Code 跨平台工程，支持 Windows、Linux 和 macOS。
 环境下载、项目编译和测试是三个独立步骤。
 
-游戏服务端支持 4–16 人自定义模板、角色重牌和 27 个内置预设：4 个基础模板，以及 23 个常见扩展、觉醒和活动模板，
+游戏服务端支持 4–16 人自定义模板、角色重牌和 32 个内置预设，包括 4 个基础模板和 28 个常见扩展、觉醒和活动模板，
 包含观战、入座、准备、昼夜流程、技能连锁、结算与再次开局。
 文本聊天提供独立旁观入口、当前轮次发言和夜间互认狼人私聊；出局玩家完成本人的死亡技能、交徽和遗言后可在观战区收发消息，并接收最近 64 条仍保留的观战消息。空闲房间允许所有成员聊天。
 模板配牌与项目裁定见[游戏规则](src/GAME_LOGIC/RULES.md)。模块设计、请求格式和 CTest 覆盖见[游戏逻辑模块](src/GAME_LOGIC/README.md)。
@@ -241,7 +241,7 @@ WebSocket 消息使用 UTF-8 JSON 文本。ID 和 `connection_id` 使用十进�
 | `kick_member` | `target_id` | HOST；仅 idle 可执行，运行中返回 `room_running` |
 | `force_kick` | `target_id` | ADMIN；idle、running 均可踢人 |
 | `force_abort` | 无 | ADMIN；终止当前对局并转 idle，清除准备、保留成员及席位，idle 时幂等成功 |
-| `close_room` | 无 | HOST；worker 调用 `RoomContext::request_close()` 关闭目标房间 |
+| `close_room` | 无 | 空闲时 HOST 或 ADMIN，局中仅 ADMIN。worker 调用 `RoomContext::request_close()` 关闭目标房间 |
 
 权限有序：`NONE < USER < HOST < ADMIN`，通过 `required_permission()` / `permits()` 集中判断。
 HOST 在请求执行时根据本 tick 开始时选定的房主计算，不缓存到身份；成员资格仍按当前成员列表校验。权限不足返回 `forbidden`，未认证业务请求返回 `unauthenticated`。
@@ -412,7 +412,7 @@ Windows 服务端在注册停机处理器后显式恢复 Ctrl+C 投递，以便�
 ## 独立测试
 
 测试仅依赖已有 C++/Boost/Drogon 环境，不需要浏览器或外部服务。先显式构建，再单独测试。
-Release 默认最多并行运行 32 项测试。规则层逐一开局并推进 27 个预设，默认 WebSocket 整局覆盖标准场、6 人明牌场、动物梦境、云端探查。在 `src_backend/` 下运行 `ctest --preset release-full` 可执行包含全部 27 个 WebSocket 预设的套件。可用 `-j 4` 调整并行数。
+Release 默认最多并行运行 32 项测试。规则层逐一开局并推进 32 个预设，默认 WebSocket 整局覆盖标准场、6 人明牌场、动物梦境、云端探查。在 `src_backend/` 下运行 `ctest --preset release-full` 可执行包含全部 32 个 WebSocket 预设的套件。可用 `-j 4` 调整并行数。
 
 随机对局分为 `templates`（随机牌组和房规）、`actions`（按私有快照选择操作）和 `disruptions`（错误请求、重连和离场）。默认每组从种子 7890 起运行 8 局。扩跑示例为 `src_backend/build/release/bin/random_match_tests actions --seed 12000 --cases 100`，Windows 可使用同名的 `.exe`。失败时按输出的组和种子以 `--cases 1` 重放。输出分别统计正常胜利及达到 160 个窗口采样上限的局数。
 会话和网络场景对独立请求先批量投递，再按客户端与操作类型收集回执；

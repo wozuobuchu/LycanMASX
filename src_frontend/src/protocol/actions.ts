@@ -1,4 +1,5 @@
 import type { GameClient } from './client.ts';
+import type { HistoryEntry } from '../storage/recordings.ts';
 import { bytes, compareSeq, isId, localId, object, UINT64_MAX, type Action, type Fields, type Pair } from './messages.ts';
 
 export type State = 'queued' | 'sending' | 'checking' | 'accepted' | 'speech_ended' | 'failed' | 'unknown';
@@ -45,6 +46,17 @@ function matchesSubmission(intent: Intent, row: Fields) {
         || JSON.stringify(row[key]) === JSON.stringify(value));
 }
 
+function matchesChat(intent: Intent, pair: Pair, rows: HistoryEntry[]) {
+    const stream = intent.action.channel === 'game' ? 'public' : 'private';
+    const water = intent.water;
+    return water !== undefined && rows.some(row => {
+        const event = row.event;
+        return row.stream === stream && event.event === 'chat' && event.sender === pair.self.user_id &&
+            event.window_id === intent.window && event.text === intent.args.text && event.channel === intent.action.channel &&
+            event.decision_id === intent.action.decision_id && compareSeq(event.seq,water) > 0;
+    });
+}
+
 /** One queue per game identity. Receipts finish the animation; snapshots reconcile lost receipts. */
 export class ActionQueue {
     private client: GameClient;
@@ -56,10 +68,15 @@ export class ActionQueue {
     private restoring = false;
     private held = new Set<string>();
     private storageKey = '';
-    constructor(client: GameClient, update: Update) { this.client = client; this.update = update; }
+    private readonly history: () => HistoryEntry[];
+    private checkedVersion?: string;
+    constructor(client: GameClient, update: Update, history: () => HistoryEntry[] = () => []) {
+        this.client = client; this.update = update; this.history = history;
+    }
     get hasPending() { return this.pending !== undefined; }
     private remember(intent?: Intent) {
         const previous = this.pending;
+        if (previous?.id !== intent?.id) this.checkedVersion = undefined;
         this.pending = intent;
         try {
             if (intent) sessionStorage.setItem(this.storageKey, JSON.stringify(intent));
@@ -80,7 +97,7 @@ export class ActionQueue {
             this.pending = saved as Intent;
             this.restoring = true;
             const intent = this.pending;
-            this.tail = this.check(intent,pair).catch(() => this.finish(intent,'unknown','unconfirmed')).finally(() => {this.restoring = false;});
+            this.tail = this.check(intent,pair).catch(() => this.finish(intent,'unknown','unconfirmed')).finally(() => this.endVerification());
         } catch { this.remember(); }
     }
 
@@ -122,7 +139,12 @@ export class ActionQueue {
             if (!chatText(data.text,client.connection?.limits.codepoints,client.connection?.limits.chatBytes)) {
                 this.finish(intent,'failed','invalid_chat'); return;
             }
-            if (a.action === 'game_chat') intent.water ??= a.channel === 'game' ? pair.room.public_seq : pair.self.private_seq;
+            if (a.action === 'game_chat' && intent.water === undefined) {
+                const stream = a.channel === 'game' ? 'public' : 'private';
+                const paired = stream === 'public' ? pair.room.public_seq : pair.self.private_seq;
+                const delivered = this.history().filter(row => row.stream === stream).at(-1)?.event.seq;
+                intent.water = delivered && compareSeq(delivered,paired)>0 ? delivered : paired;
+            }
         }
         if (a.action === 'use_skill') data.skill_instance_id = a.skill_instance_id;
         if (a.decision_id !== undefined) data.decision_id = a.decision_id;
@@ -156,7 +178,7 @@ export class ActionQueue {
             }
             this.update(intent.key,'checking');
             try { await this.check(intent, await client.refreshPair()); }
-            catch { this.update(intent.key,'unknown','unconfirmed'); }
+            catch { this.finish(intent,'unknown','unconfirmed'); }
         }
     }
     private finish(intent:Intent, state:State, code?:string) {
@@ -166,11 +188,41 @@ export class ActionQueue {
         this.update(intent.key,state,code);
     }
 
-    dismiss() {
+    dismiss(code = 'verification_closed') {
         if (this.pending && !this.restoring && !this.held.size) {
             const key = this.pending.key;
             this.remember();
-            this.update(key,'unknown','verification_closed');
+            this.update(key,'unknown',code);
+        }
+    }
+
+    /** Release an inconclusive write once its original window can no longer accept it. */
+    releaseExpired(pair: Pair) {
+        if (this.pending?.result === 'unknown' && !sameWindow(this.pending,pair)) this.dismiss();
+    }
+
+    /** Resolve a lost receipt from later authoritative evidence without repeating the write. */
+    reconcileObserved(pair: Pair) {
+        const intent = this.pending;
+        if (intent?.result !== 'unknown' || this.restoring || this.held.size || !sameWindow(intent,pair) || !intent.sequence) return;
+        const hand = pair.self.current_game;
+        if (!hand) return;
+        const consumed = hand.last_sequence !== null && BigInt(hand.last_sequence) >= BigInt(intent.sequence);
+        const confirmed = intent.action.action === 'game_chat' ? matchesChat(intent,pair,this.history())
+            : consumed && hand.submitted.some(row => matchesSubmission(intent,row));
+        if (confirmed) {
+            this.finish(intent,'accepted');
+            return true;
+        }
+        // Some decisions publish no submitted targets. A retired ID cannot accept another answer.
+        if (consumed && intent.action.action === 'decision' && !pair.self.actions.some(a => actionKey(a) === intent.key)) {
+            this.dismiss('decision_closed');
+            return;
+        }
+        if (!consumed && hand.last_sequence === intent.before && intent.attempts < this.client.settings.retries &&
+            pair.room.version !== this.checkedVersion) {
+            this.checkedVersion = pair.room.version;
+            void this.verify();
         }
     }
 
@@ -185,17 +237,17 @@ export class ActionQueue {
             // Observer messages have no command sequence. Identical text cannot identify the send.
             this.finish(intent,'unknown','unconfirmed'); return;
         }
+        // The event stream can deliver our echo before the paired board advances its command sequence.
+        if (intent.action.action === 'game_chat' && matchesChat(intent,pair,this.history())) {
+            this.finish(intent,'accepted'); return;
+        }
         if (consumed) {
             if (intent.action.action === 'game_chat') {
                 try {
                     await this.client.recover();
                     await this.client.refreshPair();
                     const rows = await this.client.history(pair, true);
-                    const delivered = rows.some(({event}) => event.event === 'chat' && event.sender === pair.self.user_id
-                        && event.window_id === intent.window && event.text === intent.args.text
-                        && event.channel === intent.action.channel
-                        && event.decision_id === intent.action.decision_id && intent.water !== undefined
-                        && compareSeq(event.seq,intent.water) > 0);
+                    const delivered = matchesChat(intent,pair,rows);
                     this.finish(intent, delivered ? 'accepted' : 'unknown', delivered ? undefined : 'unconfirmed');
                 } catch { this.finish(intent,'unknown','unconfirmed'); }
                 return;
@@ -223,7 +275,12 @@ export class ActionQueue {
         this.restoring = true;
         this.update(this.pending.key,'checking');
         try { await this.check(this.pending,await this.client.refreshPair()); }
-        catch { if (this.pending) this.update(this.pending.key,'unknown','unconfirmed'); }
-        finally { this.restoring = false; }
+        catch { if (this.pending) this.finish(this.pending,'unknown','unconfirmed'); }
+        finally { this.endVerification(); }
+    }
+
+    private endVerification() {
+        this.restoring = false;
+        if (this.pending?.result === 'unknown') this.update(this.pending.key,'unknown','unconfirmed');
     }
 }

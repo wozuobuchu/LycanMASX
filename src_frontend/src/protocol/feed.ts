@@ -1,4 +1,9 @@
-import { GameError, isId, object, type Fields, type Pair, type Private, type Room } from './messages.ts';
+import { compareSeq, GameError, isId, object, type Batch, type Fields, type Pair, type Private, type Room } from './messages.ts';
+
+export type RoomEventObserver = {
+    snapshot(pair: Pair, opening: readonly Batch[], historical?: WeakSet<Batch>): void;
+    batch(batch: Batch): void;
+};
 
 const kinds = new Set(['room_snapshot', 'private_snapshot', 'event_batch', 'sync_batch']);
 const groupFields = ['room_id', 'game_id', 'version', 'stream', 'water', 'private_stream_id', 'public_seq', 'private_seq'];
@@ -9,12 +14,72 @@ export class RoomFeed {
     readonly userId: string;
     pair: Pair | null = null;
     deadline: number | null = null;
+    private clockVersion = -1n;
+    private nextClock?: {game:string; window:string; stream:string; version:bigint; deadline:number};
     private half: Room | null = null;
+    private opening: Batch[] = [];
+    // Keep only the waters and last public window that are newer than the paired snapshot.
+    private ahead: Partial<Record<Batch['stream'], Batch>> = {};
+    private observers = new Set<RoomEventObserver>();
     private pages?: { header: Fields; fragments: string[] };
 
     constructor(roomId: string, userId: string) {
         this.roomId = roomId;
         this.userId = userId;
+    }
+
+    observeEvents(observer: RoomEventObserver) {
+        // Subscribing on return to the table starts at its current water, even mid-deal.
+        const alreadyReceived = new WeakSet(this.opening);
+        const subscription: RoomEventObserver = {
+            batch: batch => observer.batch(batch),
+            snapshot: (pair, opening) => observer.snapshot(pair, opening, alreadyReceived),
+        };
+        this.observers.add(subscription);
+        if (this.pair) {
+            observer.snapshot(this.pair, []);
+            for (const checkpoint of Object.values(this.ahead)) observer.batch(checkpoint);
+        }
+        return () => { this.observers.delete(subscription); };
+    }
+
+    receiveBatch(batch: Batch) {
+        if (!this.pair || batch.room_id !== this.roomId) return;
+        if (batch.stream === 'private' && batch.private_stream_id !== this.pair.self.private_stream_id) return;
+        if (batch.game_id === this.pair.room.game_id) {
+            const previous = this.ahead[batch.stream];
+            const water = previous?.water ?? (batch.stream === 'public' ? this.pair.room.public_seq : this.pair.self.private_seq);
+            if (compareSeq(batch.water, water) > 0) {
+                let windows = previous?.events ?? [];
+                if (batch.stream === 'public') {
+                    for (const event of batch.events) {
+                        if (event.event === 'window_opened' && compareSeq(event.seq, water) > 0) windows = [event];
+                    }
+                }
+                this.ahead[batch.stream] = {...batch, event:'sync_batch', events:windows};
+            }
+            for (const observer of this.observers) observer.batch(batch);
+        } else if (batch.event === 'event_batch' && isId(batch.version) && BigInt(batch.version) > BigInt(this.pair.room.version)) {
+            // The server publishes opening events before the new game's paired snapshot.
+            if (this.opening.length && this.opening[0].game_id !== batch.game_id) this.opening = [];
+            this.opening.push(batch);
+        }
+    }
+
+    publishSnapshot(previous: Pair | null, pair: Pair): Batch[] {
+        const sameMember = previous && previous.self.private_stream_id === pair.self.private_stream_id;
+        if (!sameMember || previous.room.game_id !== pair.room.game_id) this.ahead = {};
+        else {
+            for (const checkpoint of Object.values(this.ahead)) {
+                const water = checkpoint.stream === 'public' ? pair.room.public_seq : pair.self.private_seq;
+                if (compareSeq(water, checkpoint.water) >= 0) delete this.ahead[checkpoint.stream];
+            }
+        }
+        const opening = sameMember && previous.room.game_id !== pair.room.game_id
+            ? this.opening.filter(batch => batch.game_id === pair.room.game_id) : [];
+        this.opening = this.opening.filter(batch => sameMember && batch.game_id !== pair.room.game_id && BigInt(batch.version) > BigInt(pair.room.version));
+        for (const observer of this.observers) observer.snapshot(pair, opening);
+        return opening;
     }
 
     private damaged(): never {
@@ -66,17 +131,43 @@ export class RoomFeed {
         if (!room || room.game_id !== message.game_id || room.version !== message.version || room.window_id !== message.window_id
             || room.public_seq !== message.public_seq) this.damaged();
         this.half = null;
+        const sameClock = this.pair?.room.game_id === room.game_id && this.pair.room.window_id === room.window_id &&
+            this.pair.self.private_stream_id === message.private_stream_id;
         this.pair = { room, self: message as Private };
-        this.deadline = room.remaining_ms === null ? null : performance.now() + room.remaining_ms;
+        const version = BigInt(room.version);
+        if (!sameClock) this.clockVersion = -1n;
+        if (room.remaining_ms === null) {
+            this.deadline = null;
+            this.clockVersion = version;
+        } else {
+            this.setDeadline(version, performance.now() + room.remaining_ms);
+            const next = this.nextClock;
+            if (next && next.game === room.game_id && next.window === room.window_id && next.stream === message.private_stream_id) {
+                this.setDeadline(next.version, next.deadline);
+                this.nextClock = undefined;
+            }
+        }
+        if (this.nextClock && this.nextClock.version <= version) this.nextClock = undefined;
         return this.pair;
     }
 
+    private setDeadline(version: bigint, deadline: number) {
+        if (version < this.clockVersion) return;
+        this.deadline = version === this.clockVersion && this.deadline !== null ? Math.min(this.deadline,deadline) : deadline;
+        this.clockVersion = version;
+    }
+
     calibrate(message: Fields) {
-        const pair = this.pair;
-        if (pair && message.game_id === pair.room.game_id && message.window_id === pair.room.window_id
-            && message.private_stream_id === pair.self.private_stream_id && isId(message.version)
-            && BigInt(message.version) >= BigInt(pair.room.version) && typeof message.remaining_ms === 'number' && message.remaining_ms >= 0) {
-            this.deadline = performance.now() + message.remaining_ms;
+        const {room_id,game_id,window_id,private_stream_id,version,remaining_ms} = message;
+        if (room_id !== this.roomId || !isId(game_id) || !isId(window_id) || !isId(private_stream_id) || !isId(version) ||
+            typeof remaining_ms !== 'number' || !Number.isFinite(remaining_ms) || remaining_ms < 0) return;
+        const pair = this.pair, revision = BigInt(version), deadline = performance.now() + remaining_ms;
+        if (pair && (private_stream_id !== pair.self.private_stream_id || revision < BigInt(pair.room.version))) return;
+        if (pair && game_id === pair.room.game_id && window_id === pair.room.window_id) {
+            if (pair.room.remaining_ms !== null) this.setDeadline(revision,deadline);
+        } else if (!this.nextClock || revision > this.nextClock.version) {
+            // A timing push may precede its paired permissions. Preserve the original local deadline.
+            this.nextClock = {game:game_id,window:window_id,stream:private_stream_id,version:revision,deadline};
         }
     }
 }

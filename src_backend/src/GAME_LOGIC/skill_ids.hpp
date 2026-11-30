@@ -54,6 +54,7 @@ namespace game_logic {
         cursed_fox_survival,      // Apply the cursed fox's survival rules.
         secret_body,              // Share one damage shield with awakened exile immunity.
         transfer_claw,            // Transfer one remaining wolf-king claw to a teammate.
+        crow_curse,               // Add an anonymous ordinary vote at the following exile.
         SIZE                      // Number of entries; not a valid identifier.
     };
 } // namespace game_logic

@@ -195,6 +195,15 @@ namespace game_logic {
         for (const auto& record : voting.votes)
             if (record.submission == VoteSubmission::cast && record.target && player(record.voter).availability != Availability::removed &&
                 (voting.kind == VoteKind::sheriff ? election_eligible(*record.target) : alive(*record.target))) totals[*record.target] += record.weight_units;
+        if (voting.kind == VoteKind::exile) {
+            for (std::size_t i = 0; i < voting.candidates.count; ++i) {
+                const auto target = voting.candidates.seats[i];
+                const auto bonus = crow_votes_[target];
+                if (!bonus || !exile_eligible(target)) continue;
+                totals[target] += bonus * definition_.game_template.rules.ordinary_vote_units;
+                events_.emplace_back(game_sync::CrowVotesAdded{voting.window_id, voting.round, target, bonus});
+            }
+        }
         std::size_t maximum = 0;
         std::vector<SeatId> tied;
         for (const auto& [seat, count] : totals) {

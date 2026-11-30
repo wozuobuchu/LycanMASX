@@ -30,6 +30,11 @@ namespace game_logic {
         return {CommandError::none, true};
     }
 
+    CommandResult BuiltinSkillEffects::crow_curse(Game& game, const SkillInvocation& invocation) {
+        ++game.crow_votes_.at(invocation.targets.seats[0]);
+        return {CommandError::none, true};
+    }
+
     CommandResult BuiltinSkillEffects::bind_players(Game& game, const SkillInvocation& invocation) {
         game.establish_link(invocation);
         return {CommandError::none, true};
@@ -56,7 +61,7 @@ namespace game_logic {
         const auto target = invocation.targets.seats[0];
         owner.observed_role = game.player(target).dealt_role;
         owner.copy_source = invocation.selected_targets.seats[0];
-        game.learn(actor, {*owner.copy_source, game.player(target).dealt_role, {}, invocation.window_id});
+        game.learn(actor, invocation.window_id, InspectionReport{*owner.copy_source, game.player(target).dealt_role, {}});
         game.pending_copies_[actor] = game.player(target).dealt_role;
         return {CommandError::none, true};
     }
@@ -82,8 +87,14 @@ namespace game_logic {
         if (game.player(target).faction != GOOD_FACTION) return {CommandError::none, false};
         game.devoured_targets_.emplace_back(actor, target);
         const auto originals = game.player(target).skills;
+        bool contested = false;
+        bool borrowed_any = false;
         for (const auto& original : originals) {
-            if (original->origin != SkillOrigin::role || original->suppressed) continue;
+            if (original->origin != SkillOrigin::role) continue;
+            if (original->suppressed) {
+                contested = true;
+                continue;
+            }
             auto borrowed = std::make_shared<SkillState>(*original);
             game.assign_skill_ids(actor, *borrowed);
             borrowed->origin = SkillOrigin::borrowed;
@@ -92,9 +103,10 @@ namespace game_logic {
             borrowed->borrowed_from = original;
             original->suppressed = true;
             owner.skills.push_back(std::move(borrowed));
+            borrowed_any = true;
         }
         if (game.player(target).dealt_role == RoleId::light_count) game.add_damage(actor, actor, DeathCause::backlash, id);
-        return {CommandError::none, true};
+        return {CommandError::none, borrowed_any || !contested};
     }
 
     CommandResult BuiltinSkillEffects::give_claw(Game& game, const SkillInvocation& invocation) {
@@ -134,6 +146,31 @@ namespace game_logic {
             std::erase_if(actor.skills, [](const auto& skill) { return skill->origin == SkillOrigin::borrowed; });
         }
     }
+    void Game::inherit_idol(SeatId actor, const DeathSource& death) {
+        auto& owner = player(actor);
+        // Earlier dawn deaths can determine the allegiance of a player already announced dead.
+        if (owner.death_order && *owner.death_order <= death.reserved_order.value()) return;
+        const auto& idol = player(death.seat);
+        const bool exiled = death.cause == DeathCause::exile;
+        const auto previous_skills = owner.skills.size();
+        owner.faction = owner.winning_faction = exiled ? WOLF_FACTION : idol.faction;
+        owner.victory_group = exiled ? VictoryGroup::werewolf : idol.victory_group;
+        owner.copy_source = owner.selected_idol;
+        owner.observed_role = exiled ? RoleId::werewolf : idol.dealt_role;
+        if (exiled) {
+            owner.current_role = RoleId::werewolf;
+            grant_skill(actor, SkillId::self_destruct, SkillOrigin::role, {});
+        } else {
+            learn(actor, window(), InspectionReport{*owner.selected_idol, idol.dealt_role, owner.faction});
+            acquire_copy(actor, idol.dealt_role);
+        }
+        if (owner.faction == WOLF_FACTION) {
+            grant_skill(actor, SkillId::wolf_attack, SkillOrigin::role, {});
+            if (owner.availability != Availability::removed) update_wolf_knowledge();
+        }
+        for (auto index = previous_skills; index < owner.skills.size(); ++index)
+            owner.skills[index]->acquired_in_window = window();
+    }
     void Game::acquire_copy(SeatId actor, RoleId role) {
         const auto definition = std::find_if(definition_.roles.begin(), definition_.roles.end(), [role](const auto& entry) { return entry.id == role; });
         for (auto id : copied_skills(*definition)) {
@@ -146,7 +183,7 @@ namespace game_logic {
             for (const auto& [seat, identity] : seats_) {
                 (void)identity;
                 if (seat != actor && player(seat).faction == WOLF_FACTION)
-                    learn(actor, {seat, {}, WOLF_FACTION, state_.phase.window_id});
+                    learn(actor, window(), InspectionReport{seat, {}, WOLF_FACTION});
             }
     }
     void Game::finish_night_abilities() {

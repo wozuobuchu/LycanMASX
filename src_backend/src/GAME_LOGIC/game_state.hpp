@@ -5,6 +5,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string_view>
+#include <variant>
 #include <vector>
 
 #include "game_types.hpp"
@@ -60,6 +62,7 @@ namespace game_logic {
     struct SkillState {
         std::uint64_t instance_id{}; // Internal settlement order.
         std::uint64_t wire_id{};
+        std::optional<WindowId> acquired_in_window;
         RoleId origin_role = RoleId::invalid;
         SkillId skill_id = SkillId::invalid;
         SkillOrigin origin = SkillOrigin::role;
@@ -82,23 +85,43 @@ namespace game_logic {
         std::optional<std::uint16_t> expires_after_night;
         // Borrowed instances return their resource/history state through this internal weak link.
         std::weak_ptr<SkillState> borrowed_from;
+
+        /** @brief Check the first usable window for an inherited skill. @param window_id Window being evaluated. @return True once the acquisition window has closed, or for a skill with no such restriction. */
+        constexpr bool available_in_window(WindowId window_id) const noexcept {
+            return !acquired_in_window || *acquired_in_window < window_id;
+        }
     };
 
-    /** @brief Private information learned by one participant, not an outgoing snapshot. */
-    struct Knowledge {
+    struct InspectionReport {
         SeatId target{};
         std::optional<RoleId> observed_role;
         std::optional<FactionId> observed_faction;
-        WindowId learned_in{};
         std::optional<SeatId> paired_target{}; // A joint result never discloses either individual alignment.
         std::optional<bool> contains_wolf{};
     };
 
-    /** @brief Private attack information for a rescue window. An empty target means no ordinary wolf attack. */
-    struct WolfAttackKnowledge {
-        WindowId window_id{};
-        std::optional<SeatId> target;
-        SeatTargets targets; // All rescue-eligible attack selections, including amplification.
+    struct WitchWounds {
+        SeatTargets targets; // The exact opening disclosure, including an empty or amplified attack.
+    };
+    struct PrivateSkillUse {
+        std::string_view skill; // Immutable wire key from the skill definition.
+        std::uint64_t wire_id;
+        SkillOrigin origin;
+        std::optional<SeatId> granted_by;
+        SeatTargets selected_targets;
+        SeatTargets helpers;
+        std::string_view selected_skill;
+        Choice direction;
+    };
+    struct CooperativePoisonResult {
+        SeatId selected_target;
+        bool approved;
+    };
+    using PrivateReport = std::variant<InspectionReport, WitchWounds, PrivateSkillUse, CooperativePoisonResult>;
+    struct Knowledge {
+        WindowId learned_in;
+        std::uint16_t day, night;
+        PrivateReport report;
     };
 
     /**
@@ -114,7 +137,9 @@ namespace game_logic {
         LifeState life = LifeState::alive;
         Availability availability = Availability::present;
         DeathCause death_cause = DeathCause::none;
+        // A confirmed public follow sets an upper bound until earlier dawn hits settle.
         std::optional<std::uint64_t> death_order;
+        bool death_announced = false;
         bool death_at_night = false;
         bool role_revealed = false;
         bool can_vote = true;
@@ -137,7 +162,9 @@ namespace game_logic {
         // The original instance ID survives loan returns and distinguishes duplicate native skills.
         std::map<std::uint64_t, SkillSelectionHistory> borrowed_selections;
         std::vector<Knowledge> knowledge;
-        std::optional<WolfAttackKnowledge> wolf_attack_knowledge;
+
+        /** @brief Check the settled life and membership before applying a reserved death. @return True while still in play. */
+        constexpr bool in_play() const noexcept { return life != LifeState::eliminated && availability != Availability::removed; }
     };
 
     /** @brief Submitted vote and its weight at the current voting window. */

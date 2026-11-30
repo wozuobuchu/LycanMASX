@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { actionsFor, observation } from '../src/ai/turn.ts';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
@@ -29,6 +30,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
         }
         const host = new GameClient(url, settings);
         const players = [];
+        const recoveries = [], syncs = [];
         try {
             await host.connect('房主');
             const roomId = (await host.request('create_room')).room_id;
@@ -42,6 +44,18 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             await cmd(host, {action:'set_template', ...configuration});
             for (let seat = 0; seat < 6; ++seat) {
                 const p = new GameClient(url, settings); players.push(p);
+                if (seat===0) {
+                    const request=p.request.bind(p), recover=p.recover.bind(p);
+                    p.request=(op,...args)=>{
+                        if(op==='sync_events')syncs.push(p.feed?.pair?.room.game_id);
+                        return request(op,...args);
+                    };
+                    p.recover=(...args)=>{
+                        const task=recover(...args);
+                        recoveries.push(task);
+                        return task;
+                    };
+                }
                 await p.connect({display_name:'玩家' + seat, avatar:seat === 0 ? 255 : 0});
                 await join(p);
                 await cmd(p, {action:'sit', seat});
@@ -54,11 +68,15 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             const old = p.recordings;
             const history = () => old.history(game, stream);
             await until(async () => (await history()).some(e => e.event.event === 'card_dealt'));
+            await Promise.all(recoveries);
+            if(syncs.length)throw new Error('A complete live deal requested historical delivery during the opening discussion');
             const card = p.feed.pair.self.current_game.role;
             const credentials = p.credentials;
             p.disconnect();
             await p.connect(credentials);
             await until(() => p.feed?.pair?.room.running);
+            await Promise.all(recoveries);
+            if(!syncs.includes(game))throw new Error('Reconnection skipped event recovery');
             const restored = p.feed.pair.self;
             for (const client of [p, players[1]]) {
                 const board = client.feed.pair.room;
@@ -91,6 +109,21 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 !recent.slice(1).every((row,i) => row.stream === 'private' && row.event.seq === events[i+20].seq) ||
                 (await archive.history(game, stream)).length !== events.length + 1) throw new Error('Incorrect per-stream recording tail across rollover');
             const savedFrames = await old.snapshots(game, stream);
+            const frame=savedFrames.find(f=>f.room.running), window=frame.room.window_id;
+            for(const [version,bear] of [['10',false],['11',false],['12',true]]){
+                await fresh.snapshot({self:{...frame.self,version},room:{...frame.room,version,current_game:{...frame.room.current_game,bear_roared:bear}}});
+            }
+            const cut={self:{...frame.self,version:'11'},room:{...frame.room,version:'11'}};
+            const evidence=await fresh.windowEvidence(cut,window);
+            if(evidence.length!==1 || evidence[0].bearRoared!==false || evidence[0].version!=='10' ||
+                (await fresh.windowEvidence({...cut,self:{...cut.self,private_stream_id:newStream}},window)).length)
+                throw new Error('Snapshot recall crossed the decision version or private stream');
+            const note={window:'8',action:'vote',targets:[2],choice:'',stance:'根据 public#10 改投 2 号',publicSeq:'10',privateSeq:'1'};
+            await old.decision(game,stream,{outcome:'已受理',note});
+            for (let n=0; n<40; ++n) await old.decision(game,stream,{outcome:'等待'});
+            if ((await old.recentChoices(game,stream))[0]?.stance !== note.stance ||
+                (await old.recentChoices(game,newStream)).length || (await fresh.recentChoices(game,stream)).length)
+                throw new Error('Private AI stance crossed a stream or registration boundary');
             const bad = new GameClient(url, settings);
             await bad.connect('录像故障');
             await join(bad);
@@ -110,11 +143,27 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             await until(() => bad.recordingGap);
             const playable = (await cmd(bad, {action:'get_template'})).ok;
             bad.disconnect();
-            return [card === restored.current_game.role, stream === restored.private_stream_id, unique, stream !== newStream,
+            // Legacy recordings only stored the raw wire events. Read them back after reopening the archive.
+            const legacy=new Recordings(url,'legacy-wire',credentials.user_id,roomId);
+            await legacy.append({...artificial,stream:'public',events:[
+                {event:'death',seat:3,seq:'70'},
+                {event:'window_opened',window_id:window,seq:'71'},
+                {event:'card_revealed',seat:2,role:'seer',seq:'72'},
+                {event:'death',seat:2,seq:'73'},
+            ],water:'73',truncated:true});
+            const reopened=new Recordings(url,'legacy-wire',credentials.user_id,roomId);
+            const legacyRows=await reopened.history(game,stream);
+            return {legacyRows, frame, gap:(await reopened.checkpoint(game,stream)).gap, checks:[
+                card === restored.current_game.role, stream === restored.private_stream_id, unique, stream !== newStream,
                 (await old.history(game, newStream)).filter(e => e.event.event === 'card_dealt').length,
                 (await fresh.history(game, stream)).length, (await history()).length > 0, missing.gap, saved.cursor.private_seq,
-                playable, corrected.cursor.private_seq, savedFrames.some(pair => pair.self.current_game?.role === card)];
+                playable, corrected.cursor.private_seq, savedFrames.some(pair => pair.self.current_game?.role === card)]};
         } finally { host.disconnect(); for (const p of players) p.disconnect(); }
     }, server.url);
-    assert.deepEqual(results, [true, true, 1, true, 0, 1, true, true, '8', true, '5', true]);
+    assert.deepEqual(results.checks, [true, true, 1, true, 0, 1, true, true, '8', true, '5', true]);
+    const {frame,legacyRows,gap}=results;
+    const view=query=>JSON.parse(observation(frame,actionsFor(frame),legacyRows,gap,15000,query,''));
+    assert.equal(view('3号').historyGap,true);
+    assert.equal(view('public#70').recalled[0].event.observed_window,null);
+    assert.deepEqual(view('窗口'+frame.room.window_id).recalled.map(row=>row.event.seq),['71','72','73']);
 });

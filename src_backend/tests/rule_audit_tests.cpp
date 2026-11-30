@@ -51,7 +51,7 @@ namespace {
                     check(!match.alive(first) && !match.alive(second), "an unprotected poison target survived");
                     check(owned_skill(match, holder, key, gift_first ? "role" : "granted").at("remaining") == (repeat ? 1 : 0), "two poisons were spent on the same player in one night");
                 } else {
-                    const auto reports = match.self(holder).at("knowledge");
+                    const auto reports = match.inspections(holder);
                     check(reports.size() == (repeat ? 1u : 2u), "the seer received two reports for one player in the same night");
                 }
             }
@@ -240,7 +240,7 @@ namespace {
             if (seat == seer) continue;
             match.until("night_actions", "seer", night++);
             if (night == 3) {
-                const auto previous = match.self(seer).at("knowledge").front().at("target").get<SeatId>();
+                const auto previous = match.inspections(seer).front().at("target").get<SeatId>();
                 const auto action = match.self(seer).at("actions").front();
                 check(std::find(action.at("candidates").begin(), action.at("candidates").end(), previous) == action.at("candidates").end(), "checked seat still selectable");
                 check(submit(match, seer, UseSkill{{}, SkillId::inspect_alignment, SeatTargets{{previous}, 1}}).error == CommandError::invalid_target, "direct command rechecked a known seat");
@@ -250,7 +250,7 @@ namespace {
         match.until("night_actions", "wolves", night);
         match.tick();
         check(match.room().value("night_step", "") != "seer", "empty seer window was offered");
-        check(match.self(seer).at("knowledge").size() == match.seats.size() - 1, "repeat inspection produced a report");
+        check(match.inspections(seer).size() == match.seats.size() - 1, "repeat inspection produced a report");
     }
 
     void ineffective_explosion() {
@@ -340,7 +340,7 @@ namespace {
         match.until("night_actions", "seer", 2);
         match.use(seer, SkillId::inspect_alignment, target);
         match.tick();
-        const auto reports = match.self(seer).at("knowledge");
+        const auto reports = match.inspections(seer);
         check(reports.size() == 1 && reports.front().at("target") == target, "the seer must receive a report for the selected seat");
         const auto faction = reports.front().at("faction").get<FactionId>();
         check(faction == GOOD_FACTION, "unexpected inspection result");

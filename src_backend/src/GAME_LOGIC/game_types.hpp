@@ -15,7 +15,7 @@
 namespace game_logic {
     struct SkillState;
 
-    inline constexpr std::uint16_t MAX_GAME_ROUNDS = 64;
+    inline constexpr std::uint16_t MAX_GAME_ROUNDS = 16;
     inline constexpr std::size_t MIN_PLAYERS = 4;
     // Storage bound matching the existing room limit, not the active template's playing capacity.
     inline constexpr std::size_t MAX_PLAYERS = 16;
@@ -195,6 +195,8 @@ namespace game_logic {
         room_closed,         // Concurrent closure prevents further room gameplay operations.
         ambiguous_skill,     // More than one source matches the requested capability.
         message_too_large,   // Chat content exceeds its bounded wire budget.
+        role_not_in_deck,    // The selected role is absent from the applied deck.
+        stale_configuration, // The locked card belongs to an earlier lobby configuration.
         SIZE                 // Number of entries; not a valid value.
     };
 

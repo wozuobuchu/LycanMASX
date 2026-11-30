@@ -40,7 +40,7 @@
 {"op":"register","ok":true,"request_id":"1","user_id":"72057594037927938","token":"a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718","room_pending":false}
 ```
 
-成功后保存同一回执中的完整 `user_id` 和 `token`。服务端为每次注册生成 32 个随机字节，编码成 64 个小写十六进制字符，仅在注册成功时返回。重连样例中的两项凭据都应替换为本人的值。显示名为 **1–16 个解码后的 UTF-8 字节**，允许重复，保留空格和原 Unicode 编码。注册可附 `admin`、`bot`（布尔值，默认 false）和 `avatar`（0–255 的 JSON 整数）。省略头像时由客户端按 UID 选取。服务端签发的 UID 第 56、57、58 位分别表示临时身份、Bot、管理员；权限由会话服务授予。成员快照、冻结参赛名单和各频道聊天消息携带注册时选定的 `avatar`，编号 6–255 当前显示默认猫头鹰。
+成功后保存同一回执中的完整 `user_id` 和 `token`。服务端为每次注册生成 32 个随机字节，编码成 64 个小写十六进制字符，仅在注册成功时返回。重连样例中的两项凭据都应替换为本人的值。显示名为 **1–16 个解码后的 UTF-8 字节**，允许重复，保留空格和原 Unicode 编码。注册可附 `admin`、`bot`（布尔值，默认 false）和 `avatar`（0–255 的 JSON 整数）。省略头像时由客户端按 UID 选取。服务端签发的 UID 第 56、57、58 位分别表示临时身份、Bot、管理员；权限由会话服务授予。成员快照、冻结参赛名单和各频道聊天消息携带注册时选定的 `avatar`，前端公开头像编号为 0–29，省略时按 UID 从全部普通头像中选取。240–245 依次预留给 GPT、Claude、DeepSeek、Gemini、Qwen 和 Mistral，勾选「注册为 Bot」后可选用模型头像，取消勾选会保留已选编号。客户端按注册字段 `avatar` 显示头像，Bot 身份由 UID 标志表示。未分配编号显示猫头鹰。
 
 申请管理员要求 TCP 对端为 IPv4/IPv6 回环（含映射地址），可通过 `ssh -L` 转发到游戏服务的回环地址。有 Origin 时须为本机 HTTP(S) 前端，端口可以不同。带 `Forwarded`、`X-Forwarded-*`、`X-Forwarded`、`X-Real-IP` 或 `Via` 标记会被拒绝。同机反向代理须始终设置转发标记。注册成功后，其他设备可用现有凭据重连。
 
@@ -81,7 +81,9 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `kick_member` | 移出成员 | HOST 或 ADMIN，仅空闲房间 | `target_id: ID` | 普通回执。目标收到 `member_kicked`，自踢按 `member_left` 处理。 |
 | `force_kick` | 强制移出成员 | ADMIN，含对局中 | `target_id: ID` | 普通回执。局中永久离场按规则结算。 |
 | `force_abort` | 中止本局 | ADMIN | 无 | 普通回执。运行中的房间转空闲，清除准备，保留成员、席位和中止结果。在空闲房调用幂等成功。 |
-| `close_room` | 关闭房间 | HOST 或 ADMIN，可在局中 | 无 | 普通回执表示已请求关闭，成员随后收到 `room_closed` 并返回大厅。 |
+| `close_room` | 关闭房间 | 空闲时 HOST 或 ADMIN，局中仅 ADMIN | 无 | 普通回执表示已请求关闭，成员随后收到 `room_closed` 并返回大厅。 |
+
+普通房主在局中直接发送 `close_room` 得到 `room_running`。对局结束返回闲置大厅后恢复关房权限。
 
 管理员在大厅点击「关房」，同一连接依次发送一次 `switch_room` 和 `close_room`。目录照常刷新，丢回执或重连时均不重发。
 
@@ -134,6 +136,14 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 3. 房主看到 `start_requirements.satisfied:true` 且本人 `actions` 含 `start` 后，发送 `{"op":"game_request","request_id":"7","data":{"action":"start"}}`。收齐新局快照，分别显示公开棋盘和本人的底牌。六人场首个狼刀窗中，猎人可以看到倒计时，actions 可能为空。狼人用自己的 `use_skill` 描述取实例和候选提交。之后重复“应用双快照 → 显示私有 actions → 只发送选定参数”直至 idle 和 last_result 出现。
 4. 要在同一房间再开一局，重新准备。仅退出房间用 `leave_room`。注销身份用 `logout`。
 
+管理员点牌只在自己的标签页中选择。锁牌开局示例：
+
+```json
+{"op":"game_request","data":{"action":"start","locked_role":"seer","observed_version":"42"}}
+```
+
+服务端从请求会话确定发起人，牌组缺少该身份返回 `role_not_in_deck`，未入座返回 `spectator_forbidden`，普通房主或成员尝试锁牌返回 `forbidden`。提供的快照版本早于最近一次应用配牌或结算时返回 `stale_configuration`。这些失败保留座位和准备状态。每次成功应用配牌（包括相同配置）以及对局结算后，服务端向房内管理员发送 `{"event":"deck_reset","room_id":"0","version":"43"}`，重连时补送最近一次。这里的 `version` 是对应的房间快照序号。锁定的是早于该序号的牌时应清除选择。
+
 <a id="actions"></a>
 
 ## 房内动作
@@ -149,7 +159,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `spectate` | 退座观战 | 空闲时成员 | 无。释放座位并清本人准备，无需离房。 |
 | `ready` | 准备 | 空闲、在线、已入座成员 | 无。准备标志设为 true。 |
 | `unready` | 取消准备 | 空闲、在线、已入座成员 | 无。 |
-| `start` | 开始发牌 | 空闲时 HOST 或 ADMIN。所有游玩席均有人、在线且已准备 | 无。房主可在观战席操作。成功后读取新局双快照。 |
+| `start` | 开始发牌 | 空闲时 HOST 或 ADMIN。所有游玩席均有人、在线且已准备 | 默认随机发牌，房主可在观战席操作。目标房间内已入座的 ADMIN 可传 `locked_role`（身份 key），为本人保留一张该身份牌。可附点牌时已有的快照 `observed_version`（ID 串）检查期间是否重新应用配牌或结算。 |
 | `spectator_chat` | 房间聊天／观战聊天 | 空闲时在线成员。局中在线观战者及已完成本人出局流程的在线参赛者 | `text: string`。消息受众见下文。 |
 | `use_skill` | 使用技能 **局内** | 私有 `actions` 中获准的参赛者 | 必填 `skill_instance_id: ID, targets: Seat[]`。依动作可附 `selected_skill: string, helpers: Seat[]`。解析器也接受 `direction` 的两个方向值。当前巡猎从 `decision.choice` 提交。 |
 | `pass` | 放弃本窗剩余行动 **局内** | 夜间有可选机会且当前必选行动已完成者 | 无。展示用 `scope:"remaining"` 留在本地。已经提交的技能继续结算。 |
@@ -215,20 +225,21 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ## 牌组与房规
 
-载入预设的流程是读 `get_template(preset)`，取回 `configuration`，编辑后将其中的 `deck` 和 `rules` 原样平铺到 `data`，并指定 `action:"set_template"`。没有直接提交预设 key 的选板命令。新建房间默认使用 **12 人标准场**。建房成功后，公开快照 `room_snapshot` 中的 `preset_key` 为 `"standard"`，`player_count` 为 `12`，`configuration.deck` 为 `{"werewolf":4,"villager":4,"seer":1,"witch":1,"hunter":1,"fool":1}`，八项 `configuration.rules` 的初始值见下表。
+载入预设的流程是读 `get_template(preset)`，取回 `configuration`，编辑后将其中的 `deck` 和 `rules` 原样平铺到 `data`，并指定 `action:"set_template"`。没有直接提交预设 key 的选板命令。新建房间默认使用 **12 人标准场**。建房成功后，公开快照 `room_snapshot` 中的 `preset_key` 为 `"standard"`，`player_count` 为 `12`，`configuration.deck` 为 `{"werewolf":4,"villager":4,"seer":1,"witch":1,"hunter":1,"fool":1}`，九项 `configuration.rules` 的初始值见下表。
 
 下面的请求演示房主如何把默认标准场改成六人明牌场。
 
 ```json
-{"op":"game_request","request_id":"16","data":{"action":"set_template","deck":{"hunter":1,"seer":1,"villager":2,"werewolf":2},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
+{"op":"game_request","request_id":"16","data":{"action":"set_template","deck":{"hunter":1,"seer":1,"villager":2,"werewolf":2},"rules":{"victory":"eliminate_faction","sheriff":false,"sheriff_badge_explosion":"single","reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
 ```
 
-`deck` 是角色 key 到整数张数的对象。每种已选角色为 1–16 张，零张的角色直接省略。总数须为 4–16，至少各有一张初始好人牌和狼人牌。咒狐是独立阵营。以下八项房规全部必填。
+`deck` 是角色 key 到整数张数的对象。每种已选角色为 1–16 张，零张的角色直接省略。总数须为 4–16，至少各有一张初始好人牌和狼人牌。咒狐是独立阵营。以下九项房规全部必填。
 
 | `rules` 字段 | 新建房间的默认值（12 人标准场） | 允许值及中文含义 |
 | --- | --- | --- |
 | `victory` | `"eliminate_group"` | `eliminate_faction` 屠城（狼方消灭全部好人）。`eliminate_group` 屠边（消灭神职或平民中的一个有效组）。好人以全狼出局取胜。个人胜利和咒狐截胜以结算名单为准。 |
 | `sheriff` | `true` | 布尔值，启用警长竞选。 |
+| `sheriff_badge_explosion` | `"double"` | 普通自爆吞徽门槛。`single` 固定单爆，`double` 固定双爆。切换模板会载入模板默认值，编辑张数或关闭警长会保留所选值。发牌时冻结本局房规。 |
 | `reveal_eliminated_roles` | `false` | 布尔值，普通出局时公开角色。技能要求的公开翻牌另行发生。 |
 | `public_ballots` | `true` | 布尔值，公开有效投票的逐席票型。暗票仍公布裁定。 |
 | `first_night_attacks` | `true` | 首夜是否允许普通团队狼刀。狼鸦之爪的个人额外刀按自身解封条件判定。 |
@@ -236,7 +247,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `witch_self_save` | `"forbidden"` | `forbidden` 禁止自救，`first_night_only` 仅首夜，`allowed` 允许自救。 |
 | `guard_and_save` | `"die"` | `die` 同守同救出局，`survive` 同守同救存活。 |
 
-内置预设中，`six_player_open`（6人明牌场）改为屠城、关闭警长、出局亮牌。`animal_dream`（动物梦境）关闭首夜狼刀和首夜魅惑。其他预设沿用表中的八项房规。前端编辑现有房间时，发送 `{"op":"game_request","data":{"action":"get_template"}}`，用回执的 `configuration.rules` 填表。`set_template` 必须提交完整 `deck` 和全部八项 `rules`。遗漏其中一项会返回 `invalid_template`，并以 `field:"rules.<字段名>", reason:"missing_field"` 指出缺项。
+内置预设中，`six_player_open`（6人明牌场）改为屠城、关闭警长、固定单爆、出局亮牌。`animal_dream`（动物梦境）关闭首夜狼刀和首夜魅惑。三个 10 人预设均为屠边、固定单爆。10人骑士白狼王默认开启警长，10人觉醒孤独少女和10人奇迹商人默认关闭警长。12 人的觉醒孤独少女默认开启警长、固定双爆。`cursed_fox_crow`（咒狐乌鸦）启用警长、固定单爆，牌组中的咒狐可截胜。其他预设沿用表中的九项房规。前端编辑现有房间时，发送 `{"op":"game_request","data":{"action":"get_template"}}`，用回执的 `configuration.rules` 填表。`set_template` 必须提交完整 `deck` 和全部九项 `rules`。遗漏其中一项会返回 `invalid_template`，并以 `field:"rules.<字段名>", reason:"missing_field"` 指出缺项。
 
 有效配置变更会清除所有准备，超出新人数的座位转为观战。校验失败或等价提交保留准备状态。准备请求没有配置版本字段，可能在改板后按新配置生效。客户端收到配置变化时应重新展示规则和当前准备标记。
 
@@ -289,25 +300,34 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | 路径 | 类型、中文含义及显示条件 |
 | --- | --- |
 | `private_snapshot.user_id, seat` | 本人 ID 和当前房间座号（可为 null）。对局名单中本人的原座可不同。 |
+| `last_template_request` | 可选对象，含 `connection_id` 和 `request_id` 两个 ID 串，记录本人在当前成员资格下最近一次带请求号且成功的配牌操作。同房重连保留。丢回执时，用这两个 ID 核对原请求，再检查当前配牌和房规。 |
 | `actions[], chat, room_operations[]` | 当前房内动作描述、各频道读写权限、顶层管理操作。顶层操作每项含 `op`。踢人操作附 `target_ids: ID[]`。目标使用 `members[].user_id` 对应到名字。 |
 | `current_game, last_result` | 当局或上一局的本人视图。非参赛者、丢失原成员资格者相应值为 null。结算后转观战但保有原资格者仍可查看上局本人结果。 |
 | 本人对局的 `seat, game_id, role, dealt_role, faction` | 原参赛座号、对局 ID、当前角色、发到的底牌、当前阵营整数。角色可因规则变化。终局胜利结算另有 `winning_faction`。 |
 | `last_sequence` | 最后一次成功局内命令的 ID，尚未提交为 null。 |
 | `known_wolves, mutual_wolves` | 已知狼席及双向互认狼席，均为 Seat 数组。是否可以狼聊看当前动作。 |
+| `observed_role` | 本人拟态或继承后，身份查验所见的角色 key。真实阵营取 `faction`，原始牌取 `dealt_role`。 |
 | `idol, copy_source` | 崇拜目标和模仿来源，分别为 Seat 或 null。 |
 | `skills[]` | 每项含 `skill_instance_id: ID, skill: string, source: object, remaining: 整数或null, used_targets: Seat[], previous_targets: Seat[], last_used_night: 整数或null, enhanced: boolean`。次数 null 表示无整局次数上限。实例存在即可展示，能否操作以 actions 为准。 |
 | `source` | 含 `origin`，可选来源座号 `seat`。取值为 `role` 原生、`granted` 受赠、`copied` 模仿、`template_specific` 板型提供、`borrowed` 借用。 |
-| `knowledge[]` | 每条含 `target: Seat, window_id: ID`。单人查验另有 `role` 或 `faction`，联合查验有 `paired_target: Seat, contains_wolf: boolean`。结果标记玩家原选的座号。实际效果可受换位或反射影响。 |
+| `knowledge[]` | 本人本局的私有报告，按产生顺序保留。每条带 `window_id, day, night`，各类内容见下表。 |
 | `team_attack_target` | 当前仍有法老之蛇资格者在锁刀后获得此私有字段。座号表示实际团队刀口（含被保护者），null 表示空刀，字段缺失表示本快照未提供此信息。 |
 | `rescue_targets` | 可选 Seat 数组。女巫药剂窗显示本人在开窗时获知的刀口，实际用药范围见本人动作。炼金救援窗仅对当前答复者显示，与本人 `decision.candidates` 一致；没有可救目标时跳过炼金窗口。其他人的快照省略此字段。 |
 | `wolf_attack_votes` | 可选数组。普通狼刀窗口内，具有存活互认队友时可见队友的 `{seat,target}`。target 为 Seat 或 null（明确放弃）。未行动者没有记录。无记录时数组可空，失去资格或换窗后省略。本人选择看 submitted。 |
 | `submitted[]` | 局中本人本窗的已提交项。夜间技能含 `action:"use_skill", skill, targets`，依实例可附 `source, skill_instance_id, selected_skill, helpers`。放弃含 `action:"pass", scope:"remaining"`。选票为 `action:"vote", target`。协作答复为 `action:"decision", decision_id, choice`。切窗清除旧提交面板。 |
 
+| 私有报告 | 字段与含义 |
+|---|---|
+| 本人技能选择（`kind: "skill_choice"`） | 服务端接受主动技能或技能决策时，记录 `skill, skill_instance_id, source, targets`。无目标技能保留空数组。按技能附加原选协助座号 `helpers`、赠予的 `selected_skill` 或巡猎 `direction`。狼刀记录本人投刀。换位、反射、保护或后续改选均保留当时的选择。 |
+| 查验及身份报告 | `target` 与 `role` 或 `faction`，或联合报告的 `target, paired_target, contains_wolf`。查验按原选座号返回法官给出的结果，与提交记录分别保存。 |
+| 女巫刀口（`kind: "witch_wounds"`） | 有解药知情资格时，在药剂开窗记录当时可见的刀口 `targets`。空数组表示空刀，多刀时保留所有获知座号。 |
+| 协作毒药裁定（`kind: "cooperative_poison_result"`） | 完成答复结算后，提议者获得原选施毒座号 `target` 和是否全员批准 `approved`。个人答复仍仅答复者可见。 |
+
 `previous_targets` 记录上次结算时原选的席位，包括因隐藏条件落空的选择。`used_targets` 记录逐目标限次技能已生效的原选席位。协作毒在全员同意并施毒后才登记原选施毒座位的限次或冷却。本人因逐座限次、同夜重复或连续夜晚限制而禁选的座位会从候选中移除，直接提交返回 `invalid_target`。换位或反射使多个合法选择命中同一人时，各自生效。借牌时判重记录的归属待定，当前再次借用同一原技能会沿用借用者自己的选座记录。
 
 普通狼刀选择或明确放弃会更新本人及存活互认队友。个人票、其他夜间技能及协作答复通常只更新本人。切窗、公开候选变化、成员变更和终局会更新全房。
 
-**结算页。** 读公开 `last_result.outcome.event = "game_ended"`。原因 `victory` 为正常胜利，含 `winning_factions: 整数[], winning_players: ID[], cards: {seat,user_id,role}[]`，此处 role 是发牌时的底牌。以本人 ID 是否在 `winning_players` 中判断个人胜负。第 64 回合结束仍无胜方时，`round_limit_draw` 附底牌和两个空的胜者列表。其他原因仅附原因码：`administrator_abort` 管理员中止、`room_closed` 房间关闭、`no_participants` 全部参赛成员离开、`resource_failure` 服务端结算失败。关房会另行解除成员绑定，前端应能直接返回大厅。
+**结算页。** 读公开 `last_result.outcome.event = "game_ended"`。原因 `victory` 为正常胜利，含 `winning_factions: 整数[], winning_players: ID[], cards: {seat,user_id,role}[]`，此处 role 是发牌时的底牌。以本人 ID 是否在 `winning_players` 中判断个人胜负。第 16 回合结束仍无胜方时，`round_limit_draw` 附底牌和两个空的胜者列表。其他原因仅附原因码：`administrator_abort` 管理员中止、`room_closed` 房间关闭、`no_participants` 全部参赛成员离开、`resource_failure` 服务端结算失败。关房会另行解除成员绑定，前端应能直接返回大厅。
 
 ### 实际双快照示例
 
@@ -316,7 +336,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 ```json
 {
   "capacity": 16,
-  "configuration": {"deck":{"hunter":1,"seer":1,"villager":2,"werewolf":2},"rules":{"first_night_attacks":true,"first_night_charm":true,"guard_and_save":"die","public_ballots":true,"reveal_eliminated_roles":true,"sheriff":false,"victory":"eliminate_faction","witch_self_save":"forbidden"}},
+  "configuration": {"deck":{"hunter":1,"seer":1,"villager":2,"werewolf":2},"rules":{"first_night_attacks":true,"first_night_charm":true,"guard_and_save":"die","public_ballots":true,"reveal_eliminated_roles":true,"sheriff":false,"sheriff_badge_explosion":"single","victory":"eliminate_faction","witch_self_save":"forbidden"}},
   "current_game": null,
   "event": "room_snapshot",
   "free_seats": [0,1,2,3,4,5],
@@ -372,7 +392,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
   "public_seq": "1",
   "remaining_ms": 59882,
   "room_id": "0",
-  "room_operations": [{"op":"leave_room"},{"op":"close_room"}],
+  "room_operations": [{"op":"leave_room"}],
   "seat": 0,
   "user_id": "72057594037927938",
   "version": "25",
@@ -400,7 +420,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 **夜间子窗中文名。** 按板型从下列顺序中选用：`exchange` 换位、`fear` 恐惧／封锁、`devour` 吞噬、`redirect` 反射、`modifiers` 增幅／削弱、`idol` 崇拜、`copy` 模仿、`grant` 授予、`transfer` 转爪、`dream` 摄梦、`guard` 保护、`bindings` 绑定、`mist` 迷雾、`wolves` 狼刀、`extra_attack` 额外袭击、`seer` 查验、`hunt` 狩猎、`witch` 药剂。空步骤直接结算，最后一项合法机会完成或跳过即切窗。按钮和候选以本人快照为准。
 
-**默认时限。** 每个夜间行动窗 60 秒。报名、投票、独立决策和协作窗口通常 45 秒。普通发言、PK 和通常遗言 150 秒。警长普通发言 180 秒。普通自爆遗言 60 秒。投票超时按弃权处理，警徽移交超时销毁，方向超时默认顺时针，当前发言超时结束。必选的摄梦／首夜崇拜在满足使用条件时可随机补选。警长报名可在收齐前改选，最后一席表态即切窗。协作没有邀请时跳过，全部有效答复到齐即结算。临时断线待办保留至原截止，永久离场立即重算。重连以最新窗口和本人 actions、submitted 为准。新窗口从实际切换时刻计时，前端显示服务端的 `remaining_ms`。
+**默认时限。** 每个夜间行动窗 75 秒。报名、投票、独立决策和协作窗口通常 60 秒。普通发言、PK 和通常遗言 180 秒。警长普通发言 210 秒。普通自爆遗言 75 秒。投票超时按弃权处理，警徽移交超时销毁，方向超时默认顺时针，当前发言超时结束。必选的摄梦／首夜崇拜在满足使用条件时可随机补选。警长报名可在收齐前改选，最后一席表态即切窗。协作没有邀请时跳过，全部有效答复到齐即结算。临时断线待办保留至原截止，永久离场立即重算。重连以最新窗口和本人 actions、submitted 为准。新窗口从实际切换时刻计时，前端显示服务端的 `remaining_ms`。
 
 <a id="events"></a>
 
@@ -433,10 +453,11 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `card_revealed` | 公开 | `seat, role`。该席翻牌，role 为角色 key。 |
 | `public_skill_used` | 公开 | `window_id, skill, actor: Seat, targets: Seat[]`。`duel/self_destruct_attack/shoot/awakened_shoot` 带公开指定席。`self_destruct/patrol/restart_vote/retaliate_against_voters/exile_immunity/awakened_exile_immunity` 及白猫的 `delay_elimination` 目标为空。亮牌与出局分别由相应事件公布。 |
 | `ballots` | 公开票型生效时 | `window_id, kind, round, votes[]`。每票含 `seat, target: Seat或null, submission, weight`。pending 未提交、abstained 弃权或因投票人、所投目标永久离场而失效、cast 已投。未提交票结算按弃权。weight 是整数权重单位，普通票 2，警长放逐票 3（相当于 1.5 张普通票）。 |
+| `crow_votes_added` | 公开，含暗票 | 放逐计票时每个有效加票目标一条，含 `window_id, round, target, extra_votes`（普通票张数），只公布目标及合计。 |
 | `vote_result` | 公开，含暗票 | `window_id, kind, round, result, seats: Seat[]`。elected 当选、exile_selected 选出放逐对象（各一席），pk 进入 PK（多席），no_sheriff 无警长、no_exile 无放逐（空数组）。免死等后续结算仍可能改变最后生死。 |
 | `badge_changed` | 公开 | `window_id, previous, holder, reason`。新旧持有人为 Seat 或 null。elected 当选、transferred 移交、discarded 主动弃徽、timeout 超时、departure 离场、lost_vote_right 失去票权、unclaimed 无人当选、election_cancelled 选举取消。 |
 | `card_dealt` | 仅本人 | `role`，初始底牌。 |
-| `knowledge` | 仅本人 | `target, window_id`，另有 `role/faction` 或 `paired_target/contains_wolf`。显示查验报告。 |
+| `knowledge` | 仅本人 | 字段与本人快照中的 `knowledge[]` 条目一致。 |
 | `chat` | 按频道 | `channel, sender: ID, text, room_id`。公开发言／狼聊还有 `seat, game_id, window_id`。局中观战聊天只追加 game_id。公开发言进公开流，狼聊、协作和局中观战进各自私有流。协作消息带 decision_id。 |
 | `game_ended` | 公开 | 同公开 `last_result.outcome` 的字段，并带本流 seq。 |
 
@@ -554,6 +575,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `sun_devouring_maid` | 蚀日侍女 | 狼人 | `wolf_attack`、`devour_skill` |
 | `magician` | 魔术师 | 好人 | `exchange_targets` |
 | `miracle_merchant` | 奇迹商人 | 好人 | `grant_skill` |
+| `crow` | 乌鸦 | 好人 | `crow_curse` |
+| `awakened_lonely_maiden` | 觉醒孤独少女 | 好人 | `choose_idol` |
 | `lonely_maiden` | 孤独少女 | 好人 | `choose_idol` |
 | `mirror_maiden` | 魔镜少女 | 好人 | `inspect_role` |
 | `awakened_hidden_wolf` | 觉醒隐狼 | 狼人 | `wolf_attack`、`copy_skill` |
@@ -580,7 +603,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | 技能 key | 中文短名 | 交互方式 | 玩家看到的含义 |
 | --- | --- | --- | --- |
 | `wolf_attack` | 狼刀 | 主动技能 | 投一名夜袭目标，团队在关窗时结算。 |
-| `self_destruct` | 自爆 | 主动技能 | 在允许的发言窗亮牌、自爆并打断当日流程。 |
+| `self_destruct` | 自爆 | 主动技能 | 在允许的发言窗亮牌、自爆并打断当日流程。警上及警选 PK 发言期间，依本局 `sheriff_badge_explosion` 裁定。单爆时第一次有效普通自爆即吞徽，双爆时第一次推迟警选到次日，累计第二次吞徽。 |
 | `inspect_alignment` | 查验阵营 | 主动技能 | 私下获知所选座位的查验阵营。 |
 | `inspect_role` | 查验身份 | 主动技能 | 私下获知实际受术者的展示身份。每名持有人用同一原技能对每个原选座号限验一次。 |
 | `antidote` | 解药 | 主动技能 | 从本人可救刀口中选目标，自救资格取决于房规。 |
@@ -588,7 +611,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `shoot` | 开枪 | 决策响应 | 在允许的死亡响应窗口指定目标。 |
 | `protect` | 守护 | 主动技能 | 守护一席抵挡普通刀，目标冷却和同守同救按规则处理。 |
 | `exile_immunity` | 放逐免死 | 自动触发 | 首次实际放逐时翻牌存活并失去票权。 |
-| `self_destruct_attack` | 自爆带人 | 主动技能 | 自爆并公开指定带走的目标。 |
+| `self_destruct_attack` | 自爆带人 | 主动技能 | 自爆并公开指定带走的目标。警上及警选 PK 发言期间，有效自爆带人一律立即吞警徽。 |
 | `duel` | 决斗 | 主动技能 | 公开挑战一席，按对方阵营结算。 |
 | `dream` | 摄梦 | 主动技能 | 在可用窗口指定梦游者。连续两夜的选择会影响结算。 |
 | `charm` | 魅惑 | 主动技能 | 绑定一席，满足条件时随施术者出局。 |
@@ -610,7 +633,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `devour_skill` | 吞噬技能 | 主动技能 | 借用一席的适用原生能力，黎明归还。 |
 | `exchange_targets` | 交换座位目标 | 主动技能 | 选择不同的两席，影响后续夜间技能的实际指向。 |
 | `grant_skill` | 赠予技能 | 主动技能 | 选择受赠席和赠予的技能种类。 |
-| `choose_idol` | 选择崇拜对象 | 主动技能 | 首夜选择一席，影响个人胜负。 |
+| `crow_curse` | 乌鸦诅咒 | 主动技能 | 每晚可在绑定窗选一席（含本人）或放弃，连续晚禁同一原座。次日有效放逐轮按实际目标匿名加一张普通票。 |
+| `choose_idol` | 选择崇拜对象 | 主动技能 | 首夜选择其他一席。普通少女跟随个人胜负，觉醒少女在偶像实际出局时继承或变狼。 |
 | `copy_skill` | 模仿 | 主动技能 | 选择一席拟态，按其底牌取得对应能力。 |
 | `awakened_exile_immunity` | 觉醒放逐免死 | 自动触发 | 放逐时翻牌免死，与秘密之身共享资源。 |
 | `enslave` | 设置夜仆 | 主动技能 | 选择其他一席作为夜仆。 |
@@ -630,7 +654,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ### 内置预设
 
-将下列 key 作为 `get_template` 的 `preset` 参数即可读取配牌和八项房规。自定义房显示名为“自定义”，`preset_key:null`。读取它时省略 preset。
+将下列 key 作为 `get_template` 的 `preset` 参数即可读取配牌和九项房规。自定义房显示名为“自定义”，`preset_key:null`。读取它时省略 preset。
 
 | 预设 key | 中文名 | 游玩席 |
 | --- | --- | --- |
@@ -661,3 +685,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `cloud_investigation` | 云端探查 | 12 |
 | `salon_night` | 沙龙之夜 | 12 |
 | `six_player_open` | 6人明牌场 | 6 |
+| `awakened_lonely_maiden` | 10人觉醒孤独少女 | 10 |
+| `twelve_awakened_lonely_maiden` | 觉醒孤独少女 | 12 |
+| `cursed_fox_crow` | 咒狐乌鸦 | 12 |
+| `ten_knight_white_wolf_king` | 10人骑士白狼王 | 10 |
+| `ten_miracle_merchant` | 10人奇迹商人 | 10 |

@@ -77,6 +77,8 @@ namespace game_logic {
         Choice direction = Choice::none;
         // The originating effect may settle during a later public window.
         bool at_night = false;
+        // A zero-vote mist attack has a team effect but no personal use.
+        bool automatic_team_attack = false;
     };
 
     /**

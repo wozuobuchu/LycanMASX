@@ -14,6 +14,7 @@
 # Drogon upload storage and temporary cache.
 /uploads/
 /src_backend/uploads/
+/src_frontend/uploads/
 
 # Developer-specific CMake presets and IDE state.
 /CMakeUserPresets.json

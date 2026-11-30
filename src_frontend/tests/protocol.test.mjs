@@ -3,7 +3,7 @@ import test from 'node:test';
 import { requestSettings } from '../request-settings.mjs';
 import { Connection } from '../src/protocol/connection.ts';
 import { GameClient } from '../src/protocol/client.ts';
-import { serverAddress } from '../src/protocol/servers.ts';
+import { saveIdentity, serverAddress, storedIdentity } from '../src/protocol/servers.ts';
 import { RoomFeed } from '../src/protocol/feed.ts';
 import { compareSeq, isId } from '../src/protocol/messages.ts';
 
@@ -15,12 +15,51 @@ test('server selection accepts canonical IPv4, IPv6 and DNS endpoints', () => {
     for (const port of ['','0','65536','2e2']) assert.throws(() => serverAddress('localhost',port,false));
 });
 
+test('hosted profiles keep their own credentials when a restarted server reuses a user ID', t => {
+    const entries = new Map();
+    const original = Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    const storage = {
+        get length() { return entries.size; },
+        key: i => [...entries.keys()][i] ?? null,
+        getItem: key => entries.get(key) ?? null,
+        setItem: (key, value) => entries.set(key, value),
+        removeItem: key => entries.delete(key),
+    };
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:storage});
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis,'sessionStorage',original);
+        else delete globalThis.sessionStorage;
+    });
+    const endpoint = 'ws://local/ws/game';
+    const old = {user_id:'1', token:'a'.repeat(64), recordingKey:'first'};
+    const next = {...old, token:'b'.repeat(64), recordingKey:'second'};
+    // A unique pointer written by the previous release still recovers its original recording.
+    const pointer = profile => JSON.stringify(['lycan:bot',endpoint,profile]);
+    const legacy = JSON.stringify(['lycan:bot-session',endpoint,old.user_id]);
+    sessionStorage.setItem(pointer('A'),old.user_id);
+    sessionStorage.setItem(legacy,JSON.stringify(old));
+    saveIdentity(endpoint,next,'B');
+    assert.deepEqual(storedIdentity(endpoint,'A'),old);
+    assert.deepEqual(storedIdentity(endpoint,'B'),next);
+    saveIdentity(endpoint,null,'A');
+    assert.deepEqual(storedIdentity(endpoint,'B'),next);
+
+    // An already ambiguous legacy record cannot authenticate either profile.
+    sessionStorage.setItem(pointer('X'),old.user_id);
+    sessionStorage.setItem(pointer('Y'),old.user_id);
+    sessionStorage.setItem(legacy,JSON.stringify(old));
+    assert.equal(storedIdentity(endpoint,'X'),null);
+    saveIdentity(endpoint,null,'X');
+    assert.equal(storedIdentity(endpoint,'Y'),null);
+    assert.deepEqual(storedIdentity(endpoint,'B'),next);
+});
+
 test('paired and paginated feed preserves private scope, water and UTF-8', () => {
     assert.ok(isId('18446744073709551615'));
     assert.deepEqual(['0','1','18446744073709551615'].sort(compareSeq),['18446744073709551615','0','1']);
     for (const invalid of ['01', '18446744073709551616', 0, null]) assert.equal(isId(invalid), false);
     const feed = new RoomFeed('0', '1');
-    const stamp = {room_id: '0', game_id: '0', version: '18446744073709551615', public_seq: '1', remaining_ms: 3000};
+    const stamp = {room_id: '0', game_id: '0', window_id:'1', version: '18446744073709551615', public_seq: '1', remaining_ms: 3000};
     const room = {...stamp, event: 'room_snapshot', members: [], configuration: {}};
     const self = {...stamp, event: 'private_snapshot', user_id: '1', private_stream_id: '3', private_seq: '1', actions: [], chat: {}, value: '查验🐺'};
     const json = JSON.stringify(self);
@@ -48,6 +87,39 @@ test('paired and paginated feed preserves private scope, water and UTF-8', () =>
         if (restored) assert.equal(restored.value.length,190000);
         else assert.ok(start+1600<large.length);
     }
+});
+
+test('paired permissions and the most recent clock survive out-of-order delivery', t => {
+    let now = 100;
+    t.mock.method(performance,'now',()=>now);
+    const feed = new RoomFeed('0','1');
+    const stamp = {room_id:'0',game_id:'2',window_id:'4',public_seq:'0',private_stream_id:'3'};
+    const clock = (version, remaining_ms, fields={}) => feed.calibrate({...stamp,version,remaining_ms,...fields});
+    const publish = (version, remaining_ms, fields={}) => {
+        const frame = {...stamp,version,remaining_ms,...fields};
+        feed.snapshot({...frame,event:'room_snapshot',members:[],configuration:{}});
+        feed.snapshot({...frame,event:'private_snapshot',user_id:'1',private_seq:'0',actions:[],chat:{}});
+    };
+    publish('10',30000);
+    clock('13',500);
+    now += 100;
+    clock('12',24000);
+    publish('11',29000);
+    assert.equal(feed.pair.room.version,'11');
+    assert.equal(feed.deadline,600,'older timing must not reopen the window');
+    now += 100;
+    clock('13',500);
+    assert.equal(feed.deadline,600,'duplicate delivery must not restart the clock');
+    clock('16',800,{window_id:'5'});
+    assert.equal(feed.deadline,600,'the next window clock does not change current permissions');
+    now += 200;
+    publish('15',20000,{window_id:'5'});
+    assert.equal(feed.deadline,1100,'the new pair uses time already elapsed since calibration');
+    clock('19',1,{private_stream_id:'9',window_id:'5'});
+    publish('17',2000,{window_id:'5'});
+    assert.equal(feed.deadline,2500);
+    publish('18',null,{window_id:'5'});
+    assert.equal(feed.deadline,null,'settlement can retain the same window ID');
 });
 
 test('missing page requests a fresh pair and manual recovery observes the configured retry budget', async t => {
@@ -80,8 +152,107 @@ test('missing page requests a fresh pair and manual recovery observes the config
     client.disconnect();
 });
 
+test('hosted decisions wait for missing opening history and each announced window’s paired permissions', async t => {
+    let socket;
+    const syncs = Array.from({length:3}, () => Promise.withResolvers());
+    const snapshotRequested = Promise.withResolvers();
+    const stamp = {room_id:'0',game_id:null,version:'1',public_seq:'0',remaining_ms:null};
+    let syncCount = 0;
+    const deliver = fields => socket.onmessage({data:JSON.stringify(fields)});
+    const original = globalThis.WebSocket;
+    t.after(() => { globalThis.WebSocket = original; });
+    globalThis.WebSocket = class {
+        constructor() {
+            socket = this;
+            queueMicrotask(() => deliver({event:'hello',connection_id:'1',max_message_bytes:8192,max_chat_bytes:2048,max_chat_codepoints:500}));
+        }
+        send(text) {
+            const {op,request_id} = JSON.parse(text);
+            const after_version = ['sync_events','room_snapshot'].includes(op) ? stamp.version : undefined;
+            queueMicrotask(() => {
+                deliver({op,request_id,ok:true,user_id:'1',token:'a'.repeat(64),room_id:'0',after_version});
+                if (op === 'sync_events') syncs[syncCount++]?.resolve();
+                if (op === 'room_snapshot') snapshotRequested.resolve();
+            });
+        }
+        close() {}
+    };
+    const client = new GameClient('ws://fixture',{timeout:60,retries:2});
+    await client.connect('托管席');
+    t.after(() => client.disconnect());
+    const cursor = {game_id:'2',private_stream_id:'3',public_seq:'1',private_seq:'0'};
+    client.recordings = {snapshot:async()=>{}, checkpoint:async()=>({cursor,gap:false}),append:async()=>({gap:false,needsSync:false})};
+    const room = () => deliver({...stamp,event:'room_snapshot',running:stamp.game_id!==null,members:[],configuration:{}});
+    const hand = () => deliver({...stamp,event:'private_snapshot',user_id:'1',private_stream_id:'3',private_seq:'1',actions:[],chat:{}});
+    const publish = () => { room(); hand(); };
+    const batch = (event,stream,fields={}) => deliver({...stamp,event,stream,water:'1',events:[],
+        ...(stream==='private' ? {private_stream_id:'3'} : {}),...fields});
+    publish();
+    Object.assign(stamp,{game_id:'2',window_id:'4',version:'2',public_seq:'1',remaining_ms:30000});
+    publish();
+    await syncs[0].promise;
+    assert.equal(client.historyPending,true,'a missing private opening event requires replay even on a continuous connection');
+    stamp.version='3';
+    batch('sync_batch','public');
+    batch('sync_batch','private',{private_stream_id:'99'});
+    publish();
+    assert.equal(client.historyPending,true,'a fresh pair alone cannot replace a missing private replay');
+    await syncs[1].promise;
+    batch('sync_batch','private');
+    assert.equal(client.historyPending,true,'a retry cannot reuse the public replay from a previous read');
+    await syncs[2].promise;
+    stamp.version='4';
+    batch('sync_batch','public');
+    assert.equal(client.historyPending,true);
+    batch('sync_batch','private',{events:[{event:'card_dealt',seq:'1',role:'seer'}]});
+    assert.equal(client.historyPending,true,'both batches still need their paired snapshot');
+    publish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(client.historyPending,false);
+    assert.equal(syncCount,3);
+    assert.equal(client.notice,'');
+    stamp.version='5';
+    batch('event_batch','public',{events:[{event:'chat',seq:'2',text:'本窗发言'}]});
+    assert.equal(client.historyPending,false,'ordinary same-window evidence can arrive ahead of a snapshot');
+    Object.assign(stamp,{version:'6',window_id:'5'});
+    batch('event_batch','public',{events:[{event:'window_opened',seq:'3',window_id:'5'}]});
+    assert.equal(client.historyPending,true);
+    Object.assign(stamp,{version:'5',window_id:'4'});
+    publish();
+    assert.equal(client.historyPending,true,'an intervening old-window snapshot cannot restore its actions');
+    Object.assign(stamp,{version:'6',window_id:'5'});
+    deliver({...stamp,event:'calibration',private_stream_id:'3',version:'8'});
+    publish();
+    assert.equal(client.historyPending,false,'the playable pair can precede a calibration for its own window');
+    Object.assign(stamp,{version:'9',window_id:'6'});
+    room();
+    assert.equal(client.historyPending,true,'a newer public half cannot grant its predecessor permission');
+    hand();
+    assert.equal(client.historyPending,false);
+    Object.assign(stamp,{version:'10',window_id:'7'});
+    deliver({...stamp,event:'calibration',private_stream_id:'3'});
+    assert.equal(client.historyPending,true,'a calibration can be the first notice of a new window');
+    publish();
+    assert.equal(client.historyPending,false);
+    stamp.version='11';
+    batch('event_batch','public',{events:[{event:'game_ended',seq:'4'}]});
+    assert.equal(client.historyPending,true,'settlement can reuse the last window ID');
+    publish();
+
+    client.settings.retries = 0;
+    const exhausted = client.recover();
+    await snapshotRequested.promise;
+    assert.equal(client.historyPending,true,'a missing whole delivery still requires fresh permissions');
+    stamp.version='12';
+    publish();
+    await exhausted;
+    assert.equal(syncCount,4,'zero extra retries permits one sync read');
+    assert.equal(client.historyPending,false);
+    assert.equal(client.notice,'timeout','the seat can proceed with a visible history gap');
+});
+
 test('request timers are per send, detached from pushes and retry budget', async t => {
-    assert.deepEqual(requestSettings({}), {timeout: 5000, retries: 2});
+    assert.deepEqual(requestSettings({}), {timeout: 6000, retries: 2});
     assert.equal(requestSettings({VITE_GAME_REQUEST_MAX_RETRIES: '0'}).retries, 0);
     for (const value of ['0', '-1', '3.5', ' ']) assert.throws(() => requestSettings({VITE_GAME_REQUEST_TIMEOUT_MS: value}), /VITE_GAME_REQUEST_TIMEOUT_MS/);
     const original = globalThis.WebSocket;

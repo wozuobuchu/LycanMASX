@@ -9,16 +9,18 @@
 1. 发送 `{"op":"register","display_name":"玩家"}`。保存成功回执中的 `user_id` 与 `token`，二者用于重连。服务端只在注册回执中返回 64 个小写十六进制字符的随机凭据。可选 `admin/bot` 为布尔值，`avatar` 为 0–255 整数；管理员注册与 UID 标志见[身份协议](../../BACKEND_PROTOCOL.md)。注册请求含 token 将返回 `invalid_request`。
 2. 发送 `{"op":"list_rooms"}` 获取约每秒刷新的大厅预览。`display_name` 是当前已认证玩家的注册昵称，`capacity` 为公共成员上限 16。`room_ids/member_counts/seated_counts/spectator_counts/player_counts/preset_keys/running/join_states/free_seat_masks` 各列按同一下标取值。`free_seat_masks[i]` 为 0–65535 的 JSON 整数，第 n 位为 1 表示零基游玩席 n 为空。`player_counts[i]` 以外的高位为零。`member_counts` 包含宽限期内的断线成员。内置模板用 `preset_keys` 映射中文名，自定义模板取 null。成员已满为 `full`，未满、空闲且有游玩空座为 `seatable`，其余为 `spectate_only`。选定条目后发送 `{"op":"switch_room","room_id":"0"}`。选房未命中清空旧选择并返回 `room_unavailable`。
 3. 发送 `{"op":"join_room"}`，等到带 `room_id` 的成功回执后读取两份快照。新成员先观战。创建者自动入房。每个房间最多 16 名成员，离线保留资格的成员也占名额。
-4. 从本人快照的 `actions` 选择动作。房内成员通过 `template_catalog` 读取 48 个角色和 27 个预设的 key、名称。按 `sit.seats` 选择座号，随后发送 `ready`。全部游玩席在线且准备后，房主收到 `start`。正常结束后准备状态清零，成员可以更换席位、模板或再次准备。
+4. 从本人快照的 `actions` 选择动作。房内成员通过 `template_catalog` 读取 50 个角色和 32 个预设的 key、名称。按 `sit.seats` 选择座号，随后发送 `ready`。全部游玩席在线且准备后，房主收到 `start`。正常结束后准备状态清零，成员可以更换席位、模板或再次准备。
 
 ```json
-{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":2,"villager":2,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
+{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":2,"villager":2,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"sheriff_badge_explosion":"single","reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
 {"op":"game_request","data":{"action":"sit","seat":0}}
 {"op":"game_request","data":{"action":"ready"}}
 {"op":"game_request","data":{"action":"start"}}
 ```
 
 选中后的房间可能已经关闭或满员，`join_room` 分别返回 `room_closed` 或 `room_full`，前端重新拉取目录。运行中的房间仍可加入观战。恢复有效成员资格可进入满房。普通成员在房内调用 `list_rooms` 或 `switch_room` 返回 `already_in_room`，其原成员绑定继续有效。普通成员离房或被踢后重新从目录选房，再发起新的入房申请。
+
+已入座的 ADMIN 开局可附 `locked_role` 锁定本人的身份。可选 `observed_version` 引用选牌时的普通快照；管理员收到 `deck_reset` 通知时丢弃更早的选择。模板重应用及结算均触发，重连补送最近一次。
 
 可信 ADMIN 可以在 A 房选定 B 房，`kick_member/force_kick/close_room/force_abort` 和 `template_catalog/get_template/set_template/start` 使用 B。聊天、局内动作、快照、同步、离房使用 A。入队时固定目标。创建和重连直接绑定房间句柄。
 
@@ -80,7 +82,7 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 | `get_template` | 可选 `preset` 字符串 | `configuration`。指定 key 读取预设，省略读取房间当前配置 |
 | `set_template` | 完整 `deck`、`rules` | `configuration`，可复制到另一间房。准备期房主或管理员可写 |
 
-`deck` 是从角色 key 到正整数张数的对象。总数为 4–16，至少一张好人牌和一张狼人牌。上面的六人例子给出了全部必填房规。`victory` 为 `eliminate_faction`（屠城）或 `eliminate_group`（屠边）；`witch_self_save` 为 `forbidden`、`first_night_only` 或 `allowed`；`guard_and_save` 为 `die` 或 `survive`。其余五项为布尔值。`first_night_attacks` 和 `first_night_charm` 分别控制首夜是否允许普通团队狼刀和魅惑。狼鸦之爪的个人额外刀按自身解封条件判定。出局亮牌、票型和警长分别由 `reveal_eliminated_roles`、`public_ballots`、`sheriff` 控制。
+`deck` 是从角色 key 到正整数张数的对象。总数为 4–16，至少一张好人牌和一张狼人牌。上面的六人例子给出了全部必填房规。`victory` 为 `eliminate_faction`（屠城）或 `eliminate_group`（屠边）；`witch_self_save` 为 `forbidden`、`first_night_only` 或 `allowed`；`guard_and_save` 为 `die` 或 `survive`。`sheriff_badge_explosion` 为 `single`（固定单爆）或 `double`（固定双爆）。六人明牌场、10人觉醒孤独少女、咒狐乌鸦、10人骑士白狼王和10人奇迹商人默认固定单爆，其余 27 个预设默认固定双爆。房主可在发牌前修改，编辑配牌张数时保留所选值。其余五项为布尔值。`first_night_attacks` 和 `first_night_charm` 分别控制首夜是否允许普通团队狼刀和魅惑。狼鸦之爪的个人额外刀按自身解封条件判定。出局亮牌、票型和警长分别由 `reveal_eliminated_roles`、`public_ballots`、`sheriff` 控制。
 
 前端取回预设后在本地编辑并整份提交。非法配置回执带 `error:"invalid_template"`、`field` 和 `reason`，例如狼人张数为零会返回 `deck.werewolf` / `invalid_count`，牌组总数越界会返回 `deck` / `expected_4_to_16_players`。完整错误回执的 UTF-8 JSON 超过 8192 字节时，`field` 使用 `$` 表示 `game_request.data` 根对象，`reason` 保留原值。失败和等价提交均保留准备状态。有效变更清除全员准备，超出新人数的席位置为观战。公开房间快照的 `configuration` 随重连恢复，座位与底牌的对应关系只按对局揭示规则公布。
 
@@ -98,9 +100,9 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 | `room_snapshot.last_result` | 首次开局前和进行中为 null。终局即转 idle，`current_game` 为 null。`last_result` 保存终局局面、冻结的名单、配置及 `outcome`，直到下一次成功发牌。换座、成员离房、改板和开局失败时仍可展示。 |
 | `private_snapshot` | 顶层 `user_id/seat/actions/chat/room_operations` 描述当前成员和可执行操作。`private_stream_id/private_seq` 用于同步。仍持原资格的参与者从 `current_game` 或终局后的 `last_result` 读取本局座号、局号、`last_sequence`、角色、阵营、技能、知识等。未参加该局的成员两者均为 null。原参赛者在结算后转为观战，仍可读取本人的上局结果。 |
 | `calibration` | 版本、局号、窗口、公私水位、`private_stream_id` 及剩余毫秒。用本地单调时钟显示倒计时，约每秒校正一次。只在收到同版本的一对完整快照后推进界面状态版本。 |
-| `last_result.outcome` | 正常胜利含 `reason:"victory"`、`winning_factions/winning_players` 和 `cards[]` 的 `seat/user_id/role`。第 64 回合结束仍无胜方时 `round_limit_draw` 附相同底牌和两个空的胜者列表。管理员中止用 `administrator_abort`，其他终止原因见 `reason`。个人胜利按 `winning_players` 判断，正常胜利的私有 `last_result` 另有 `winning_faction`。 |
+| `last_result.outcome` | 正常胜利含 `reason:"victory"`、`winning_factions/winning_players` 和 `cards[]` 的 `seat/user_id/role`。第 16 回合结束仍无胜方时 `round_limit_draw` 附相同底牌和两个空的胜者列表。管理员中止用 `administrator_abort`，其他终止原因见 `reason`。个人胜利按 `winning_players` 判断，正常胜利的私有 `last_result` 另有 `winning_faction`。 |
 
-**准备与管理。** 空闲时公开 `start_requirements` 包含 `satisfied` 和三个零基座号数组 `empty_seats/offline_seats/unready_seats`。同一游玩席可以同时离线、未准备。观战席不计入。`private_snapshot.room_operations[]` 使用 `op` 给出可执行的顶层请求，包括 `leave_room/close_room/kick_member/force_kick/force_abort`。两种踢人操作附 `target_ids`，选定一个后作为请求的 `target_id`。`start` 和 `set_template` 仍从 `actions` 取得并使用 `game_request` 提交。
+**准备与管理。** 空闲时公开 `start_requirements` 包含 `satisfied` 和三个零基座号数组 `empty_seats/offline_seats/unready_seats`。同一游玩席可以同时离线、未准备。观战席不计入。`private_snapshot.room_operations[]` 使用 `op` 给出可执行的顶层请求，包括 `leave_room/close_room/kick_member/force_kick/force_abort`。两种踢人操作附 `target_ids`，选定一个后作为请求的 `target_id`。空闲大厅的房主和任意阶段的管理员可关房。`start` 和 `set_template` 仍从 `actions` 取得并使用 `game_request` 提交。
 
 **发言和投票。** `current_game.speech` 在发言期给出本段 `order`、零基 `index`、`current` 和 `next`。最后一席的 `next` 为 null，遗言使用单席顺序。之后发生退水、离场或技能打断时，以新快照为准。`current_game.vote` 在投票窗口和 PK 发言期间给出 `kind`（`sheriff/exile`）、`round`（普通轮 0、PK 轮 1）及 `candidates`。其他窗口相应面板为 null。本人投票资格和可选项见私有 `actions`。
 
@@ -114,7 +116,7 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 
 警长报名截止后，一名有效候选人直接当选，零人弃徽。普通轮和 PK 的发言、投票期间，永久离场触发同一裁定。宽限期内的断线保留候选资格。公开裁定使用 `vote_result` 和 `badge_changed`。
 
-`knowledge[]` 的 `target/window_id` 标记知识来源。单人查验按实际结果带 `role` 或 `faction`，联合查验带 `paired_target/contains_wolf`。私有技能以本局唯一的十进制字符串 `skill_instance_id` 区分，`skill/source/remaining` 用于展示，同名技能可有多个来源，无次数上限时 remaining 为 null。阵营 1、2、3 分别为好人、狼人、咒狐。
+`knowledge[]` 按顺序保留本人提交的技能与原选目标、查验结果、药剂窗刀口和协作毒药裁定。每条带 `window_id/day/night`。不同报告的字段见[后端协议](../../BACKEND_PROTOCOL.md)。私有技能以本局唯一的十进制字符串 `skill_instance_id` 区分，`skill/source/remaining` 用于展示，同名技能可有多个来源，无次数上限时 remaining 为 null。阵营 1、2、3 分别为好人、狼人、咒狐。
 
 ## 提交当前动作
 
@@ -146,7 +148,7 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 {"op":"sync_events","data":{"game_id":"0","public_seq":"25","private_stream_id":"7","private_seq":"4"}}
 ```
 
-日常推送的 `event_batch` 以及主动补发的 `sync_batch` 带 `stream`（public/private）、`events[]`、`water` 和 `truncated`。私有批次附 `private_stream_id`。每个事件有该流自己的 seq。空闲房间的成员变更向在线成员直接推送，上一局日志保留至下一次开局。局内成员变更、窗口开启、规则触发的公开翻牌、公开死亡、有效票型和终局进入公开日志，初始底牌、查验知识、狼聊、协作讨论和观战聊天进入有权成员的私有日志。出局玩家首次获得观战区收发权限时，私有流按原时间顺序补入本局仍保留的最近 64 条观战消息并赋予新的私有 seq。历史缺失由 truncated 标明，离线期间同样适用。公开发言进入公开日志。逐席票型包含票重。pending 为未提交，cast 为已投，abstained 表示主动弃权或因投票人、所投目标永久离场而失效。闲时聊天使用独立实时 chat 消息。
+日常推送的 `event_batch` 以及主动补发的 `sync_batch` 带 `stream`（public/private）、`events[]`、`water` 和 `truncated`。私有批次附 `private_stream_id`。每个事件有该流自己的 seq。空闲房间的成员变更向在线成员直接推送，上一局日志保留至下一次开局。局内成员变更、窗口开启、规则触发的公开翻牌、公开死亡、有效票型和终局进入公开日志，初始底牌、本人技能选择和私有报告、狼聊、协作讨论和观战聊天进入有权成员的私有日志。出局玩家首次获得观战区收发权限时，私有流按原时间顺序补入本局仍保留的最近 64 条观战消息并赋予新的私有 seq。历史缺失由 truncated 标明，离线期间同样适用。公开发言进入公开日志。逐席票型包含票重。pending 为未提交，cast 为已投，abstained 表示主动弃权或因投票人、所投目标永久离场而失效。闲时聊天使用独立实时 chat 消息。
 
 | 事件名 | 可见范围及日志字段 |
 | --- | --- |
@@ -176,3 +178,5 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 #### 分页补发
 
 超过单帧限额的逻辑消息拆为 `event:"page"`，含 `kind/room_id/game_id/version/index/last/fragment`；流消息另有 stream，私有批次和私有快照的每一页还附 `private_stream_id`。对同一组从 index 0 顺序收集已解码的 fragment 字符串，收到 last 后拼接并解析一次 JSON。解析出的原始消息包含同一次取样的版本和水位。切换局号、连接代次、私有流或应用更新的完整快照时，丢弃尚未完成的旧组。服务端在取样时固定版本、两条水位、受众和知识列表末尾。每个连接按顺序推进一组，回执与后续版本在组边界发送。应用层待发预算为每连接 512 KiB，与 64 条邮箱容量及 TCP 高水位独立生效。长组共用一帧推进空间，可跨轮完成。持续积压超限只断开对应连接，可重新认证并走上述恢复流程。
+
+放逐首轮或 PK 的公开 `crow_votes_added` 事件只包含该轮加票目标与普通票张数，例如 `{"event":"crow_votes_added","window_id":"26","round":0,"target":3,"extra_votes":2}`。普通玩家投票和警长票权沿用 `ballots`。

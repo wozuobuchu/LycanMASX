@@ -37,6 +37,10 @@ namespace game_sync {
             ++count;
         }
     };
+    struct AppliedTemplateRequest {
+        std::uint64_t connection_id;
+        std::uint64_t request_id;
+    };
     struct Reader {
         Audience stream = std::make_shared<Stream>();
         Cursor sent;
@@ -50,10 +54,14 @@ namespace game_sync {
         static constexpr std::size_t SYNC_CAPACITY = 8;
         std::deque<SyncRequest> sync;
         std::uint64_t generation{};
+        std::uint64_t sent_deck_reset{};
+        // A reconnect retains the member's last successful correlated apply.
+        std::optional<AppliedTemplateRequest> last_template_request;
         /** @brief Fence pending views to the current endpoint. @param current Unique connection generation. */
         void bind_generation(std::uint64_t current) {
             if (generation == current) return;
             generation = current;
+            sent_deck_reset = 0;
             sync.clear();
             active_sync.reset();
             requested = false;

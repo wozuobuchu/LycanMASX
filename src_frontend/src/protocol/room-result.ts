@@ -1,6 +1,6 @@
-import { object, type Fields, type Pair } from './messages.ts';
+import { isId, object, type Fields, type Pair, type RequestIdentity } from './messages.ts';
 
-export type RoomWrite = {op:string; fields:Fields; room:string|null; game:string|null; target?:string};
+export type RoomWrite = {op:string; fields:Fields; room:string|null; game:string|null; target?:string; request?:RequestIdentity};
 function sameFields(a:unknown,b:unknown):boolean {
     if (a === b) return true;
     return object(a) && object(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k=>sameFields(a[k],b[k]));
@@ -26,8 +26,19 @@ export function roomResult(w:RoomWrite, room:string|null, pair:Pair|null): 'acce
         case 'sit': applied = pair.self.seat === d.seat; break;
         case 'spectate': applied = pair.self.seat === null; break;
         case 'ready': case 'unready': applied = me?.ready === (d.action === 'ready'); break;
-        case 'start': applied = pair.room.game_id !== null && pair.room.game_id !== w.game; break;
-        case 'set_template': applied = sameFields(pair.room.configuration.deck,d.deck) && sameFields(pair.room.configuration.rules,d.rules); break;
+        case 'start': {
+            const hand = pair.self.current_game ?? pair.self.last_result;
+            applied = pair.room.game_id !== null && pair.room.game_id !== w.game &&
+                (d.locked_role === undefined || hand?.dealt_role === d.locked_role);
+            break;
+        }
+        case 'set_template': {
+            // Equal settings alone cannot show that this request reset the room's card locks.
+            applied = isId(w.request?.connection_id) && isId(w.request?.request_id) &&
+                sameFields(pair.self.last_template_request,w.request) &&
+                sameFields(pair.room.configuration.deck,d.deck) && sameFields(pair.room.configuration.rules,d.rules);
+            break;
+        }
     }
     return applied ? 'accepted' : 'unknown';
 }

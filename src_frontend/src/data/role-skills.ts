@@ -32,6 +32,8 @@ export const nativeSkills = {
     sun_devouring_maid: ['wolf_attack', 'devour_skill'],
     magician: ['exchange_targets'],
     miracle_merchant: ['grant_skill'],
+    crow: ['crow_curse'],
+    awakened_lonely_maiden: ['choose_idol'],
     lonely_maiden: ['choose_idol'],
     mirror_maiden: ['inspect_role'],
     awakened_hidden_wolf: ['wolf_attack', 'copy_skill'],

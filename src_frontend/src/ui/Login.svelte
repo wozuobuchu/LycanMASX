@@ -2,7 +2,7 @@
     import { bytes, isId, localId } from '../protocol/messages';
     import { serverAddress, storedIdentity } from '../protocol/servers';
     import { Session, reason } from './session.svelte';
-    import { avatarsById, playerAvatarHref } from '../data/game-art';
+    import AvatarPicker from './AvatarPicker.svelte';
     import ridge from '../../assets/moonridge.svg?no-inline';
     let {session}: {session: Session} = $props();
     const https = location.protocol === 'https:';
@@ -55,15 +55,14 @@
             <small>{parsed.url || parsed.error}</small>
             {#if saved}<p>已保存身份 <code>{saved.user_id}</code></p>
             {:else}<label>昵称<input bind:value={name} autocomplete="nickname" /></label><small>{bytes(name)} / 16 字节</small>
-                <label for="registration-avatar">头像</label>
-                <div class="avatar-choice"><select id="registration-avatar" bind:value={avatar}>
-                    <option value={undefined}>自动</option>
-                    {#each avatarsById as animal, index}<option value={index}>{animal[1]}</option>{/each}
-                </select>{#if avatar !== undefined}<svg viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref('', avatar)}/></svg>{/if}</div>
-                <div class="registration-flags">
-                    <label><input type="checkbox" bind:checked={admin}/>注册为管理员</label>
-                    <label><input type="checkbox" bind:checked={bot}/>注册为 Bot</label>
-                </div>
+                <AvatarPicker bind:avatar {bot}/>
+                <details class="advanced-registration">
+                    <summary>高级注册选项</summary>
+                    <div class="registration-flags">
+                        <label class="check"><input type="checkbox" bind:checked={admin}/>注册为管理员</label>
+                        <label class="check"><input type="checkbox" bind:checked={bot}/>注册为 Bot</label>
+                    </div>
+                </details>
             {/if}
             <button class="primary" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
                 {saved ? '恢复登录' : '注册并进入大厅'}</button>
@@ -78,8 +77,6 @@
 </section>
 
 <style>
-    .avatar-choice, .registration-flags, .registration-flags label { display: flex; align-items: center; gap: 8px; }
-    .avatar-choice select { flex: 1; }
-    .avatar-choice svg { width: 38px; height: 38px; align-self: end; }
-    .registration-flags { flex-wrap: wrap; gap: 8px 18px; }
+    .advanced-registration summary { cursor: pointer; color: var(--muted); font-size: 14px; padding-block: 6px; }
+    .registration-flags { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-block: 6px; }
 </style>

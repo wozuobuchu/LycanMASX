@@ -1,0 +1,95 @@
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import type { Profile } from './profiles.ts';
+import { HostedSeat } from './seat.svelte.ts';
+import type { Session } from '../ui/session.svelte';
+import type { Pair } from '../protocol/messages';
+
+// The tool drawer can close while its independent seats continue receiving game events.
+export const hosted = new SvelteMap<string,HostedSeat>();
+export const temporary = new SvelteMap<string,Profile>();
+export const checked = new SvelteSet<string>();
+export const reports = new SvelteMap<string,string>();
+export const dispatch = $state({running:false});
+export function releaseSeat(id: string) { hosted.get(id)?.close(); hosted.delete(id); }
+
+export function isReady(pair: Pair) {
+    return pair.room.members.some(member => member.user_id === pair.self.user_id && member.ready);
+}
+
+export async function roomCommand(bot: HostedSeat, action: string, args = {}) {
+    const s = bot.session;
+    if (!s.online || !s.pair?.self.actions.some(a => a.action === action)) throw new Error('当前无法执行此操作，请核对牌桌');
+    if (!await s.command(action,args)) throw new Error(s.notice || s.managementStatus || '房间操作结果未确认');
+}
+
+async function joinRoom(profile: Profile, endpoint: string, room: string, current: () => boolean) {
+    let bot = hosted.get(profile.id);
+    if (bot?.session.bound != null && bot.session.online) {
+        if (bot.session.endpoint !== endpoint || bot.session.bound !== room) throw new Error('已在其他房间，请先退出');
+        return;
+    }
+    bot ??= new HostedSeat(profile,() => {
+        reports.set(profile.id,'已退出房间');
+        releaseSeat(profile.id);
+    });
+    hosted.set(profile.id,bot);
+    try { await bot.join(endpoint,room,current); }
+    catch (error) {
+        if (bot.session.bound === null && !bot.session.pendingRoom && !bot.session.connecting && !bot.session.managementStatus)
+            releaseSeat(profile.id);
+        throw error;
+    }
+}
+
+async function prepareSeat(bot: HostedSeat, current: () => boolean) {
+    const s = bot.session, client = s.client, feed = client?.feed;
+    if (!client || !feed || !s.online) throw new Error('席位尚未连接');
+    function board() {
+        if (!current() || !s.online || s.client !== client || client?.feed !== feed || !s.pair || s.pair.room.running)
+            throw new Error('房间或连接已变化');
+        return s.pair;
+    }
+    await bot.manage(async () => {
+        // Refresh before allocating each seat, including a retry after an uncertain receipt.
+        await client.refreshPair();
+        let pair = board();
+        let target = pair.self.seat;
+        if (target === null) {
+            const empty = pair.self.actions.find(a => a.action === 'sit')?.seats;
+            if (!empty?.length) throw new Error('没有可用空席');
+            target = Math.min(...empty);
+            await roomCommand(bot,'sit',{seat:target});
+            if (board().self.seat !== target) await client.refreshPair();
+            pair = board();
+            if (pair.self.seat !== target) throw new Error('入座结果未确认，请核对席位');
+        }
+        if (isReady(pair)) return;
+        await roomCommand(bot,'ready');
+        if (!isReady(board())) await client.refreshPair();
+        pair = board();
+        if (pair.self.seat !== target || !isReady(pair)) throw new Error('准备结果未确认，请核对席位');
+    });
+}
+
+export async function dispatchSeats(host: Session, profiles: Profile[], action: 'join'|'prepare') {
+    const room = host.bound, endpoint = host.endpoint, feed = host.client?.feed;
+    if (dispatch.running || room === null || !feed) return;
+    const atTable = () => host.online && host.client?.feed === feed && host.bound === room;
+    dispatch.running = true;
+    try {
+        for (const profile of profiles) {
+            const id = profile.id;
+            try {
+                if (!atTable()) throw new Error('已离开原房间，未继续调度');
+                const bot = hosted.get(id);
+                if (bot?.busy || bot?.session.connecting) throw new Error('席位正在处理上一项操作');
+                if (action === 'join') await joinRoom(profile,endpoint,room,atTable);
+                else {
+                    if (!bot || bot.session.bound !== room || bot.session.endpoint !== endpoint) throw new Error('请先拉入当前房间');
+                    await prepareSeat(bot,atTable);
+                }
+                reports.delete(id);
+            } catch (error) { reports.set(id,error instanceof Error ? error.message : '房间操作失败'); }
+        }
+    } finally { dispatch.running = false; }
+}

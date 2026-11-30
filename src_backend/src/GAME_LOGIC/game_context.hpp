@@ -28,7 +28,9 @@ namespace olroom {
         bool ready = false;
     };
     /** @brief Start after all seats satisfy the selected template's conditions. */
-    struct Start {};
+    struct Start {
+        std::optional<game_logic::RoleId> locked_role;
+    };
     using LobbyAction = std::variant<Sit, Spectate, SetReady, Start>;
 
     /** @brief Per-room gameplay adapter, called only by the room's owner worker. */
@@ -105,6 +107,8 @@ namespace olroom {
         std::shared_ptr<const game_logic::GameDefinition> selected_;
         std::uint8_t preset_index_ = 0;
         game_def::Json configuration_;
+        // First ordinary snapshot after the last apply or settlement, including identical reapplications.
+        std::uint64_t deck_reset_at_ = 0;
         game_logic::CommandResult configure(const game_def::Json& data, game_def::Json& receipt);
         game_logic::RoomSeatState seats_;
         std::shared_ptr<game_logic::Game> game_;

@@ -30,6 +30,8 @@ export const roles = {
     sun_devouring_maid: { name: '蚀日侍女', faction: '狼人' },
     magician: { name: '魔术师', faction: '好人' },
     miracle_merchant: { name: '奇迹商人', faction: '好人' },
+    crow: { name: '乌鸦', faction: '好人' },
+    awakened_lonely_maiden: { name: '觉醒孤独少女', faction: '好人' },
     lonely_maiden: { name: '孤独少女', faction: '好人' },
     mirror_maiden: { name: '魔镜少女', faction: '好人' },
     awakened_hidden_wolf: { name: '觉醒隐狼', faction: '狼人' },

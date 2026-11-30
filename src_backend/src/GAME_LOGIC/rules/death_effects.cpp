@@ -74,8 +74,8 @@ namespace game_logic {
     }
     void Game::death_links(const DeathSource& death) {
         if (death.cause == DeathCause::departure) return;
-        if (has_ability(death.seat, SkillId::retaliate_against_voters) &&
-            (death.cause == DeathCause::wolf_attack || death.cause == DeathCause::awakened_attack)) {
+        if ((death.cause == DeathCause::wolf_attack || death.cause == DeathCause::awakened_attack) &&
+            !player(death.seat).death_skills_disabled && skill_ready(death.seat, SkillId::retaliate_against_voters, death.at_night)) {
             reveal(death.seat);
             for (auto& participant : state_.players)
                 if (participant.current_role == RoleId::wolf_beauty) participant.death_skills_disabled = true;

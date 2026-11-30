@@ -46,6 +46,74 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     const total = Object.values(sizes).reduce((sum, bytes) => sum + bytes, 0);
     console.log(JSON.stringify({ browser: 'Edge ' + context.browser().version(), coldLobbyBrotliBytes: sizes, total }));
     assert.ok(total <= 150 * 1024);
+    await t.test('registration options and avatar previews work at desktop and phone widths', async () => {
+        for (const width of [1280, 320]) {
+            await page.setViewportSize({ width, height: 720 });
+            await page.reload();
+            const advanced = page.getByText('高级注册选项', {exact:true});
+            const admin = page.getByLabel('注册为管理员'), bot = page.getByLabel('注册为 Bot');
+            await advanced.waitFor();
+            assert.ok(!await admin.isVisible() && !await bot.isVisible());
+            await advanced.press('Enter');
+            assert.ok(!await admin.isChecked() && !await bot.isChecked());
+            await bot.check();
+            await advanced.click();
+            assert.ok(!await bot.isVisible());
+            await advanced.click();
+            assert.ok(await bot.isChecked() && !await admin.isChecked());
+            await bot.uncheck();
+
+            const trigger = page.getByRole('button', {name:/选择头像$/});
+            const picker = page.getByRole('dialog', {name:'选择头像'});
+            const choice = name => picker.getByRole('button', {name, exact:true});
+            await trigger.press('Enter');
+            assert.equal(await choice('自动').getAttribute('aria-pressed'), 'true');
+            const previews = await picker.locator('button use').evaluateAll(nodes => nodes.map(n => n.getAttribute('href').split('#')[1]));
+            assert.equal(new Set(previews).size, 30);
+            assert.deepEqual(previews.slice(0,6), ['owl', 'hare', 'fox', 'deer', 'finch', 'bear']);
+            const reserved = picker.getByRole('region', {name:'AI 预留头像'});
+            assert.equal(await reserved.count(), 0);
+            assert.ok(await picker.evaluate(el => el.matches(':modal') && el.scrollWidth <= el.clientWidth));
+            const portrait = choice('指南针');
+            const href = await portrait.locator('use').getAttribute('href');
+            await portrait.press('Space');
+            await picker.waitFor({state:'hidden'});
+            assert.equal(await trigger.locator('use').getAttribute('href'), href);
+            assert.ok(await trigger.evaluate(el => el === document.activeElement));
+
+            await trigger.click();
+            assert.equal(await portrait.getAttribute('aria-pressed'), 'true');
+            await choice('鹿').focus();
+            await page.keyboard.press('Escape');
+            await picker.waitFor({state:'hidden'});
+            assert.ok(await trigger.evaluate(el => el === document.activeElement));
+            await trigger.click();
+            await choice('关闭头像选择').click();
+            await picker.waitFor({state:'hidden'});
+            assert.equal(await trigger.locator('use').getAttribute('href'), href);
+
+            await bot.check();
+            await trigger.click();
+            assert.deepEqual(await reserved.getByRole('button').allTextContents(),
+                ['GPT', 'Claude', 'DeepSeek', 'Gemini', 'Qwen', 'Mistral']);
+            await choice('Claude').press('Enter');
+            await bot.uncheck();
+            assert.match(await trigger.innerText(), /Claude/);
+            assert.match(await trigger.locator('use').getAttribute('href'), /#claude$/);
+            await trigger.click();
+            assert.equal(await reserved.count(), 0);
+            await page.keyboard.press('Escape');
+            await bot.check();
+            await trigger.click();
+            assert.equal(await choice('Claude').getAttribute('aria-pressed'), 'true');
+            await page.keyboard.press('Escape');
+            await bot.uncheck();
+            await trigger.click();
+            await choice('自动').click();
+            assert.match(await trigger.innerText(), /自动/);
+            assert.equal(await trigger.locator('use').count(), 0);
+        }
+    });
     for (const [route, title] of [['login', '狼人杀'], ['lobby', '狼人杀'], ['table', '狼人杀'], ['replay', '对局复盘']]) {
         await page.goto(origin + '/#/' + route);
         await page.reload();
@@ -71,9 +139,12 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             assert.equal(await page.evaluate(() => scrollY), await page.evaluate(() => Math.max(0, document.scrollingElement.scrollHeight - innerHeight)));
             assert.deepEqual(await rail.boundingBox(), before);
             await page.evaluate(() => window.scrollTo(0, 0));
+            const main = page.locator('main');
+            const background = await main.boundingBox();
             for (const panel of ['帮助', '图鉴', 'AI 管理']) {
                 await tool(panel).click();
                 await dialog.getByRole('heading', { name: panel }).waitFor();
+                assert.deepEqual(await main.boundingBox(), background);
                 await page.reload();
                 await dialog.getByRole('heading', { name: panel }).waitFor();
                 assert.equal(await dialog.evaluate(el => el.matches(':modal')), false);
@@ -100,6 +171,9 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                     }
                 }
                 if (panel === 'AI 管理') {
+                    await dialog.getByRole('tab',{name:'连接测试'}).click();
+                    const probe = dialog.getByRole('region',{name:'临时验证'});
+                    assert.equal(await probe.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
                     assert.equal(await underline(dialog.getByLabel('厂商')), navUnderline);
                     const submit = dialog.getByRole('button', { name: '测试直连' });
                     assert.ok(await submit.isDisabled());
@@ -112,6 +186,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                 assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
                 await page.keyboard.press('Escape');
                 await dialog.waitFor({ state: 'detached' });
+                assert.deepEqual(await main.boundingBox(), background);
                 assert.ok(await tool(panel).evaluate(el => el === document.activeElement));
                 assert.ok(page.url().endsWith('#/table'));
             }
@@ -162,7 +237,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
         await t.test('role detail keyboard, scrolling and dismissal at ' + width + 'px', async t => {
             const page = await context.newPage();
             t.after(() => page.close());
-            await page.setViewportSize({ width, height: 500 });
+            const height = width === 1100 ? 330 : 500;
+            await page.setViewportSize({ width, height });
             await page.goto(origin + '/#/table?panel=guide');
             const card = page.locator('[data-role="awakened_wolf_king"]');
             const button = card.getByRole('button', { name: '觉醒狼王' });
@@ -180,13 +256,18 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             const art = await detail.locator('.role-art').boundingBox();
             const summary = await detail.locator('.ability').boundingBox();
             const modal = await detail.boundingBox();
+            const viewport = await reading.boundingBox();
+            const closeBox = await close.boundingBox();
             assert.equal(modal.width, Math.min(800, width - 24));
             if (width <= 580) {
                 assert.deepEqual([art.width, art.height], [168, 252]);
                 assert.ok(art.y + art.height <= summary.y);
                 assert.ok(Math.abs(art.x + art.width / 2 - (summary.x + summary.width / 2)) <= 1);
             } else {
-                assert.deepEqual([art.width, art.height], [240, 360]);
+                assert.ok(Math.abs(art.height - viewport.height) < 1);
+                assert.ok(Math.abs(art.width * 1.5 - art.height) < 1);
+                if (height === 330) assert.ok(art.height < 360);
+                else assert.deepEqual([art.width, art.height], [240, 360]);
                 assert.ok(art.x + art.width <= summary.x);
             }
             assert.ok(await close.evaluate(el => el === document.activeElement));
@@ -195,12 +276,22 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await page.keyboard.press('Tab');
             assert.ok(await close.evaluate(el => el === document.activeElement));
             await page.keyboard.press('Tab');
-            if (await reading.evaluate(el => el.scrollHeight > el.clientHeight)) {
-                await page.keyboard.press('End');
-                await page.waitForFunction(() => document.querySelector('.detail-body').scrollTop > 0);
-            }
+            assert.ok(await reading.evaluate(el => el.scrollHeight > el.clientHeight));
+            await page.keyboard.press('End');
+            await page.waitForFunction(() => {
+                const region = document.activeElement;
+                const play = region.querySelector('.reference-play')?.getBoundingClientRect();
+                const visible = region.getBoundingClientRect();
+                // End scrolls asynchronously. Rounded scroll metrics can match a frame before the text is visible.
+                return region.scrollTop + region.clientHeight >= region.scrollHeight - 1 && play &&
+                    play.top >= visible.top && play.bottom <= visible.bottom + 1;
+            });
+            const scrolledArt = await detail.locator('.role-art').boundingBox();
+            if (width > 580) assert.ok(Math.abs(scrolledArt.y - art.y) < 1);
+            else assert.ok(scrolledArt.y + scrolledArt.height <= viewport.y);
+            assert.deepEqual(await close.boundingBox(), closeBox);
             const box = await detail.boundingBox();
-            assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 500);
+            assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height);
             assert.ok(await reading.evaluate(el => el.scrollWidth <= el.clientWidth));
             await page.keyboard.press('Escape');
             await detail.waitFor({ state: 'detached' });
@@ -226,6 +317,15 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await detail.waitFor();
             await close.click();
             await detail.waitFor({ state: 'detached' });
+            if (width === 1920) {
+                await page.getByRole('button', { name: '平民', exact: true }).click();
+                const villager = page.getByRole('dialog', { name: '平民', exact: true });
+                await villager.getByText('无原生技能', { exact: true }).waitFor();
+                const shortText = villager.getByRole('region', { name: '角色详情' });
+                assert.ok(await shortText.evaluate(el => el.scrollHeight === el.clientHeight));
+                await page.keyboard.press('Escape');
+                await villager.waitFor({ state: 'detached' });
+            }
             await page.keyboard.press('Escape');
             await page.locator('#tool-panel').waitFor({ state: 'detached' });
             assert.ok(await page.locator('#tool-guide').evaluate(el => el === document.activeElement));
@@ -262,27 +362,52 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
         }
     });
 
-    await t.test('wheel on the modal backdrop and browser Back preserve the table and tool focus', async t => {
-        const guide = await context.newPage();
-        t.after(() => guide.close());
-        await guide.setViewportSize({ width: 360, height: 500 });
-        await guide.goto(origin + '/#/table');
+    await t.test('guide overlays preserve page and card positions with and without a page scrollbar', async t => {
+        const visibleBars = await openReleaseBrowser(t, {}, { ignoreDefaultArgs: ['--hide-scrollbars'] });
+        const guide = await visibleBars.context.newPage();
         const tool = guide.locator('#tool-guide');
-        await tool.click();
-        await guide.locator('[data-role="witch"] button').click();
-        const y = await guide.evaluate(() => scrollY);
+        const card = guide.locator('[data-role="witch"] button');
+        const detail = guide.getByRole('dialog', { name: '女巫', exact: true });
+        const layers = guide.locator('main, .header-inner, #tool-rail, #tool-panel, .panel-body, [data-role="witch"]');
+        const geometry = () => layers.evaluateAll(nodes => nodes.map(el => [el.getBoundingClientRect().toJSON(), el.scrollTop]));
+        for (const [width, height] of [[360, 500], [1100, 1000]]) {
+            await guide.setViewportSize({ width, height });
+            await guide.goto(visibleBars.origin + '/#/table');
+            await guide.getByRole('button', { name: '注册并进入大厅' }).waitFor();
+            // A sized scrollbar exercises the desktop gutter even on systems with overlay scrollbars.
+            await guide.addStyleTag({ content: 'html::-webkit-scrollbar { width: 16px; }' });
+            await guide.evaluate(() => scrollTo(0, 80));
+            const y = await guide.evaluate(() => scrollY);
+            assert.equal(y > 0, height === 500);
+            assert.equal(await guide.evaluate(() => innerWidth > document.documentElement.clientWidth), y > 0);
+            const pageLayout = await geometry();
+            await tool.click();
+            await card.scrollIntoViewIfNeeded();
+            const panelLayout = await geometry();
+            await card.click();
+            await detail.waitFor();
+            assert.deepEqual(await geometry(), panelLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
 
-        const wheel = guide.evaluate(() => new Promise(resolve => {
-            window.addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(resolve)), { once: true });
-        }));
-        await guide.mouse.move(2, 2);
-        await guide.mouse.wheel(0, 340);
-        await wheel;
-        assert.equal(await guide.evaluate(() => scrollY), y);
-        await guide.goBack();
-        await guide.locator('#tool-panel').waitFor({ state: 'detached' });
-        assert.ok(await tool.evaluate(el => el === document.activeElement));
-        assert.equal(await guide.evaluate(() => scrollY), y);
+            const wheel = guide.evaluate(() => new Promise(resolve => {
+                window.addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(resolve)), { once: true });
+            }));
+            await guide.mouse.move(2, 2);
+            await guide.mouse.wheel(0, 340);
+            await wheel;
+            await guide.keyboard.press('Escape');
+            await detail.waitFor({ state: 'detached' });
+            assert.deepEqual(await geometry(), panelLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
+            assert.ok(await card.evaluate(el => el === document.activeElement));
+            await card.press('Enter');
+            await detail.waitFor();
+            await guide.goBack();
+            await guide.locator('#tool-panel').waitFor({ state: 'detached' });
+            assert.ok(await tool.evaluate(el => el === document.activeElement));
+            assert.deepEqual(await geometry(), pageLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
+        }
     });
 
     await t.test('offline guide matches the role dictionary and all built-in decks', async t => {

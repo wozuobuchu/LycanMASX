@@ -32,7 +32,9 @@ namespace game_logic {
     bool Game::instance_ready(SeatId actor, const std::shared_ptr<SkillState>& skill, bool at_night, std::optional<WindowId> use_window) const {
         if (!skill || skill->suppressed || skill->effect_spent || (skill->remaining_uses && !*skill->remaining_uses)) return false;
         if (!skill->parameters || state_.phase.night < skill->parameters->first_night) return false;
-        const auto used = skill->last_used_window == use_window.value_or(window()) ? skill->uses_in_window : 0;
+        const auto window_id = use_window.value_or(window());
+        if (!skill->available_in_window(window_id)) return false;
+        const auto used = skill->last_used_window == window_id ? skill->uses_in_window : 0;
         if (skill->parameters->max_uses_per_window && used >= *skill->parameters->max_uses_per_window) return false;
         if (skill->disabled_from_night && state_.phase.night >= *skill->disabled_from_night) return false;
         if (skill->enabled_from_night && state_.phase.night < *skill->enabled_from_night) return false;
@@ -45,7 +47,7 @@ namespace game_logic {
     }
     bool Game::has_ability(SeatId actor, SkillId id) const {
         for (const auto& skill : player(actor).skills)
-            if (skill && skill->skill_id == id && !skill->suppressed) return true;
+            if (skill && skill->skill_id == id && !skill->suppressed && skill->available_in_window(window())) return true;
         return false;
     }
     std::shared_ptr<SkillState> Game::select_skill(SeatId actor, const UseSkill& action, CommandError& error) const {
@@ -115,6 +117,7 @@ namespace game_logic {
     void Game::prepare_night() {
         // Raven claws use the opening count even if a wolf leaves before the attack windows.
         raven_unlocked_this_night_ = std::ranges::count_if(state_.players, living_wolf) <= MAX_WOLVES_FOR_RAVEN_CLAW;
+        crow_votes_.fill(0);
         protections_.clear();
         secret_bodies_.clear();
         dawn_replacements_.clear();

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
+export async function toggleCardLock(page, role, copy = 1) {
+    await button(page,role + ' 第' + copy + '张').click();
+    const detail = page.getByRole('dialog',{name:role,exact:true});
+    const lock = button(detail,'锁定这张牌');
+    const before = await lock.getAttribute('aria-pressed');
+    await lock.click();
+    assert.equal(await lock.getAttribute('aria-pressed'),before === 'true' ? 'false' : 'true');
+    await button(detail,'关闭角色详情').click();
+    await detail.waitFor({state:'detached'});
+}
 export async function player(context, origin, endpoint, name, options = {}) {
     const page = await context.newPage();
     await page.goto(origin);
@@ -8,9 +18,20 @@ export async function player(context, origin, endpoint, name, options = {}) {
     await page.getByLabel('服务器地址').fill(new URL(endpoint).hostname);
     await page.getByLabel('端口').fill(new URL(endpoint).port);
     await page.getByLabel('昵称').fill(name);
-    if (options.avatar !== undefined) await page.getByLabel('头像',{exact:true}).selectOption(String(options.avatar));
-    if (options.admin) await page.getByLabel('注册为管理员').check();
-    if (options.bot) await page.getByLabel('注册为 Bot').check();
+    const advanced = page.getByText('高级注册选项', {exact:true});
+    const bot = page.getByLabel('注册为 Bot');
+    const openAdvanced = options.admin || options.bot || options.selectAsBot;
+    if (openAdvanced) {
+        await advanced.click();
+        if (options.admin) await page.getByLabel('注册为管理员').check();
+        if (options.bot || options.selectAsBot) await bot.check();
+    }
+    if (options.avatar) {
+        await page.getByRole('button', {name: /选择头像$/}).click();
+        await button(page.getByRole('dialog', {name: '选择头像'}), options.avatar).click();
+    }
+    if (options.selectAsBot && !options.bot) await bot.uncheck();
+    if (openAdvanced) await advanced.click();
     await button(page,'注册并进入大厅').click();
     await page.getByRole('heading',{name:'游戏大厅'}).waitFor();
     return page;
@@ -19,22 +40,25 @@ export async function enter(page, room) {
     await page.locator('[data-room-id="' + room + '"]').getByRole('button', {name:'进入房间'}).click();
     await page.locator('.live-table[data-room="' + room + '"]').waitFor();
 }
-export async function configure(host, preset, custom = false) {
+export async function configure(host, preset, custom = false, sheriff = false) {
     const gear = button(host,'配牌与房规');
     if (!await host.getByLabel('板型',{exact:true}).isVisible()) await gear.click();
     const select = host.getByLabel('板型',{exact:true});
     await select.locator('option[value="' + preset + '"]').waitFor({state:'attached'});
     const apply = button(host,'应用配牌与房规');
     await select.selectOption(preset);
+    await host.locator('.rule-grid:not(:disabled)').waitFor();
+    if(sheriff && preset==='six_player_open') await host.getByText(/^已配 6 张/).waitFor();
     if (custom) {
         const check = host.getByLabel('公开票型');
         await check.uncheck();
     }
+    if (sheriff) await host.getByLabel('警长',{exact:true}).check();
     await apply.click();
     await host.waitForFunction(({preset, custom}) => {
         const table = document.querySelector('.live-table');
         return table?.getAttribute('data-preset') === (custom ? 'custom' : preset);
-    }, {preset,custom});
+    }, {preset,custom:custom || sheriff});
     await button(host,'关闭配置').click();
 }
 export async function seatAndReady(pages, count) {
@@ -46,8 +70,8 @@ export async function seatAndReady(pages, count) {
         await button(page,'取消准备').waitFor();
     }));
 }
-export async function createTable(context, origin, endpoint, playerOptions = {}) {
-    const host = await player(context, origin, endpoint, '观战房主');
+export async function createTable(context, origin, endpoint, playerOptions = {}, hostOptions = {}) {
+    const host = await player(context, origin, endpoint, '观战房主', hostOptions);
     await button(host,'创建房间').click();
     const table = host.locator('.live-table');
     await table.waitFor();
@@ -63,7 +87,7 @@ export async function createTable(context, origin, endpoint, playerOptions = {})
     try { await options.first().waitFor({state:'attached'}); }
     catch (error) { throw new Error('Room catalogue unavailable: ' + (await host.locator('main').innerText()).slice(-2500), {cause:error}); }
     const presets = await options.evaluateAll(nodes => nodes.map(n=>n.value));
-    assert.ok(presets.includes('six_player_open') && presets.includes('awakened_witch') && presets.length >= 27);
+    assert.ok(presets.includes('six_player_open') && presets.includes('awakened_witch') && presets.length >= 32);
     await button(host,'关闭配置').click();
     return {host,pages,room,presets};
 }

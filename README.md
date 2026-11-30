@@ -1,89 +1,335 @@
 # LycanMASX
 
-LycanMASX 已支持真人在浏览器中完成狼人杀对局。玩家可以选服注册、建房或加入同服房间、入座准备、发言与行动，结算后可在原房再次发牌。现已验收 27 个内置预设和 1 个自定义板，下一阶段接入首个 AI 参赛席。[前端开发计划](src_frontend/FRONTEND_PLAN.md)
+![LycanMASX 游戏界面截图](docs/images/play.png)
 
-`src_backend/` 是 C++20 游戏服务端，`src_frontend/` 是 Svelte 前端。两端分别下载依赖、编译和测试，各自的 `build/` 保存依赖与产物。[游戏规则](src_backend/src/GAME_LOGIC/RULES.md) · [后端通信协议](src_backend/BACKEND_PROTOCOL.md)
+LycanMASX 是一个可以自己架服的网页版狼人杀。玩家打开同一个网址，就能和朋友坐上同一张牌桌，也可以让 OpenAI 或 DeepSeek 扮演其中几席。每位玩家只能看到自己有权知道的信息，游戏服务端担任法官，负责发牌、推进昼夜、结算技能和判定胜负。
 
-## 在本机玩一局
+图鉴收录 **50 种角色和 32 个预设板型**，从六人明牌场到十二人觉醒板，也支持房主自配 **4–16 人**的牌组。已经收到朋友的游戏网址，可以直接从目录里的「其他玩家连接」开始。
 
-1. 首次运行时，按下方环境说明准备两端依赖并编译 Release。分别运行前后端的 `run` 脚本，打开 `http://127.0.0.1:5173/`。
-2. 在登录页选择游戏服务器，填写昵称并点「注册并进入大厅」。本机默认连接 `ws://127.0.0.1:28471/ws/game`。已有身份可在原标签页恢复登录，也可输入本服的用户 ID 和身份令牌。
-3. 房主点「创建房间」，在「配牌与房规」选板。自定义配牌支持 4–16 人。要开四人局，可从「六人明牌场」开始，在「编辑角色张数」中将狼人和平民各减到 1 张，保留预言家和猎人各 1 张，再点「应用配牌与房规」。
-4. 其他玩家连接同一服务器，在房间目录点「进入房间」。所有游玩席都有人在线并准备后，房主点「开始发牌」。房主可以入座，也可以观战。各席按本人牌桌提供的发言、投票、技能或决策操作，服务端裁定胜负。结算后可查看参赛名单，重新准备并再开一局。
+## 目录
 
-### 管理员注册与远程登录
+| 我想做什么 | 从这里开始 |
+| --- | --- |
+| 在自己的电脑上开一桌 | [准备工具与下载依赖](#setup) → [编译 Release](#build) → [本机启动](#local) |
+| 邀请其他人联机 | [公网部署](#deploy) → [其他玩家连接](#join) |
+| 学会玩第一局 | [建房、选座与发牌](#first-game) → [昼夜流程与胜负](#rules) → [界面各模块](#interface) |
+| 当房主或给 AI 安排座位 | [预设配牌与自定义房规](#decks) → [AI 管理与入房](#ai) |
+| 维护服务器或了解授权 | [启停服务与开机自启](#deploy-service) · [更新已部署的版本](#deploy-update) · [注册管理员](#admin) · [测试、日志与项目文档](#development) · [版权与开源许可](#license) |
 
-在游戏服务器本机打开前端，注册时勾选「注册为管理员」。从另一台电脑也可先运行下面的 SSH 命令，将 `user@game-server` 换成有转发权限的 SSH 账号与服务器地址。
+## 部署教程
 
-```sh
-ssh -N -L 127.0.0.1:38471:127.0.0.1:28471 user@game-server
+<a name="setup"></a>
+<a name="后端开发环境"></a>
+<a name="前端开发环境"></a>
+
+### 1. 准备工具与下载依赖
+
+在 GitHub 上选好要部署的分支或标签，点 <kbd>Code</kbd> → <kbd>Download ZIP</kbd> 并解压，或用 Git 克隆对应版本。以下命令都从包含 `src_backend/` 和 `src_frontend/` 的**仓库根目录**运行。加入现成房间的玩家只需浏览器。
+
+| 平台 | 后端工具链 |
+| --- | --- |
+| Windows | Git、CMake 3.21+、Ninja、Visual Studio 或 Build Tools，勾选「使用 C++ 的桌面开发」并安装 Windows SDK |
+| Linux | Git、CMake 3.21+、Ninja、支持 C++20 的 GCC 或 Clang，以及 vcpkg 所需的系统构建工具 |
+| macOS | Xcode Command Line Tools、Git、CMake 3.21+、Ninja，以及 vcpkg 所需的系统构建工具 |
+
+三个平台都可使用 Node.js 24 构建前端。仓库的 `packageManager` 当前指定 `pnpm@11.25.0`，安装好 Node.js 后可运行 `npm install --global pnpm@11.25.0`。Linux 和 macOS 的依赖还涉及 Perl、pkg-config、autoconf 等工具，完整清单见[后端环境依赖](src_backend/README.md#环境依赖)。[前端版本要求](src_frontend/package.json)
+
+**Windows（PowerShell）**
+
+```powershell
+./src_backend/scripts/download-env.ps1
+./src_frontend/scripts/download-env.ps1
 ```
 
-保持隧道打开，在自己电脑的本机前端选择自定义服务器 `127.0.0.1`、端口 `38471` 和 WS，再注册管理员。之后可在其他设备用服务器签发的 UID 和令牌恢复身份。在大厅点击某行的「关房」会立即请求关闭该房间，包括进行中的对局。同机 HTTP 反向代理应为每个上游请求设置 `Forwarded` 或 `X-Forwarded-For`，使后端能够识别代理。
+**Linux / macOS（Bash）**
 
-注册还可选择动物头像和 Bot 身份。自动头像随 UID 固定。单局最多 64 回合，第 64 回合结束仍无胜方时判平，随后可重新准备。
+```bash
+bash ./src_backend/scripts/download-env.sh
+bash ./src_frontend/scripts/download-env.sh
+```
 
-## 后端开发环境
+首次下载会用 vcpkg 构建 Drogon、Boost 等后端依赖，并按锁文件安装前端依赖。各自产物保存在对应工程的 `build/dependencies/`。同一套环境后续改源码时可直接编译。更新依赖或切换工具链时再运行相应的下载脚本。
 
-在仓库根目录执行对应平台的命令。已有 `src_backend/build/dependencies/environment.json` 且依赖清单匹配时，可直接编译。构建脚本将 CMake 缓存写入 `src_backend/build/release/cmake/`，服务端输出到 `src_backend/build/release/bin/`。[后端环境、构建与测试说明](src_backend/README.md)
+<a name="build"></a>
 
-| 操作 | Windows PowerShell | Linux / macOS Bash |
-| --- | --- | --- |
-| 下载依赖 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/download-env.ps1` | `bash ./src_backend/scripts/download-env.sh` |
-| 编译 Release | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/build-release.ps1` | `bash ./src_backend/scripts/build-release.sh` |
-| 测试已有产物 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/test-release.ps1` | `bash ./src_backend/scripts/test-release.sh` |
-| 后台运行游戏服务端 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/run.ps1` | `bash ./src_backend/scripts/run.sh` |
-| 停止游戏服务端 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/stop.ps1` | `bash ./src_backend/scripts/stop.sh` |
+### 2. 编译 Release
 
-首次启动前先编译 Release。运行脚本启动已有的 `LycanMASX`，本机 WebSocket 地址为 `ws://127.0.0.1:28471/ws/game`。停止脚本在 Windows 上向游戏服务端的独立控制台发送 Ctrl+C，在 Linux 和 macOS 上发送 SIGTERM，并等待服务退出。
-
-## 前端开发环境
-
-部署默认服务器由 `VITE_GAME_WS_URL` 指定，玩家也可自填地址和端口。构建时可设置 `VITE_GAME_REQUEST_TIMEOUT_MS`（每次发送等待回执的毫秒数，默认 5000）和 `VITE_GAME_REQUEST_MAX_RETRIES`（最多额外重试次数，默认 2，设为 0 关闭重试）。两者均为十进制整数，超时须大于零。修改后重新构建并发布 `src_frontend/build/dist/`。[前端环境变量示例](src_frontend/.env.example)
-
-游戏请求和推送全程异步。只有发起操作的控件在等待受理或拒绝回执时显示加载动画。回执丢失后，客户端先核对服务端状态。若显示「结果未确认」，可点「重新核对」，或在查看当前牌桌后主动结束核对。
-
-前端使用 Svelte 5、TypeScript 和 Vite。准备 Node.js 22.13+（22.x）或 24+，以及 `src_frontend/package.json` 指定版本的 pnpm。从仓库根目录分别执行以下命令，每条都可以单独运行。
+本机试玩可以直接执行下列命令。**准备发布公网版本时，先确定浏览器要连接的 WSS 地址**，再按[公网部署](#deploy)中的示例编译前端。`VITE_GAME_WS_URL` 会写入生成的网页，部署后修改服务器上的环境变量，需要重新构建并发布前端才会生效。
 
 | 操作 | Windows PowerShell | Linux / macOS Bash |
 | --- | --- | --- |
-| 下载锁定的依赖 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/download-env.ps1` | `bash ./src_frontend/scripts/download-env.sh` |
-| 类型检查和 Release 编译 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/build-release.ps1` | `bash ./src_frontend/scripts/build-release.sh` |
-| 普通测试（已有 Release 产物） | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/test-release.ps1` | `bash ./src_frontend/scripts/test-release.sh` |
-| AI 真实 API 测试（显式运行） | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/test-ai-live.ps1` | `bash ./src_frontend/scripts/test-ai-live.sh` |
-| 后台运行本地开发服务 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/run.ps1` | `bash ./src_frontend/scripts/run.sh` |
-| 停止本地开发服务 | `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_frontend/scripts/stop.ps1` | `bash ./src_frontend/scripts/stop.sh` |
+| 编译游戏服务端 | `./src_backend/scripts/build-release.ps1` | `bash ./src_backend/scripts/build-release.sh` |
+| 类型检查并编译前端 | `./src_frontend/scripts/build-release.ps1` | `bash ./src_frontend/scripts/build-release.sh` |
 
-首次运行或依赖变更后执行下载脚本。修改源码后先编译，再单独测试。普通测试需要本机安装 Microsoft Edge，覆盖发布入口、浏览器交互和使用虚构凭据的 AI 模拟测试，全程只访问本机测试服务。要启动本地开发服务，可在已安装依赖的 `src_frontend/` 下运行 `node --run dev`。
+后端可执行文件在 `src_backend/build/release/bin/`，Windows 下名为 `LycanMASX.exe`，Linux 和 macOS 下名为 `LycanMASX`。前端发布目录是 **`src_frontend/build/dist/`**，其中包含 `index.html` 和它引用的全部资源。
 
-前端后台入口在 `http://127.0.0.1:5173/` 提供 Vite 热更新。运行和停止入口可从任意工作目录调用，各自只管理同一项目目录下由脚本启动的实例。重复运行会显示当前 PID，重复停止可正常返回。其他进程占用端口时，启动会报错。每次启动的标准输出和错误日志分别写入对应工程 `build/run/windows/` 或 `build/run/unix/` 下的 `stdout.log`、`stderr.log`。
+<a name="local"></a>
 
-Windows 前端运行脚本按顺序从当前 `PATH`、Node.js 标准安装目录和当前用户已注册的 Codex 运行时中查找 `node.exe`。
+### 3. 本机启动
 
-<a id="阶段-1-复测"></a>
+| 操作 | Windows PowerShell | Linux / macOS Bash |
+| --- | --- | --- |
+| 启动游戏服务端 | `./src_backend/scripts/run.ps1` | `bash ./src_backend/scripts/run.sh` |
+| 启动前端开发服务 | `./src_frontend/scripts/run.ps1` | `bash ./src_frontend/scripts/run.sh` |
+| 停止前端 | `./src_frontend/scripts/stop.ps1` | `bash ./src_frontend/scripts/stop.sh` |
+| 停止后端 | `./src_backend/scripts/stop.ps1` | `bash ./src_backend/scripts/stop.sh` |
 
-### 前端复测
+依次启动两端，浏览器打开 **`http://127.0.0.1:5173/`**。登录表单下方应显示 `ws://127.0.0.1:28471/ws/game`。前者是网页，后者是游戏连接。服务就绪后脚本返回终端，开发页面支持热更新。重复启动会显示已有服务的 PID。
 
-以下命令在 `src_frontend/` 运行。先显式编译所需的 Release 产物，再运行测试。游戏联调需前后端产物和 Microsoft Edge，会在随机回环端口启动 Drogon 测试服务 `game_network_fixture`。整局由网页提交选择，测试时钟加快无人操作的窗口，游戏服裁定胜负。每次整局测试的逐板结果写入 `src_frontend/build/test-results/matches-*.json`。
+<details>
+<summary>Windows 执行策略与脚本返回值</summary>
 
-| 入口 | 操作 |
+执行策略拦截本地脚本时，可在这一次调用中指定策略，例如 `powershell -NoProfile -ExecutionPolicy Bypass -File ./src_backend/scripts/download-env.ps1`。其他入口同理。已有脚本可以用 `$result = & ./src_frontend/scripts/run.ps1` 接收启动地址和 PID，随后继续使用同一终端。
+
+</details>
+
+<a name="deploy"></a>
+
+### 4. 公网部署
+
+下面以**一台使用 systemd 的 Linux 服务器、一个域名和 Caddy 2** 为例。Caddy 提供 HTTPS 网页，并把同域名的 `/ws/game` 连接转给本机游戏服。登录服务器后，用有 `sudo` 权限的普通用户拉取和编译项目。
+
+#### ① 准备域名和端口
+
+把下面所有 `game.example.com` 换成自己的域名，将 DNS A 记录指向服务器公网 IPv4。如果配置了 AAAA 记录，IPv6 也须能到达该服务器。在云安全组和机器防火墙放行 TCP 80、443。自家路由器后面还需把这两个端口转发到服务器。后端默认监听 `0.0.0.0:28471`，请保持该端口对公网关闭。安装 Caddy 的系统服务包，确保证书申请能从公网到达 Caddy。[安装 Caddy](https://caddyserver.com/docs/install) ｜ [自动 HTTPS](https://caddyserver.com/docs/automatic-https)
+
+#### ② 首次拉取仓库和下载依赖
+
+按[准备工具与下载依赖](#setup)安装 Linux 工具链、Node.js 和 pnpm。以下命令将默认分支克隆到登录用户的主目录。已有 Git 工作副本的服务器可以直接进入现有仓库，后续命令中的路径也要相应替换。
+
+```bash
+git clone https://github.com/wozuobuchu/LycanMASX.git "$HOME/LycanMASX" &&
+cd "$HOME/LycanMASX" &&
+bash ./src_backend/scripts/download-env.sh &&
+bash ./src_frontend/scripts/download-env.sh
+```
+
+<a name="deploy-build"></a>
+
+#### ③ 构建并发布前后端
+
+在仓库根目录运行下面的命令。两端都构建成功后才安装后端程序和网页。WSS 地址会写入网页，首次部署和每次更新都要使用自己的公网地址。
+
+```bash
+bash ./src_backend/scripts/build-release.sh &&
+VITE_GAME_WS_URL=wss://game.example.com/ws/game bash ./src_frontend/scripts/build-release.sh &&
+sudo install -D -m 0755 src_backend/build/release/bin/LycanMASX /usr/local/bin/lycanmasx &&
+sudo install -d -m 0755 /srv/lycanmasx &&
+sudo cp -R src_frontend/build/dist/. /srv/lycanmasx/
+```
+
+Windows 上构建同一份公网静态网页时，在 PowerShell 中先执行 `$env:VITE_GAME_WS_URL = 'wss://game.example.com/ws/game'`，再运行前端 `build-release.ps1`，将整个 `dist/` 的内容上传到站点根目录。使用自定义公网端口时，在 WSS 地址中显式写出端口，例如 `wss://game.example.com:8443/ws/game`，并相应配置代理和防火墙。
+
+#### ④ 安装游戏服务并设置开机自启
+
+如果之前用 `run.sh` 启动过后端，等当前对局结束后，在**启动它的那份仓库**执行 `bash ./src_backend/scripts/stop.sh`，释放端口 `28471`。随后创建服务文件，让 systemd 用独立账号直接运行已发布的后端程序。
+
+```bash
+sudo tee /etc/systemd/system/lycanmasx.service >/dev/null <<'EOF'
+[Unit]
+Description=LycanMASX game server
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=lycanmasx
+WorkingDirectory=/var/lib/lycanmasx
+ExecStart=/usr/local/bin/lycanmasx
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now lycanmasx
+```
+
+#### ⑤ 配置 Caddy 并从外网验收
+
+把此站点块加入 `/etc/caddy/Caddyfile`，保留已有的其他站点。`/srv/lycanmasx/index.html` 应可由 Caddy 服务用户读取。
+
+```caddyfile
+game.example.com {
+    root * /srv/lycanmasx
+    reverse_proxy /ws/game 127.0.0.1:28471
+    file_server
+}
+```
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile &&
+sudo systemctl enable --now caddy &&
+sudo systemctl reload caddy
+```
+
+Caddy 会代理 WebSocket 升级并添加 `X-Forwarded-For` 等转发头。使用其他同机代理时也要为每次上游请求设置转发标记，后端据此区分公网连接与本机管理员注册。[Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) ｜ [项目身份与连接协议](src_backend/BACKEND_PROTOCOL.md)
+
+用手机切到移动网络，打开 `https://game.example.com/`，注册后进入大厅。再用另一台设备注册独立身份，由一人建房，另一人在「房间目录」加入同一房间。若网页能打开却进不了大厅，先看登录表单下方的 WSS 域名与端口，再看浏览器开发者工具中 `/ws/game` 是否完成 `101 Switching Protocols` 握手，以及后端是否正在运行。
+
+<a name="deploy-service"></a>
+
+#### ⑥ 日常启停与开机自启
+
+Caddy 提供静态网页和反向代理。同一台 Caddy 上有其他站点时，维护游戏服只需操作 `lycanmasx`。**停止或重启游戏服会清空房间和玩家身份**，请等对局结束再操作。[systemctl 命令手册](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
+
+| 操作 | 在服务器上执行 |
 | --- | --- |
-| `node --run test` | 完整普通测试，对应 `test-release` 脚本。覆盖发布入口、协议与动作队列、浏览器交互及模拟 AI 请求。 |
-| `node --run test:browser` | 在静态服务器上检验登录入口、复盘入口、四种屏宽的工具栏与键盘交互、48 个角色和 27 个模板。输出未登录访问大厅地址时的冷缓存 Brotli 体积，并验证 AI 面板的模拟请求和清理。 |
-| `node --run test:game` | 完整游戏联调。验证四人局配牌与发牌、断线补录、双服身份隔离、抢座、房主转移、各板型整局及回执恢复。 |
-| `node --run test:matches` | 单跑 27 个预设和 1 个自定义板，逐板检查正常胜负、冻结名单及再次发牌的新局号。 |
-| `node --run test:recovery` | 单跑丢回执、连续发言、换窗重连、关房结算及协作邀请撤销与私聊隔离。 |
-| `node --run test:ai:mock` | 单独运行 AI 模拟回归。厂商响应和错误由测试提供，无需 API Key。 |
-| `node --run test:live` | 对应 `test-ai-live` 脚本。使用空闲的本机 5173 端口启动开发服务，检查密钥 URL 返回 403。随后用 Edge 从页面依次对 DeepSeek 和 OpenAI 各发起一次真实工具调用，输出浏览器、来源、端点、模型和结果。任一家失败时命令返回非零。 |
+| 启动 / 停止 / 重启游戏服 | `sudo systemctl start lycanmasx` / `sudo systemctl stop lycanmasx` / `sudo systemctl restart lycanmasx` |
+| 启动 / 停止网站代理 | `sudo systemctl start caddy` / `sudo systemctl stop caddy` |
+| 查看两项服务的运行状态 | `systemctl status lycanmasx caddy --no-pager`，两项都应显示 `active (running)` |
+| 确认两项服务已开机自启 | `systemctl is-enabled lycanmasx caddy`，两行都应为 `enabled` |
+| 取消游戏服自启 / 恢复自启并立即启动 | `sudo systemctl disable lycanmasx` / `sudo systemctl enable --now lycanmasx` |
+| 查看最近的服务日志 | `sudo journalctl -u lycanmasx -u caddy -n 50 --no-pager` |
 
-自动实测从 `src_frontend/apikey/` 读取两个普通文本文件，文件名分别包含 `deepseek` 和 `openai`，每份仅含对应厂商的一行 Key。手动复测可在开发页或 HTTPS 预览页打开「AI 管理」，选厂商、填模型和临时 Key，点击「测试直连」。OpenAI 使用 Responses API。切换厂商或关闭侧栏会结束当前验证并清空输入。真实调用仅由显式的实测命令或按钮触发。
+<a name="deploy-update"></a>
 
-### 前端目录
+#### ⑦ 更新已部署的版本
 
-| 目录 | 内容 |
+用首次部署的账号进入仓库，拉取当前分支的更新。若 Git 提示分支已分叉或本地修改会被覆盖，先处理提示再继续。
+
+```bash
+cd "$HOME/LycanMASX" && git pull --ff-only
+```
+
+1. 如果新版修改了后端的 `src_backend/vcpkg.json`，重新运行 `bash ./src_backend/scripts/download-env.sh`。如果前端依赖或 `src_frontend/pnpm-lock.yaml` 有变，重新运行 `bash ./src_frontend/scripts/download-env.sh`。
+2. 等当前对局结束，重新执行[构建并发布前后端](#deploy-build)的命令，使用与首次部署相同的 WSS 地址。
+3. 发布成功后，执行 `sudo systemctl restart lycanmasx`，再用 `systemctl status lycanmasx --no-pager` 确认服务已启动。让玩家刷新网页、重新注册并进入大厅。Caddy 会直接提供更新后的静态文件，只有改动 Caddyfile 时才需校验并重载配置。
+
+<a name="join"></a>
+
+### 5. 其他玩家连接
+
+1. 向房主要**网页地址和房间号**。在浏览器打开网页，在「游戏服务器」选「默认服务器」。如果房主单独提供了游戏服地址，选「自定义服务器」，在「服务器地址」只填域名或 IP，端口和协议分别选择。公网示例为 `game.example.com`、`443`、`WSS`。
+2. 填昵称，点「注册并进入大厅」。在「房间目录」找到对应房间号，点「进入房间」。房间刚建立时可点「刷新房间」。大厅和房间号都属于当前游戏服。
+3. 在原标签页重连可点「恢复登录」。换设备时，可在大厅的「查看本服登录凭据」取出用户 ID 和身份令牌，在新设备的「使用已有身份凭据」中登录。**邀请朋友只需发网页地址和房间号，身份令牌请自己保管。**
+
+同一局域网内也可以把静态网页放到其他设备能访问的 Web 服务器上。用 HTTP 网页直连时，选择主机的局域网 IP、端口 `28471` 和 `WS`，并在主机防火墙允许局域网访问。`127.0.0.1` 始终指向当前玩家自己的设备。HTTPS 页面使用 `WSS`。
+
+<a name="admin"></a>
+
+### 6. 注册管理员（可选）
+
+如果在游戏服务器本机操作，打开本机前端，连接 `ws://127.0.0.1:28471/ws/game`，在「高级注册选项」勾选「注册为管理员」即可注册。从自己的电脑管理远端游戏服时，可以通过 SSH 本地转发完成首次注册。
+
+1. 在自己的电脑上按[本机启动](#local)中的前端步骤启动网页，打开 `http://127.0.0.1:5173/`。游戏后端运行在远端服务器上。
+2. 在自己电脑的终端运行下面的命令，把 `user@game-server` 换成有端口转发权限的 SSH 账号和服务器地址。保持这个终端打开，本机的 `38471` 端口就会转发到远端游戏服的 `127.0.0.1:28471`。
+
+   ```sh
+   ssh -N -L 127.0.0.1:38471:127.0.0.1:28471 user@game-server
+   ```
+
+3. 回到本机网页，选择「自定义服务器」，地址填 `127.0.0.1`，端口填 `38471`，协议选 `WS`。输入昵称，展开「高级注册选项」，勾选「注册为管理员」，点「注册并进入大厅」。
+4. 在大厅展开「查看本服登录凭据」，妥善保存用户 ID 和身份令牌。随后可打开公网游戏网页，连接同一台游戏服，在「使用已有身份凭据」中用这两项凭据登录。确认已通过公网登录后，即可在 SSH 终端按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 关闭隧道。
+
+## 游戏教程
+
+<a name="first-game"></a>
+
+### 1. 从大厅到第一次发牌
+
+1. **房主建房。** 在大厅点「创建房间」，进入牌桌后打开右上角齿轮「配牌与房规」。初次试玩可选六人明牌场（板型选择器中显示为「6人明牌场」），点「应用配牌与房规」。
+2. **玩家入座。** 新进房的成员默认在观战席。想参赛就点一个空席「入座」，再点「准备」。房主可以参赛，也可以留在观战席发牌。需要 AI 补位时，按[AI 入房步骤](#ai)给每个空位分配一席。
+3. **核对后发牌。** 任何成员都能点顶部的卡牌图标「配牌」，核对这局的角色和房规。所有游玩席都坐满、在线且已准备后，房主点「开始发牌」。房主重新应用配牌后，全员需要再次准备。
+4. **看自己的牌。** 发牌后看「我的底牌」和「私有知识」。出现「轮到你行动」时，按卡片提示选择技能、点成员区的目标并确认。轮到别人时，可以阅读公共聊天与法官播报。
+
+<a name="rules"></a>
+
+### 2. 一局如何进行，怎样获胜
+
+| 阶段 | 在牌桌上做什么 |
 | --- | --- |
-| `src_frontend/src/` | `main.ts` 为应用入口，`ui/` 放 Svelte 界面，`protocol/` 放游戏协议客户端与动作队列，`ai/` 放厂商适配与直连测试，`storage/` 放本地对局记录。 |
-| `src_frontend/assets/` | 牌面、徽记等游戏资源。 |
-| `src_frontend/scripts/`、`src_frontend/tests/` | 分平台工程脚本和独立测试。 |
-| `src_frontend/build/dependencies/` | pnpm 包存储、已安装的包及工具缓存。源码目录中的 `node_modules/` 提供本机依赖链接与包管理器元数据。 |
-| `src_frontend/build/dist/` | 可单独部署的静态网页和编译后的资源。 |
+| 夜晚 | 有行动的席位按各自窗口操作。例如狼人提交袭击目标，预言家查验阵营，女巫决定用药。查验结果等个人信息在「私有知识」查看。互认且存活的狼队友在符合条件的夜间窗口可以私聊。 |
+| 警长竞选 | 启用警长时，按提示决定是否上警。候选人依次发言，可在允许时退水。有票权的警下玩家投票。警长可选择发言方向，放逐时的一票相当于普通玩家的 1.5 票。 |
+| 白天发言 | 根据法官播报确认出局情况。轮到自己时在公共聊天输入发言，讲完点「结束发言」，交给下一席。推理可以从昨夜结果、其他玩家的身份声明和前一轮票型入手。 |
+| 放逐与响应 | 在成员区选择候选人，再点「确认投票」。最高票并列会进入 PK；放逐 PK 再平票则无人被放逐。猎人开枪、交接警徽、遗言等只在本人有资格时出现，按提示完成即可。 |
+| 结算与再开 | 达成胜利条件后公布结果、获胜者和底牌。现存成员可以留在原房，重新准备后再发牌。单局最多 16 回合，第 16 回合结束仍无胜方时判平。 |
+
+**好人**通常以消灭全部狼人取胜。**狼人**在屠边局中需要让开局存在的神职或平民其中一组全部出局，在屠城局中则需要消灭全部好人。咒狐有独立胜利条件，普通孤独少女跟随崇拜对象判定个人胜负。觉醒孤独少女的偶像被放逐时，她会变为狼人；其他出局方式按继承规则处理。复杂技能的结算顺序以项目规则表为准。[全角色、技能与判胜细则](src_backend/src/GAME_LOGIC/RULES.md)
+
+<a name="interface"></a>
+
+### 3. 界面各模块
+
+| 入口 | 什么时候用 |
+| --- | --- |
+| 大厅 | 选服注册后创建房间、刷新同服目录、进入房间或查看自己的登录凭据。 |
+| 牌桌 | 看当前阶段、倒计时、座次与法官播报。左侧查看底牌和个人知识，中间处理当前行动，右侧收发聊天。窄屏用「我的底牌」和「聊天」按钮打开对应面板。 |
+| 配牌、配牌与房规 | 卡牌图标供全房查看本局配置，齿轮供有权限的成员在开局前选板、改角色张数和房规。 |
+| 聊天 | 空闲房间可自由交谈。局中公开发言按顺序进行。观战者、完成遗言等出局流程的玩家使用观战频道。狼队与协作技能的私聊只向有资格的席位开放。 |
+| 图鉴与帮助 | 「角色图鉴」查身份与技能，「模板图鉴」按板型看配牌与房规。「帮助」里可查看入桌、调度 AI 和工具栏操作。 |
+| AI 管理 | 建立模型配置，测试连接，批量拉 AI 进房，再分配座位、准备或移到观战席。 |
+| 复盘 | 联机时浏览器自动记录当前身份可见的对局信息。当前版本的复盘页为入口，录像浏览与导出仍待开放。 |
+
+<a name="decks"></a>
+
+### 4. 预设配牌与自定义房规
+
+1. **选择预设。** 发牌前，房主点牌桌右上角的齿轮，打开「配牌与房规」，在「板型」下拉菜单中选择预设。界面会载入所选模板的角色和默认房规。
+2. **调整房规。** 在同一面板勾选或取消「警长」「出局亮牌」「公开票型」等选项，用下拉菜单调整「胜利条件」「女巫自救」「同守同救」。勾选「警长」后，还可以在「自爆吞警徽」中选择「固定单爆」或「固定双爆」。切换板型会重新载入默认值，建议先选板，再改房规。
+3. **应用设置。** 点「应用配牌与房规」保存。所有成员都可以点牌桌顶部的「配牌」卡牌图标核对生效的设置。应用后，已入座的玩家需要重新准备。
+
+<a name="ai"></a>
+
+### 5. AI 管理与入房
+
+当前支持 **OpenAI 和 DeepSeek**。每份配置代表一名可调度的 AI 玩家。模型请求由托管席位的浏览器直接发往对应厂商，使用该配置的 API Key，费用按所用厂商和模型计取。纯真人房间可以直接开局。
+
+例如你想独自试玩六人明牌场，可以自己坐一席，再为另外五席各建一份配置。为每席取不同的昵称，开局后就能区分谁在发言。OpenAI 使用 Responses API，DeepSeek 使用 Chat Completions API，选择的模型须能使用相应接口进行工具调用。
+
+1. **建立配置。** 打开侧栏「AI 管理」→「AI 配置」→「新增 AI」。填写昵称、模型厂商、模型名称和对应的 API Key，点「保存配置」。默认勾选的「保存到本机」会把配置和 Key 明文存进当前浏览器的 IndexedDB。共用设备上可在保存前取消勾选，仅在当前页面使用。
+2. **测试模型。** 打开「连接测试」，选择刚保存的 AI，点「测试联通」。要单独排查某个 Key，可以在「临时直连」填写厂商、模型和临时 Key，点「测试直连」。公网开桌时可先在实际游戏域名下做这一步。
+3. **拉进当前房间。** 真人先创建或进入目标房间，再打开「房间调度」，勾选需要的 AI 或「全选」，点「拉入当前房间」。此时 AI 在观战席，尚未占用游玩席。
+4. **入座并准备。** 点「入座并准备」，AI 会依次占用空席并准备。已经入座的 AI 会在原位准备。若要指定座号，展开对应行的「席位操作」。确认每个游玩席都显示已准备，由房主点「开始发牌」。
+5. **保持托管。** 收起 AI 侧栏后可以正常玩自己的席位，托管标签页须保持打开。遇到认证、余额或模型名称错误时，查看对应行的提示，在「AI 配置」修正后回到「房间调度」点「重试模型连接」。局中主动让 AI 离房会按离场出局处理。
+
+<p align="center">
+  <img src="docs/images/ai-room.png" width="384" alt="房间调度面板中，三名 AI 已进房，两名已入座准备，另一名仍在观战席。">
+  <br><sub>房间调度示例。前两名 AI 已准备，第三名仍在观战，可以单独为它安排席位。</sub>
+</p>
+
+<a name="development"></a>
+<a name="前端复测"></a>
+<a name="阶段-1-复测"></a>
+
+## 测试、日志与项目文档
+
+先显式编译 Release，再运行普通测试。后端使用 CTest 检验已有产物，前端普通测试需要本机安装 Microsoft Edge。普通测试使用本地模拟的模型响应。需要验证真实厂商账户时，单独运行 AI 实连测试，该入口会发送付费请求。
+
+| 操作 | Windows PowerShell | Linux / macOS Bash |
+| --- | --- | --- |
+| 后端普通测试 | `./src_backend/scripts/test-release.ps1` | `bash ./src_backend/scripts/test-release.sh` |
+| 前端普通测试 | `./src_frontend/scripts/test-release.ps1` | `bash ./src_frontend/scripts/test-release.sh` |
+| AI 真实 API 测试（可选） | `./src_frontend/scripts/test-ai-live.ps1` | `bash ./src_frontend/scripts/test-ai-live.sh` |
+
+<details>
+<summary>展开查看日志、连接恢复与联调入口</summary>
+
+| 需要排查的事情 | 查看位置或操作 |
+| --- | --- |
+| 启动失败或端口占用 | 本机脚本启动的实例查看对应工程 `build/run/windows/` 或 `build/run/unix/` 下的 `stdout.log`、`stderr.log`。公网 systemd 服务的状态与日志见[日常启停与开机自启](#deploy-service)。 |
+| 玩家掉线 | 游戏服首次发现断线后默认保留身份及席位 60 秒，局内倒计时继续。主动注销会撤销身份，服务重启会清空内存中的房间和临时身份。 |
+| 整局联调 | 构建前后端 Release 后，在 `src_frontend/` 下运行 `node --run test:game`。只跑板型整局可用 `node --run test:matches`，只跑恢复用例可用 `node --run test:recovery`。 |
+| 真实 AI 连通测试 | 仅对显式的实连测试，在 `src_frontend/apikey/` 下准备两个文件，文件名分别含 `openai`、`deepseek`，每个文件只放对应厂商的一行 Key。请将密钥留在本机。 |
+
+</details>
+
+| 深入阅读 | 内容 |
+| --- | --- |
+| [游戏规则](src_backend/src/GAME_LOGIC/RULES.md) | 完整牌表、技能表、行动窗口、出局连锁和特殊判胜 |
+| [后端工程手册](src_backend/README.md) | 平台工具链、vcpkg、编译与 CTest |
+| [后端通信协议](src_backend/BACKEND_PROTOCOL.md) | 客户端接入、身份恢复、房间命令与事件 |
+| [前端实现与验证记录](src_frontend/FRONTEND_PLAN.md) | Svelte 客户端、牌桌交互、浏览器测试和已实现范围 |
+| [前端环境变量示例](src_frontend/.env.example) | 默认游戏服务器、请求超时和重试次数 |
+
+<a name="license"></a>
+
+## 版权与开源许可
+
+Copyright © LycanMASX 项目贡献者。
+
+LycanMASX 是独立开发、以非商业目的维护的开源项目。项目实现了经典狼人杀、热门 Godlike 玩法以及网易《狼人杀》部分玩法规则，具体角色交互以本仓库的规则文档为准。本项目未使用其他狼人杀作品的任何代码、音效或美术资源。文中提及的作品名称及商标归各自权利人所有，名称仅用于说明玩法来源。
+
+本项目按 **GNU General Public License 第 3 版**（SPDX 标识 `GPL-3.0-only`）授权。项目自身的非商业定位不限制使用者依 GPLv3 进行商业使用或分发。分发本项目或修改版时，须遵守 GPLv3 关于保留许可和版权声明、提供相应源代码等条件。第三方依赖遵循各自的许可证。[仓库许可证全文](LICENSE) ｜ [GNU 关于商业分发的说明](https://www.gnu.org/licenses/gpl-faq.html#DoesTheGPLAllowMoney)

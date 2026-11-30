@@ -27,7 +27,6 @@ namespace game_logic {
         for (auto& participant : state_.players) {
             participant.previous_guards = participant.current_guards;
             participant.current_guards = {};
-            participant.wolf_attack_knowledge.reset();
         }
         state_.speaking.reset();
         state_.voting.reset();
@@ -75,7 +74,11 @@ namespace game_logic {
         }
         std::vector<std::shared_ptr<SkillState>> limited_votes;
         if (step == NightStep::wolves && team_attack_allowed()) {
-            std::map<SeatId, std::size_t> totals;
+            struct Ballot {
+                std::size_t count = 0;
+                std::shared_ptr<const SkillInvocation> first_vote;
+            };
+            std::map<SeatId, Ballot> totals;
             for (const auto& [seat, intent] : intents_) {
                 if (intent->window_id != window() || intent->skill_id != SkillId::wolf_attack || !alive(seat)) continue;
                 const auto skill = intent->skill.lock();
@@ -84,13 +87,18 @@ namespace game_logic {
                 skill->selections.last_selected_night = state_.phase.night;
                 const auto selected = intent->targets.seats[0];
                 if (alive(selected) && team_target_allowed(exchanged_target(selected))) {
-                    ++totals[selected];
+                    auto& ballot = totals[selected];
+                    ++ballot.count;
+                    // Intents are grouped in seat order. Break a same-seat tie by skill instance.
+                    if (!ballot.first_vote || (ballot.first_vote->actor == seat && skill->instance_id < ballot.first_vote->skill.lock()->instance_id))
+                        ballot.first_vote = intent;
                     if (skill->parameters->once_per_target || skill->parameters->target_cooldown_nights) limited_votes.push_back(skill);
                 }
             }
             std::size_t maximum = 0;
             std::vector<SeatId> candidates;
-            for (const auto& [target, count] : totals) {
+            for (const auto& [target, ballot] : totals) {
+                const auto count = ballot.count;
                 if (count > maximum) {
                     maximum = count;
                     candidates.clear();
@@ -108,21 +116,26 @@ namespace game_logic {
             if (!candidates.empty()) {
                 auto selected = candidates.front();
                 if (candidates.size() > 1) selected = candidates[std::uniform_int_distribution<std::size_t>{0, candidates.size() - 1}(random_)];
-                for (auto seat : living()) {
-                    const auto skill = ready_skill(seat, SkillId::wolf_attack, true);
-                    if (!skill) continue;
-                    auto attack = std::make_shared<SkillInvocation>();
-                    attack->actor = seat;
-                    attack->skill_id = SkillId::wolf_attack;
-                    attack->skill = skill;
-                    attack->phase = Phase::night_actions;
-                    attack->at_night = true;
-                    attack->window_id = state_.phase.window_id;
-                    attack->night = state_.phase.night;
-                    attack->targets = SeatTargets{{selected}, 1};
-                    attack->selected_targets = attack->targets;
-                    queue_skill(std::move(attack));
-                    break;
+                if (const auto winner = totals.find(selected); winner != totals.end()) {
+                    queue_skill(winner->second.first_vote);
+                } else {
+                    for (auto seat : living()) {
+                        const auto skill = ready_skill(seat, SkillId::wolf_attack, true);
+                        if (!skill) continue;
+                        auto attack = std::make_shared<SkillInvocation>();
+                        attack->actor = seat;
+                        attack->skill_id = SkillId::wolf_attack;
+                        attack->skill = skill;
+                        attack->phase = Phase::night_actions;
+                        attack->at_night = true;
+                        attack->automatic_team_attack = true;
+                        attack->window_id = state_.phase.window_id;
+                        attack->night = state_.phase.night;
+                        attack->targets = SeatTargets{{selected}, 1};
+                        attack->selected_targets = attack->targets;
+                        queue_skill(std::move(attack));
+                        break;
+                    }
                 }
             }
         } else if (step != NightStep::wolves) {
@@ -174,7 +187,7 @@ namespace game_logic {
             }
             if (protection.skill == SkillId::antidote) saved = true;
         }
-        result.stops_knife = knife_immune_.contains(seat) || (guarded != saved) ||
+        result.stops_knife = (knife_immune_.contains(seat) && has_ability(seat, SkillId::cursed_fox_survival)) || (guarded != saved) ||
                              (guarded && saved && definition_.game_template.rules.simultaneous_guard_save == GuardSavePolicy::survive);
         return result;
     }
@@ -240,7 +253,7 @@ namespace game_logic {
     Game::DawnProtectionPlan Game::plan_night_protections() const {
         DawnProtectionPlan plan{death_batch_.pending, {}, {}};
         const auto first_hit = [&](SeatId seat) {
-            if (!election_eligible(seat) || player(seat).delayed_until_day) return plan.hits.end();
+            if (!player(seat).in_play() || player(seat).delayed_until_day) return plan.hits.end();
             return std::ranges::find_if(plan.hits, [seat](const DeathSource& hit) {
                 return hit.seat == seat && hit.at_night && !hit.bypass_protection;
             });
@@ -281,12 +294,14 @@ namespace game_logic {
         secret_bodies_.clear();
     }
     const Game::DawnReplacement* Game::night_replacement(SeatId seat, std::span<const std::shared_ptr<SkillState>> spent) const {
-        if (!election_eligible(seat) || player(seat).death_skills_disabled) return nullptr;
         for (const auto& link : dawn_replacements_) {
-            if (link.actor == seat && !link.skill->effect_spent && election_eligible(link.target) &&
+            if (link.actor == seat && can_replace_at_dawn(link) &&
                 std::ranges::find(spent, link.skill) == spent.end()) return &link;
         }
         return nullptr;
+    }
+    bool Game::can_replace_at_dawn(const DawnReplacement& link) const {
+        return player(link.actor).in_play() && !player(link.actor).death_skills_disabled && !link.skill->effect_spent && player(link.target).in_play();
     }
     std::optional<DeathSource> Game::replacement_hit(const DeathSource& hit, const DawnReplacement& link) const noexcept {
         const auto original = hit.cause == DeathCause::replacement ? hit.original_cause : hit.cause;
@@ -322,7 +337,7 @@ namespace game_logic {
             (void)identity;
             // Rescue may postpone the roar until after public daytime deaths. Keep the night roster separate.
             dawn_survivors_[seat] = alive(seat);
-            if (election_eligible(seat) && skill_ready(seat, SkillId::alchemical_antidote, true)) deferred_dawn_ = true;
+            if (election_eligible(seat) && ready_skill(seat, SkillId::alchemical_antidote, true, window() + 1)) deferred_dawn_ = true;
         }
         // Keep the original knife available through every alchemist's response, then apply shields and replacements.
         if (!deferred_dawn_) resolve_night_protections();

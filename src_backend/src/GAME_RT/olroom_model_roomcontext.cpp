@@ -92,6 +92,10 @@ namespace olroom {
                 fail("not_member");
                 return;
             }
+            if (phase != Phase::idle && !permits_while_running(effective_permission, input.operation)) {
+                fail("room_running");
+                return;
+            }
             auto result = make_response_json(input);
             // Dispatch only room operations; lookup and target selection belong to the caller.
             switch (input.operation) {
@@ -149,11 +153,6 @@ namespace olroom {
                     break;
                 case Operation::kick_member:
                 case Operation::force_kick: {
-                    // ADMIN must use force_kick to bypass the ordinary kick's idle restriction.
-                    if (input.operation == Operation::kick_member && phase != Phase::idle) {
-                        fail("room_running");
-                        return;
-                    }
                     const auto target = std::find_if(members_.begin(), members_.end(), [&input](const Member& member) { return member.membership->session->user->user_id == input.target_id; });
                     if (target == members_.end()) {
                         fail("not_member");

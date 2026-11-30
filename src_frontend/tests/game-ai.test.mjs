@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gameServer } from './game-server.mjs';
+import { openReleaseBrowser } from './release-browser.mjs';
+import { button, enter, forwardSocket, player } from './room-browser.mjs';
+import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab } from './hosted-room.mjs';
+
+test('multi-select dispatch preserves seats, resumes partial preparation and stops on room change', {timeout:90000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server);
+    const gates=new Map([2,7].map(n=>[n,{started:Promise.withResolvers(),release:Promise.withResolvers()}]));
+    t.after(()=>gates.forEach(g=>g.release.resolve()));
+    const actions=[], registered=[];
+    await forwardSocket(host,server.url,server.url,async m=>{
+        if(m.op==='register'){
+            registered.push(m.display_name);
+            const gate=gates.get(Number(m.display_name.slice(3)));
+            if(gate){gate.started.resolve();await gate.release.promise;}
+        }
+        if(m.op==='join_room' || m.data?.action==='sit' || m.data?.action==='ready')actions.push(m.data?.action ?? m.op);
+    });
+    assert.equal(await tab(host,'房间调度').getAttribute('aria-selected'),'true');
+    const editor=await context.newPage();
+    await editor.goto(origin+'/#/lobby?panel=ai');
+    assert.equal(await tab(editor,'AI 配置').getAttribute('aria-selected'),'true');
+    await addProfile(editor,9,'deepseek','offline-saved',{remember:true});
+    await editor.close();
+    await button(host,'关闭侧栏').click();
+    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
+    for(let n=1;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
+    await tab(host,'房间调度').click();
+    await host.getByRole('checkbox',{name:'全选'}).check();
+    await button(host,'拉入当前房间').click();
+    await gates.get(2).started.promise;
+    await button(host,'关闭侧栏').click();
+    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
+    assert.ok(await button(host,'拉入当前房间').isDisabled());
+    gates.get(2).release.resolve();
+    for(let n=1;n<=6;n++)await botRow(host,n).getByRole('status').filter({hasText:'观战'}).waitFor();
+    assert.ok(await host.getByRole('checkbox',{name:'全选'}).isChecked());
+    await botRow(host,9).getByRole('status').filter({hasText:'观战'}).waitFor();
+    await botRow(host,9).getByRole('checkbox').uncheck();
+    const first=await openSeat(host,1);
+    await first.getByLabel('游玩席位').selectOption('4');await button(first,'移到游玩席').click();
+    await first.getByRole('status').filter({hasText:'4 号席'}).waitFor();
+    await button(host,'入座并准备').click();
+    for(const [n,seat] of [4,1,2,3,5].entries()){
+        await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
+    }
+    assert.match(await first.getByRole('status').innerText(),/^房间 \d+ 4 号席 已准备$/);
+    await botRow(host,6).getByText('没有可用空席').waitFor();
+    assert.equal(actions.filter(a=>a==='sit').length,5);
+    await button(first,'移到观战席').click();
+    await first.getByRole('status').filter({hasText:'观战'}).waitFor();
+    await first.getByRole('checkbox').uncheck();
+    await button(host,'入座并准备').click();
+    await botRow(host,6).getByRole('status').filter({hasText:/4 号席.*已准备/}).waitFor();
+    assert.equal(actions.filter(a=>a==='sit').length,6);
+    assert.equal(actions.filter(a=>a==='ready').length,6);
+
+    assert.equal(actions.filter(a=>a==='join_room').length,7);
+
+    await host.setViewportSize({width:320,height:760});
+    for(const name of ['房间调度','AI 配置','连接测试']){
+        await tab(host,name).click();
+        assert.ok(await host.locator('.panel-body').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    }
+    await tab(host,'连接测试').press('Home');
+    assert.equal(await tab(host,'房间调度').getAttribute('aria-selected'),'true');
+    await host.setViewportSize({width:1280,height:800});
+    for(const n of [7,8])await addProfile(host,n,'deepseek','offline-batch');
+    await tab(host,'房间调度').click();
+    const all=host.getByRole('checkbox',{name:'全选'});
+    await all.check();await all.uncheck();
+    for(const n of [7,8])await botRow(host,n).getByRole('checkbox').check();
+    await button(host,'拉入当前房间').click();
+    await gates.get(7).started.promise;
+    await button(host,'关闭侧栏').click();
+    await button(host,'房间管理').click();await button(host,'离开房间').click();
+    await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
+    gates.get(7).release.resolve();
+    await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
+    await botRow(host,8).getByText('已离开原房间，未继续调度').waitFor();
+    assert.equal(actions.filter(a=>a==='join_room').length,7);
+    assert.ok(!registered.includes('AI-8'));
+});
+
+test('a reconnecting bot cannot leave a running game before its room state arrives', {timeout:60000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    const held=Promise.withResolvers(), release=Promise.withResolvers();
+    let transport, recovering=false, leaveRequests=0;
+    t.after(()=>release.resolve());
+    await forwardSocket(host,server.url,server.url,(m,_route,upstream)=>{
+        if(m.op==='register' && m.display_name==='AI-5')transport=upstream;
+        if(m.op==='leave_room')leaveRequests++;
+    },async m=>{
+        if(recovering && m.event==='private_snapshot' && m.current_game?.seat===5){
+            held.resolve();
+            await release.promise;
+        }
+    });
+    await holdDecisions(host);
+    for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-leave');
+    await button(host,'关闭侧栏').click();
+    await button(host,'开始发牌').click();
+    await host.locator('.live-phase').waitFor();
+    await host.locator('#tool-handle').click();
+    await host.locator('#tool-ai').click();
+    const row=await openSeat(host,5);
+    const leave=button(host,'退出房间');
+    await leave.waitFor();
+    recovering=true;
+    transport.close();
+    await held.promise;
+    try {
+        await row.getByRole('status').filter({hasText:'正在同步席位'}).waitFor();
+        assert.ok(await leave.isDisabled(),'the seat is rebound but its running state is still unknown');
+    } finally { release.resolve(); }
+    await row.getByRole('status').filter({hasText:'5 号席'}).waitFor();
+    await leave.click();
+    await button(host,'确认局中离房').waitFor();
+    assert.equal(leaveRequests,0);
+    await button(host,'确认局中离房').click();
+    await host.getByText('已退出房间',{exact:true}).waitFor();
+    assert.equal(leaveRequests,1);
+});
+
+test('a bot waits for restored history and permissions on cross-table recovery and same-page automatic reconnect', {timeout:90000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const requests=[], decisions=[Promise.withResolvers(),Promise.withResolvers()];
+    await mockDecisions(context,view=>{
+        requests.push(view);
+        decisions[requests.length-1]?.resolve(view);
+        // Drop the connection with a real model call in flight and the seat's action still available.
+        if(requests.length>1)return mockMove(view);
+    });
+    const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
+    await holdDecisions(host);
+    for(let seat=0;seat<6;seat++){
+        await addSeat(host,seat,'deepseek','offline-reconnect',{remember:seat===0});
+    }
+    await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
+    await host.locator('.live-phase').waitFor();
+    for(let i=0;i<30 && !await host.locator('[data-phase="sheriff_signup"]').count();i++){
+        await server.advance();await new Promise(resolve=>setTimeout(resolve,120));
+    }
+    await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor();
+    const slots=await host.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('["lycan:bot",')));
+    const other=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    // Keep the server identity but simulate restoring on a device with no local match history.
+    await other.evaluate(entries=>{for(const [key,value] of entries){
+        const identity=JSON.parse(value);
+        sessionStorage.setItem(key,JSON.stringify({...identity,recordingKey:crypto.randomUUID()}));
+    }},slots);
+    await botRow(other,0).getByRole('checkbox').check();
+    const observer=await player(context,origin,server.url,'迟到观众');
+    const observerId=await observer.evaluate(url=>sessionStorage.getItem('lycan:user:'+url),server.url);
+    const room=await host.locator('.live-table').getAttribute('data-room');
+    let transport;
+    for(const [attempt,decision] of decisions.entries()){
+        const reconnect=Promise.withResolvers(), proceed=Promise.withResolvers();
+        const sync=Promise.withResolvers(), deliver=Promise.withResolvers();
+        const paired=Promise.withResolvers(), publish=Promise.withResolvers();
+        let syncVersion, reconnectCount=0;
+        t.after(()=>{proceed.resolve();deliver.resolve();publish.resolve();});
+        await forwardSocket(other,server.url,server.url,async (m,_route,upstream)=>{
+            if(m.op==='reconnect'){reconnectCount++;transport=upstream;reconnect.resolve();await proceed.promise;}
+            if(m.op==='sync_events'){sync.resolve();await deliver.promise;}
+        },async m=>{
+            if(m.event==='sync_batch' && m.stream==='private')syncVersion=m.version;
+            if(m.event==='private_snapshot' && m.version===syncVersion){paired.resolve();await publish.promise;}
+        });
+        if(attempt===0)await button(other,'拉入当前房间').click();
+        else transport.close();
+        await reconnect.promise;
+        try {
+            if(attempt===0){
+                // Reopening the drawer creates a new form while the same seat is still joining.
+                await button(other,'关闭侧栏').click();
+                await other.locator('.manager').waitFor({state:'detached'});
+                await other.locator('#tool-handle').click();await other.locator('#tool-ai').click();
+                const join=button(other,'拉入当前房间');
+                await join.waitFor();
+                assert.ok(await join.isDisabled(),'a remounted drawer must still respect the ongoing join');
+            }else await enter(observer,room);
+        } finally {proceed.resolve();}
+        if(attempt===0){
+            await botRow(other,0).getByText('已恢复到其他房间，请先退出').waitFor();
+            assert.equal(await button(other,'在本房重新启用').count(),0);
+            assert.deepEqual(requests,[]);
+            await button(other,'关闭侧栏').click();
+            await button(other,'房间管理').click();
+            await button(other,'离开房间').click();
+            await enter(other,room);
+            await other.locator('#tool-handle').click(); await other.locator('#tool-ai').click();
+        }
+        for(const [received,release] of [[sync,deliver],[paired,publish]]){
+            await received.promise;
+            try {
+                await new Promise(resolve=>setTimeout(resolve,350));
+                assert.equal(requests.length,attempt,'no new request before both replay and its paired permissions arrive');
+            } finally {release.resolve();}
+        }
+        if(attempt===0)await button(other,'在本房重新启用').click();
+        const view=await decision.promise;
+        assert.equal(reconnectCount,1,'the held reconnect runs once');
+        assert.equal(view.private.seat,0);
+        assert.ok(view.history.find(h=>h.source==='private').recent.some(e=>e.event==='card_dealt'));
+        const publicLog=view.history.find(h=>h.source==='public');
+        assert.equal(publicLog.recent.some(e=>e.event==='member_joined' && e.user_id===observerId),attempt===1);
+    }
+});
+
+test('one browser hosts five isolated AI identities through the management drawer and plays to victory', {timeout:150000}, async t=>{
+    const server=await gameServer(t);
+    const {context,origin}=await openReleaseBrowser(t);
+    const inputs=[], accepted=[];
+    let firstDeal=true;
+    const firstDealMarker='首局的判断依据';
+    let activeVotes=0, maxVotes=0;
+    context.on('page',page=>page.on('websocket',socket=>{
+        const sent=new Map();
+        socket.on('framesent',({payload})=>{const m=JSON.parse(payload);if(m.data?.action) sent.set(m.request_id,m.data);});
+        socket.on('framereceived',({payload})=>{const m=JSON.parse(payload);if(m.ok && sent.has(m.request_id)) accepted.push(sent.get(m.request_id));});
+    }));
+    await context.route('https://api.deepseek.com/chat/completions',async route=>{
+        const payload=route.request().postDataJSON();
+        let name='echo', args={value:'lycan-ready'};
+        if (payload.tools[0].function.name==='choose_move') {
+            const view=JSON.parse(payload.messages.find(m=>m.role==='user').content);
+            inputs.push(view);
+            name='choose_move'; args=mockMove(view);
+            if(firstDeal) args.text=firstDealMarker+args.text;
+            if(view.options[args.option].action==='vote'){
+                maxVotes=Math.max(maxVotes,++activeVotes);
+                await new Promise(r=>setTimeout(r,140));activeVotes--;
+            }
+        }
+        await route.fulfill({json:{id:'test',model:payload.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
+            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}}).catch(()=>{});
+    });
+    const host=await hostedRoom(context,origin,server);
+    const uid=await host.evaluate(()=>sessionStorage.getItem('lycan:user:'+sessionStorage.getItem('lycan:server')));
+    for(let i=1;i<=5;i++){
+        await addSeat(host,i,'deepseek','mock-deepseek',{remember:i===1});
+        if(i===1){
+            const identity=()=>host.evaluate(()=>Object.entries(sessionStorage).find(([key])=>key.startsWith('["lycan:bot",'))?.[1]);
+            const before=JSON.parse(await identity());
+            await tab(host,'连接测试').click();
+            await button(host,'测试联通').click(); await host.getByText('echo 工具与参数验证通过 HTTP 200').waitFor();
+            await tab(host,'房间调度').click();
+            await openSeat(host,i);
+            await button(host,'移到观战席').click();
+            await host.getByLabel('游玩席位').selectOption('1');
+            await button(host,'移到游玩席').click(); await button(host,'准备参赛').click();
+            await button(host,'退出房间').click(); await host.getByText('已退出房间',{exact:true}).waitFor();
+            await button(host,'拉入当前房间').click(); await openSeat(host,i); await host.getByLabel('游玩席位').selectOption('1');
+            const after=JSON.parse(await identity());
+            assert.equal(after.user_id,before.user_id);assert.equal(after.recordingKey,before.recordingKey);
+            await button(host,'移到游玩席').click(); await button(host,'准备参赛').click();
+        }
+    }
+    const identities=await host.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('["lycan:bot",')).map(k=>JSON.parse(sessionStorage.getItem(k)).user_id));
+    assert.equal(new Set(identities).size,5);assert.ok(!identities.includes(uid));
+    // Removing the saved profile on another tab must not hide the controls for a running seat.
+    const editor=await context.newPage();
+    await editor.goto(origin+'/#/lobby?panel=ai');
+    const savedLabel='AI-1 deepseek-flash';
+    await editor.getByLabel('选择 AI').selectOption({label:savedLabel});
+    editor.once('dialog',dialog=>dialog.accept());
+    await button(editor,'删除').click();
+    await editor.getByLabel('选择 AI').waitFor({state:'detached'});
+    await editor.close();
+    await button(host,'关闭侧栏').click();
+    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
+    await openSeat(host,1);
+    assert.ok(await button(botRow(host,1),'退出房间').isEnabled());
+    await button(host,'关闭侧栏').click(); await button(host,'开始发牌').click();
+    await host.locator('.live-phase').waitFor();
+    for(let step=0;step<150 && !await host.locator('[data-outcome]').count();step++){
+        const win=await host.locator('.live-phase').getAttribute('data-window',{timeout:500}).catch(()=>null);
+        await new Promise(r=>setTimeout(r,500));
+        if(win && await host.locator('.live-phase').getAttribute('data-window',{timeout:400}).catch(()=>null)===win) await server.advance();
+    }
+    assert.equal(await host.locator('[data-outcome]').getAttribute('data-outcome'),'victory');
+    assert.equal(new Set(inputs.map(v=>v.private.seat)).size,5);
+    assert.ok(maxVotes>=2,'overlapping model ballots');
+    assert.ok(accepted.some(a=>a.action==='game_chat') && accepted.some(a=>a.action==='use_skill') && accepted.some(a=>a.action==='vote'));
+    for(const view of inputs){
+        const chats=view.history.flatMap(h=>h.recent).filter(e=>e.event==='chat' && e.channel==='faction');
+        if(view.private.role!=='werewolf')assert.equal(chats.length,0);
+        for(const entry of view.private.knowledge) {
+            if(entry.kind==='skill_choice') assert.ok(view.private.skills.some(s=>s.skill_instance_id===entry.skill_instance_id && s.skill===entry.skill));
+            else assert.ok(view.private.role==='seer' && 'faction' in entry);
+        }
+        assert.ok(!JSON.stringify(view).includes('mock-deepseek'));
+    }
+    assert.ok(inputs.some(v=>v.priorChoices.some(note=>note.stance.includes(firstDealMarker))));
+    const previousGame=await host.locator('.live-table').getAttribute('data-game');
+    await button(host,'准备').click();
+    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
+    await host.getByRole('checkbox',{name:'全选'}).check();
+    await button(host,'入座并准备').click();
+    for(let n=1;n<=5;n++)await botRow(host,n).getByRole('status').filter({hasText:'已准备'}).waitFor();
+    await button(host,'关闭侧栏').click();
+    const previousInputs=inputs.length;
+    firstDeal=false;
+    await button(host,'开始发牌').click();
+    await host.waitForFunction(game=>document.querySelector('.live-table')?.dataset.game!==game,previousGame);
+    for(let i=0;i<150 && inputs.length===previousInputs;i++)await new Promise(r=>setTimeout(r,80));
+    const nextInputs=inputs.slice(previousInputs);
+    assert.ok(nextInputs.length);
+    assert.deepEqual(nextInputs[0].priorChoices,[]);
+    assert.ok(nextInputs.every(v=>!JSON.stringify(v).includes(firstDealMarker)));
+});

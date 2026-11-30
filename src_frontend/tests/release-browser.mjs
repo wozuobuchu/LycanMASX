@@ -10,7 +10,7 @@ const types = {
     '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
 
-export async function openReleaseBrowser(t, contextOptions = {}) {
+export async function openReleaseBrowser(t, contextOptions = {}, launchOptions = {}) {
     const server = createServer(async (request, response) => {
         const path = new URL(request.url, 'http://localhost').pathname;
         if (path !== '/' && !/^\/assets\/[\w.-]+$/.test(path)) { response.writeHead(404).end(); return; }
@@ -23,7 +23,7 @@ export async function openReleaseBrowser(t, contextOptions = {}) {
     await new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', done); });
     t.after(() => new Promise(done => server.close(done)));
     const origin = 'http://127.0.0.1:' + server.address().port;
-    const browser = await chromium.launch({ channel: 'msedge' });
+    const browser = await chromium.launch({ channel: 'msedge', ...launchOptions });
     t.after(() => browser.close());
     const context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
     context.setDefaultTimeout(10000);

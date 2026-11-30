@@ -32,14 +32,22 @@ namespace game_logic {
             try {
                 auto table = std::make_shared<SkillRegistry>();
                 for (const auto& rule : BUILTIN_SKILL_RULES) {
-                    auto handler = [effect = rule.effect](std::shared_ptr<Game> game, std::shared_ptr<const SkillInvocation> invocation,
-                                                          std::shared_ptr<const SkillParameters>) {
+                    auto [it, inserted] = table->try_emplace(rule.id);
+                    if (!inserted) return false;
+
+                    auto& entry = it->second;
+                    entry.id = rule.id;
+                    entry.key = rule.key;
+                    entry.display_name = rule.key;
+                    entry.priority = rule.priority;
+                    entry.triggers = {rule.trigger};
+                    entry.windows.assign(rule.windows.begin(), rule.windows.end());
+                    entry.parameters = std::make_shared<const SkillParameters>(rule.parameters);
+                    entry.handler = [effect = rule.effect](std::shared_ptr<Game> game, std::shared_ptr<const SkillInvocation> invocation,
+                                                           std::shared_ptr<const SkillParameters>) {
                         return effect(*game, *invocation);
                     };
-                    SkillDefinition entry{rule.id, rule.key, rule.key, rule.priority, {rule.trigger},
-                                          {rule.windows.begin(), rule.windows.end()}, std::make_shared<const SkillParameters>(rule.parameters),
-                                          std::move(handler), rule.charge};
-                    if (!table->emplace(rule.id, std::move(entry)).second) return false;
+                    entry.charge = rule.charge;
                 }
 
                 registry_ = std::move(table);

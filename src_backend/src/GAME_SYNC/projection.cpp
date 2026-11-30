@@ -22,18 +22,41 @@ namespace game_sync {
         bool speech(Phase p) {
             return p == Phase::day_speech || p == Phase::sheriff_speech || p == Phase::tie_speech || p == Phase::last_words;
         }
+        Json source(SkillOrigin origin, std::optional<SeatId> granted_by) {
+            Json result{{"origin", ORIGINS[static_cast<unsigned>(origin)]}};
+            if (granted_by) result["seat"] = *granted_by;
+            return result;
+        }
         Json learned(const Knowledge& item) {
-            Json k{{"target", item.target}, {"window_id", std::to_string(item.learned_in)}};
-            if (item.observed_role) k["role"] = role_name(*item.observed_role);
-            if (item.observed_faction) k["faction"] = *item.observed_faction;
-            if (item.paired_target) k["paired_target"] = *item.paired_target;
-            if (item.contains_wolf) k["contains_wolf"] = *item.contains_wolf;
+            Json k{{"window_id", std::to_string(item.learned_in)}, {"day", item.day}, {"night", item.night}};
+            if (const auto* inspection = std::get_if<InspectionReport>(&item.report)) {
+                k["target"] = inspection->target;
+                if (inspection->observed_role) k["role"] = role_name(*inspection->observed_role);
+                if (inspection->observed_faction) k["faction"] = *inspection->observed_faction;
+                if (inspection->paired_target) k["paired_target"] = *inspection->paired_target;
+                if (inspection->contains_wolf) k["contains_wolf"] = *inspection->contains_wolf;
+            } else if (const auto* wounds = std::get_if<WitchWounds>(&item.report)) {
+                k["kind"] = "witch_wounds";
+                k["targets"] = seats(wounds->targets);
+            } else if (const auto* use = std::get_if<PrivateSkillUse>(&item.report)) {
+                k["kind"] = "skill_choice";
+                k["skill"] = use->skill;
+                k["skill_instance_id"] = std::to_string(use->wire_id);
+                k["source"] = source(use->origin, use->granted_by);
+                k["targets"] = seats(use->selected_targets);
+                if (use->helpers.count) k["helpers"] = seats(use->helpers);
+                if (!use->selected_skill.empty()) k["selected_skill"] = use->selected_skill;
+                if (use->direction != Choice::none) k["direction"] = use->direction == Choice::clockwise ? "clockwise" : "counterclockwise";
+            } else {
+                const auto& result = std::get<CooperativePoisonResult>(item.report);
+                k["kind"] = "cooperative_poison_result";
+                k["target"] = result.selected_target;
+                k["approved"] = result.approved;
+            }
             return k;
         }
         Json source(const SkillState& instance) {
-            Json result{{"origin", ORIGINS[static_cast<unsigned>(instance.origin)]}};
-            if (instance.granted_by) result["seat"] = *instance.granted_by;
-            return result;
+            return source(instance.origin, instance.granted_by);
         }
     } // namespace
     Json Projection::encode(const RuleEvent& event) {
@@ -54,6 +77,9 @@ namespace game_sync {
             return {{"event", "vote_result"}, {"window_id", std::to_string(verdict->window)}, {"kind", verdict->kind == VoteKind::sheriff ? "sheriff" : "exile"}, {"round", verdict->round}, {"result", verdict->result}, {"seats", seats(verdict->seats)}};
         if (const auto* badge = std::get_if<BadgeChanged>(&event))
             return {{"event", "badge_changed"}, {"window_id", std::to_string(badge->window)}, {"previous", badge->previous}, {"holder", badge->holder}, {"reason", badge->reason}};
+        if (const auto* bonus = std::get_if<CrowVotesAdded>(&event))
+            return {{"event", "crow_votes_added"}, {"window_id", std::to_string(bonus->window)}, {"round", bonus->round},
+                    {"target", bonus->target}, {"extra_votes", bonus->extra_votes}};
         const auto& vote = std::get<BallotsPublished>(event).vote;
         Json ballots = Json::array();
         for (const auto& rec : vote.votes)
@@ -102,7 +128,7 @@ namespace game_sync {
         auto& participants = result["participants"] = Json::array();
         for (const auto& [seat, id] : g.seats_) {
             const auto& player = g.player(seat);
-            Json visible{{"seat", seat}, {"user_id", std::to_string(id)}, {"alive", player.life != LifeState::eliminated}};
+            Json visible{{"seat", seat}, {"user_id", std::to_string(id)}, {"alive", !player.death_announced}};
             if (player.role_revealed) visible["role"] = role_name(player.current_role);
             participants.push_back(std::move(visible));
         }
@@ -127,6 +153,7 @@ namespace game_sync {
         const auto phase = g.phase();
         out["role"] = role_name(owner.current_role);
         out["dealt_role"] = role_name(owner.dealt_role);
+        if (owner.copy_source) out["observed_role"] = role_name(owner.observed_role);
         out["faction"] = owner.faction;
         // An idol changes personal victory without revealing the idol's faction during play.
         if (g.state_.outcome && g.state_.outcome->reason == EndReason::victory) out["winning_faction"] = owner.winning_faction;
@@ -150,8 +177,13 @@ namespace game_sync {
         if (g.status() == GameStatus::running && g.team_knife_settled_ && g.election_eligible(actor) &&
             g.skill_ready(actor, SkillId::alchemical_antidote, true))
             out["team_attack_target"] = g.wolf_target_;
-        if (owner.wolf_attack_knowledge && owner.wolf_attack_knowledge->window_id == g.window())
-            out["rescue_targets"] = seats(owner.wolf_attack_knowledge->targets);
+        if (phase == Phase::night_actions && g.night_steps_[g.night_index_] == NightStep::witch) {
+            for (auto it = owner.knowledge.rbegin(); it != owner.knowledge.rend() && it->learned_in == g.window(); ++it)
+                if (const auto* wounds = std::get_if<WitchWounds>(&it->report)) {
+                    out["rescue_targets"] = seats(wounds->targets);
+                    break;
+                }
+        }
         auto& skills = out["skills"] = Json::array();
         auto& actions = out["actions"];
         const bool active = g.status() == GameStatus::running;

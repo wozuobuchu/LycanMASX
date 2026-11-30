@@ -43,6 +43,12 @@ namespace rule_test {
             Projection::player(*game, s, j);
             return j;
         }
+        Json inspections(SeatId seat) {
+            auto reports = self(seat).at("knowledge");
+            auto& entries = reports.get_ref<Json::array_t&>();
+            std::erase_if(entries, [](const auto& entry) { return entry.contains("kind"); });
+            return reports;
+        }
         SeatId who(std::string name, unsigned index = 0) {
             for (auto [s, id] : seats)
                 if (self(s).at("role") == name && index-- == 0) return s;

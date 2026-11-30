@@ -205,6 +205,8 @@ namespace olroom {
         auto& reader = feed_.readers.at(id);
         const auto it = std::find_if(seats_.members.begin(), seats_.members.end(), [&](const auto& m) { return m.player_id == id; });
         Json out{{"user_id", std::to_string(id)}, {"seat", it->seat_id}, {"private_stream_id", std::to_string(reader.stream_id)}, {"current_game", nullptr}, {"last_result", nullptr}, {"actions", Json::array()}, {"chat", Json::object()}};
+        if (const auto& apply = reader.last_template_request)
+            out["last_template_request"] = {{"connection_id", std::to_string(apply->connection_id)}, {"request_id", std::to_string(apply->request_id)}};
         auto& actions = out["actions"];
         if (can_use_spectator_chat(*it)) {
             actions.push_back({{"action", "spectator_chat"}});
@@ -216,7 +218,7 @@ namespace olroom {
         const auto permission = authority == game_def::RequestPermission::USER && id == room_.host_id_ ? game_def::RequestPermission::HOST : authority;
         auto& operations = out["room_operations"] = Json::array();
         for (const auto op : {game_def::Operation::leave_room, game_def::Operation::close_room, game_def::Operation::kick_member, game_def::Operation::force_kick, game_def::Operation::force_abort}) {
-            if (!game_def::permits(permission, op) || (running() && op == game_def::Operation::kick_member)) continue;
+            if (!game_def::permits(permission, op) || (running() && !game_def::permits_while_running(permission, op))) continue;
             Json item{{"op", game_def::operation_name(op)}};
             if (op == game_def::Operation::kick_member || op == game_def::Operation::force_kick) {
                 auto& targets = item["target_ids"] = Json::array();
@@ -280,6 +282,12 @@ namespace olroom {
                 const auto id = m.membership->session->user->user_id;
                 auto& r = feed_.readers.at(id);
                 r.bind_generation(m.endpoint->connection_id);
+                // Replay the last invalidation on a new admin connection, including changes missed offline.
+                if (!running() && r.sent_deck_reset != deck_reset_at_ && m.membership->session->user->permission == game_def::RequestPermission::ADMIN) {
+                    auto reset = encode({{"event", "deck_reset"}, {"room_id", std::to_string(room_.room_id_)}, {"version", std::to_string(deck_reset_at_)}});
+                    if (m.endpoint->try_push_delivery({.session = m.membership->session, .membership = m.membership, .scoped = true, .shared_message = std::move(reset)}) == game_def::Endpoint::PushResult::queued)
+                        r.sent_deck_reset = deck_reset_at_;
+                }
                 const bool sync = !r.sync.empty() && r.active_sync.expired();
                 FrameGroup explicit_frames;
                 const bool reset = sync && (!game_ || r.sync.front().game_id != game_->identity());

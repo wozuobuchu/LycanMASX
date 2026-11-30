@@ -1,0 +1,198 @@
+import { button, configure, player } from './room-browser.mjs';
+import { RoomFeed } from '../src/protocol/feed.ts';
+import { campaignStage } from './election-evidence.mjs';
+
+export async function hostedRoom(context, origin, server, preset = 'six_player_open', options = {}) {
+    const host = await player(context,origin,server.url,'真人房主');
+    await button(host,'创建房间').click();
+    await host.locator('.live-table').waitFor();
+    await configure(host,preset === 'custom' ? 'awakened_witch' : preset,preset==='custom',options.sheriff);
+    if (!options.spectate) {
+        await host.locator('[data-sit="0"]').click();
+        await button(host,'准备').click();
+        await button(host,'取消准备').waitFor();
+    }
+    await host.locator('#tool-handle').click();
+    await host.locator('#tool-ai').click();
+    return host;
+}
+
+export const tab = (page, name) => page.getByRole('tab',{name,exact:true});
+export const botRow = (page, n) => page.getByRole('listitem').filter({has:page.getByRole('checkbox',{name:'选择 AI-'+n,exact:true})});
+export async function openSeat(page,n) {
+    const toggle = button(page,'管理 AI-'+n);
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    return botRow(page,n);
+}
+
+// Gate the test page's dedicated workers before any model request can reach a provider.
+export async function holdDecisions(page) {
+    await page.evaluate(() => {
+        const send = Worker.prototype.postMessage;
+        const waiting = [];
+        Worker.prototype.postMessage = function(message,...args) {
+            if (message.kind !== 'decision') return send.call(this,message,...args);
+            waiting.push(() => send.call(this,message,...args));
+        };
+        window.releaseModelRequests = () => {
+            Worker.prototype.postMessage = send;
+            for (const resume of waiting.splice(0)) resume();
+        };
+    });
+}
+export async function addProfile(host, n, provider, key, options = {}) {
+    await tab(host,'AI 配置').click();
+    await button(host,'新增 AI').click();
+    await host.getByLabel('AI 昵称').fill('AI-'+n);
+    await host.getByLabel('模型厂商').selectOption(provider);
+    await host.getByLabel('模型 API Key').fill(key);
+    if (!options.remember) await host.getByLabel('保存到本机').uncheck();
+    await button(host,'保存配置').click();
+    await host.getByText(options.remember ? '已保存到本机' : '已添加到本页',{exact:true}).waitFor();
+}
+
+export async function addSeat(host, n, provider, key, options = {}) {
+    await addProfile(host,n,provider,key,options);
+    await tab(host,'房间调度').click();
+    for (const box of await host.getByRole('list',{name:'AI 名单'}).getByRole('checkbox',{checked:true}).all()) await box.uncheck();
+    const row = botRow(host,n);
+    await row.getByRole('checkbox').check();
+    await button(host,'拉入当前房间').click();
+    await row.getByRole('status').filter({hasText:'观战'}).waitFor();
+    await button(host,'入座并准备').click();
+    await row.getByRole('status').filter({hasText:new RegExp(n+' 号席.*已准备')}).waitFor();
+}
+
+export function mockMove(view) {
+    const options = view.options;
+    const seat = view.private.seat;
+    const first = a => options.find(a);
+    const faction = first(a=>a.channel==='faction');
+    const speech = first(a=>a.channel==='game');
+    const chat = view.history.flatMap(s=>s.recent);
+    const own = chat.filter(e=>e.event==='chat' && e.seat===seat && e.window_id===view.clock.window);
+    const other = chat.filter(e=>e.event==='chat' && e.seat!==seat);
+    const propose = faction && view.clock.step==='wolves' && !own.some(e=>e.channel==='faction');
+    const choice = (propose && faction) || speech || first(a=>a.action==='end_speech') ||
+        first(a=>a.action==='decision') || first(a=>a.action==='vote') || first(a=>a.action==='sheriff_candidacy' && view.clock.phase==='sheriff_signup') ||
+        first(a=>a.action==='use_skill' && !['self_destruct','self_destruct_attack','duel'].includes(a.skill)) ||
+        first(a=>a.action==='pass') || first(a=>a.action==='wait') || options[0];
+    const targets = (choice.candidates ?? []).filter(s=>s!==null);
+    let text = '', value = '';
+    let selected = [];
+    if (choice.channel==='faction') text = other.some(e=>e.channel==='faction') ? '收到狼队建议，考虑另一个刀口。' : '狼队提议先看 2 号的发言。';
+    if (choice.channel==='game') text = '我是 '+seat+' 号。'+ (other.filter(e=>e.channel==='game').at(-1)?.text ?? '我想听后续发言。').slice(0,70);
+    if (choice.action==='vote') selected = targets.slice(0,1);
+    if (choice.action==='sheriff_candidacy') value=String(choice.standing.includes(true) && seat<=3);
+    if (choice.action==='use_skill' || choice.action==='decision') {
+        value = choice.choices?.[0] ?? choice.selected_skills?.[0] ?? '';
+        selected = value === 'reject' ? [] : targets.slice(0,choice.min_targets ?? 0);
+    }
+    return {option:choice.option,targets:selected,helpers:(choice.helpers ?? []).slice(0,choice.helper_count ?? 0),choice:value,text};
+}
+
+export async function mockDecisions(context, choose) {
+    await context.route('https://api.deepseek.com/chat/completions',async route=>{
+        const body=route.request().postDataJSON();
+        const view=JSON.parse(body.messages.find(m=>m.role==='user').content);
+        const args=await choose(view,route);
+        if (!args) return;
+        await route.fulfill({json:{id:'offline',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
+            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:'choose_move',arguments:JSON.stringify(args)}}]}}]}}).catch(()=>{});
+    });
+}
+
+// The test clock only advances an idle window. Read server receipts independently of model responses.
+export function watchRoom(context) {
+    const trace={accepted:[],acceptedCounts:{},rejected:[],roles:new Map(),offered:new Map(),electionVoters:new Map(),lastActivity:Date.now()};
+    context.on('page',page=>page.on('websocket',socket=>{
+        let wire, room, paired;
+        const sent=new Map();
+        socket.on('framesent',({payload})=>{
+            const m=JSON.parse(payload);
+            if (m.data?.action && m.data.game_id!==undefined) {
+                const view=paired?.hand.game_id===m.data.game_id && paired.hand.window_id===m.data.window_id ? paired : undefined;
+                const offered=view?.hand.actions.find(a=>a.action===m.data.action && a.decision_id===m.data.decision_id && a.skill_instance_id===m.data.skill_instance_id);
+                const board=view?.board.current_game;
+                sent.set(m.request_id,{seat:view?.hand.current_game?.seat,phase:board?.phase,night:board?.night,voteKind:board?.vote?.kind,skill:offered?.skill,channel:offered?.channel,...m.data});
+            }
+        });
+        socket.on('framereceived',({payload})=>{
+            let m=JSON.parse(payload);
+            if(['room_snapshot','private_snapshot','page'].includes(m.event)){
+                if(wire?.roomId!==m.room_id){wire=new RoomFeed(m.room_id,'');room=paired=undefined;}
+                m=wire.unpack(m);
+                if(!m)return;
+            }
+            if (m.event==='room_snapshot') {
+                if((!room || BigInt(m.version)>BigInt(room.version)) && (!paired || BigInt(m.version)>BigInt(paired.board.version))) room=m;
+            }
+            if (m.event==='private_snapshot') {
+                if(!room || !['room_id','game_id','window_id','version','public_seq'].every(key=>room[key]===m[key])) return;
+                paired={board:room,hand:m};
+                const board=room.current_game, self=m.current_game, actions=m.actions;
+                room=undefined;
+                if (trace.window!==m.window_id) trace.lastWindow=Date.now();
+                trace.window=m.window_id;trace.step=board?.night_step;trace.night=board?.night;
+                if (self) {
+                    trace.roles.set(self.seat,self.role);
+                    if(campaignStage(board?.phase,board?.vote?.kind)==='vote' && actions.some(a=>a.action==='vote')){
+                        const eligible=trace.electionVoters.get(m.window_id) ?? new Set();
+                        eligible.add(self.seat);trace.electionVoters.set(m.window_id,eligible);
+                    }
+                    for(const a of actions.filter(a=>['vote','end_speech','decision'].includes(a.action) ||
+                        a.action==='sheriff_candidacy' && a.standing.includes(true))) {
+                        const task=[self.seat,m.window_id,a.action,a.decision_id];
+                        trace.offered.set(JSON.stringify(task),task);
+                    }
+                }
+            }
+            if (!sent.has(m.request_id)) return;
+            const receipt={...sent.get(m.request_id),error:m.error};
+            if(m.ok){
+                trace.accepted.push(receipt);
+                trace.acceptedCounts[receipt.action]=(trace.acceptedCounts[receipt.action]??0)+1;
+            }else trace.rejected.push(receipt);
+            sent.delete(m.request_id); trace.lastActivity=Date.now();
+        });
+    }));
+    return trace;
+}
+
+export async function finishBoard(host,server,trace,hold=()=>false) {
+    let previousWindow, openedAt=Date.now();
+    for(let step=0;step<4000;++step){
+        if(await host.locator('[data-outcome]').count()) return host.locator('[data-outcome]').getAttribute('data-outcome');
+        const id=await host.locator('.live-phase').getAttribute('data-window',{timeout:300}).catch(()=>null);
+        const now=Date.now();
+        if(id!==previousWindow){
+            previousWindow=id;
+            openedAt=now;
+        }
+        if(id && !hold() && now-Math.max(openedAt,trace.lastActivity)>450) {
+            await server.advance();trace.lastActivity=Date.now();
+        }
+        await new Promise(r=>setTimeout(r,85));
+    }
+    throw new Error('Game did not reach settlement');
+}
+
+// Inspect the fixture's deal only to select a scenario. Release the model workers only for an accepted deal.
+export async function selectDeal(context,origin,server,trace,{spectate,sheriff,credentials,accept}) {
+    for(let attempt=1;attempt<=32;attempt++){
+        trace.roles.clear();
+        const host=await hostedRoom(context,origin,server,'six_player_open',{spectate,sheriff});
+        await holdDecisions(host);
+        for(let n=spectate?0:1;n<6;n++){
+            const {provider,key}=credentials(n);
+            try { await addSeat(host,n,provider,key); } catch { throw new Error('Unable to prepare '+provider+' seat '+n); }
+        }
+        await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();await host.locator('.live-phase').waitFor();
+        for(let i=0;i<100 && trace.roles.size<6;i++)await new Promise(r=>setTimeout(r,30));
+        if(trace.roles.size!==6)throw new Error('Did not receive six private snapshots for the fixture');
+        if (!accept(trace.roles)){await host.close();continue;}
+        await host.evaluate(() => window.releaseModelRequests());
+        return host;
+    }
+    throw new Error('Fixture did not deal the requested wolf pairing in 32 free deals');
+}
