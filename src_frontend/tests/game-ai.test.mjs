@@ -27,7 +27,8 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     await editor.close();
     await button(host,'关闭侧栏').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
-    for(let n=1;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
+    await addProfile(host,1,'qwen','offline-qwen');
+    for(let n=2;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
     await tab(host,'房间调度').click();
     await host.getByRole('checkbox',{name:'全选'}).check();
     await button(host,'拉入当前房间').click();
@@ -48,7 +49,9 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
         await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
     }
     assert.equal(await first.getByRole('status').innerText(),'4 号席 已准备');
-    assert.equal(await first.locator('.description small').textContent(),'deepseek-flash 思考 关');
+    assert.equal(await first.locator('.description small').textContent(),'qwen3.8-flash 思考 关');
+    const tableSeat = host.locator('.seat-body').filter({has:host.getByText('AI-1',{exact:true})});
+    assert.match(await tableSeat.locator('.animal use').getAttribute('href'),/#qwen$/);
     await botRow(host,6).getByText('没有可用空席').waitFor();
     const summary = host.getByLabel('调度概况');
     await summary.locator('.metric').filter({hasText:'已准备 AI'}).getByText('5',{exact:true}).waitFor();

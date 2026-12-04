@@ -353,7 +353,7 @@ export class HostedSeat {
             }
             const elapsedMs = performance.now()-started;
             const entry = {version:pair.room.version,window:pair.room.window_id,publicSeq:delivered.public,privateSeq:delivered.private,
-                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,speechMode,promptVersion:15,input:input ?? observe(0),queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
+                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,speechMode,promptVersion:16,input:input ?? observe(0),queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
             const record = async (outcome: string, note?:PriorChoice) => {
                 try { await archive?.decision(game,stream,{...entry,outcome,note}); }
                 catch { if (this.scope === scope) s.gap = true; }

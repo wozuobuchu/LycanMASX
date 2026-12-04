@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const credentials = join(root, 'apikey');
-const providers = [
-    { id: 'deepseek', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions' },
-    { id: 'openai', model: 'gpt-6-luna', endpoint: 'https://api.openai.com/v1/responses' },
+const { values: { provider: selected } } = parseArgs({ options: { provider: { type: 'string' } } });
+const cases = [
+    { id: 'deepseek', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions', effort: 'off' },
+    { id: 'openai', model: 'gpt-6-luna', endpoint: 'https://api.openai.com/v1/responses', effort: 'low' },
+    ...['off', 'on'].map(effort => ({ id: 'qwen', model: 'qwen3.8-flash',
+        endpoint: 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions', effort })),
 ];
+// Keep the original two-provider run unless another provider is explicitly requested.
+const providers = cases.filter(({id}) => selected === undefined ? id !== 'qwen' : id === selected);
+assert.ok(providers.length, 'Use --provider qwen, deepseek or openai');
 const files = await readdir(credentials, { withFileTypes: true });
 const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: true, open: false } });
 let browser;
@@ -37,12 +44,17 @@ try {
             await page.getByRole('button',{name:'新增 AI'}).click();
             await page.getByLabel('AI 昵称').fill(provider.id);
             await page.getByLabel('模型厂商').selectOption(provider.id);
-            assert.equal(await page.getByLabel('模型名称').inputValue(), provider.model);
+            assert.equal(await page.getByLabel('模型名称').inputValue(), provider.model, 'Unexpected default model');
+            const effort = page.locator('input[type="radio"][value="'+provider.effort+'"]');
+            if (provider.effort === 'on') await effort.check();
+            else assert.ok(await effort.isChecked(), 'Unexpected default thinking setting');
             await page.getByLabel('保存位置').selectOption({label:'仅当前页面'});
-            const matches = files.filter(entry => entry.name.toLowerCase().includes(provider.id));
+            const matches = files.filter(entry => provider.id === 'qwen'
+                ? entry.name === 'testkey_qwen.txt' : entry.name.toLowerCase().includes(provider.id));
             assert.equal(matches.length, 1, 'Expected one credential file for this provider');
             const key = (await readFile(join(credentials, matches[0].name), 'utf8')).trim();
-            assert.ok(/^sk-[A-Za-z0-9_-]+$/.test(key), 'Expected a plain API key on one line');
+            // A bearer token can include punctuation such as periods.
+            assert.ok(/^sk-[A-Za-z0-9._~+/-]+=*$/.test(key), 'Expected a plain API key on one line');
             // Supply the secret as a browser protocol argument. Keep it out of command lines, URLs and logs.
             await page.getByLabel('模型 API Key').fill(key);
             await page.getByRole('button',{name:'保存配置'}).click();
@@ -67,15 +79,16 @@ try {
                                 observation: '本次任务为投票。仅有选项 0，目标只允许 2 号，填 targets:[2]。其他字段填空。' });
                         });
                     } finally { worker.terminate(); }
-                }, { provider: provider.id, model: provider.model, apiKey: key, reasoningEffort: provider.id === 'deepseek' ? 'off' : 'low' });
+                }, { provider: provider.id, model: provider.model, apiKey: key, reasoningEffort: provider.effort });
                 const valid = decision.ok && decision.move.option === 0 && JSON.stringify(decision.move.targets) === '[2]';
                 failed ||= !valid;
-                console.log(JSON.stringify({ provider: provider.id, model: provider.model, decision: Boolean(valid),
+                console.log(JSON.stringify({ provider: provider.id, model: provider.model, effort: provider.effort, decision: Boolean(valid),
                     detail: decision.ok ? '决策参数核对' : decision.detail, status: decision.status }));
             }
         } catch (error) {
             // Browser automation errors can include the arguments of failed input operations.
-            console.error(provider.id + ': ' + (error instanceof assert.AssertionError ? 'Validation prerequisite failed' : 'Browser test did not finish'));
+            const detail = error instanceof assert.AssertionError && !error.generatedMessage ? error.message : 'Browser test did not finish';
+            console.error(provider.id + ' (' + provider.effort + '): ' + detail);
             failed = true;
         } finally {
             await page.close();

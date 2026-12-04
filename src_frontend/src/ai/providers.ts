@@ -1,4 +1,6 @@
-export type ReasoningEffort = 'off' | 'low' | 'medium';
+export type ReasoningEffort = 'off' | 'on' | 'low' | 'medium';
+
+export const QWEN_BASE_URL = 'https://maas.qianwenaiapi.com/compatible-mode/v1';
 
 export const providers = {
     deepseek: {
@@ -11,6 +13,11 @@ export const providers = {
         avatar: 240, efforts: ['low', 'medium'], defaultEffort: 'low',
         recoverSpeech: () => false,
     },
+    qwen: {
+        name: 'Qwen', model: 'qwen3.8-flash', endpoint: QWEN_BASE_URL + '/chat/completions',
+        avatar: 244, efforts: ['off', 'on'], defaultEffort: 'off',
+        recoverSpeech: () => false,
+    },
 } as const;
 
 export type Provider = keyof typeof providers;
@@ -19,7 +26,11 @@ export function validEffort(provider: Provider, effort: ReasoningEffort) {
     return Object.hasOwn(providers, provider) && providers[provider].efforts.some(value => value === effort);
 }
 
-export function effortLabel(effort: ReasoningEffort) { return effort === 'off' ? '关' : effort; }
+export function effortLabel(effort: ReasoningEffort) {
+    if (effort === 'off') return '关';
+    if (effort === 'on') return '开';
+    return effort;
+}
 
 export type ProbeRequest = ModelConfig;
 export type ProbeResult = { passed: boolean; detail: string; status?: number };

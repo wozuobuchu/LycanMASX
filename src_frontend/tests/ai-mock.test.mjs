@@ -5,6 +5,9 @@ import { addProfile } from './hosted-room.mjs';
 import { button } from './room-browser.mjs';
 import { decide } from '../src/ai/model.ts';
 
+const qwenEndpoint = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';
+const providerRoutes = /^https:\/\/(?:api\.(?:deepseek|openai)\.com|maas\.qianwenaiapi\.com)\//;
+
 for (const version of [1, 2]) test('profile upgrade clears version '+version+' and preserves recordings', async t => {
     const {origin,context} = await openReleaseBrowser(t);
     const page = await context.newPage();
@@ -63,14 +66,14 @@ test('local profiles save, copy and test their selected effort and provider key'
     await page.goto(origin+'/#/lobby?panel=ai');
     const button = name=>page.getByRole('button',{name,exact:true});
     const credentials=[];
-    await context.route(/^https:\/\/api\.(deepseek|openai)\.com\//,async route=>{
+    await context.route(providerRoutes,async route=>{
         const body = route.request().postDataJSON();
         credentials.push([new URL(route.request().url()).hostname,await route.request().headerValue('authorization'),
-            body.thinking?.type ?? body.reasoning?.effort]);
+            body.enable_thinking ?? body.thinking?.type ?? body.reasoning?.effort]);
         await route.fulfill({status:401,json:{error:{message:'offline test'}}});
     });
     await button('新增 AI').click();
-    assert.deepEqual(await page.getByLabel('模型厂商').locator('option').allTextContents(), ['DeepSeek', 'OpenAI']);
+    assert.deepEqual(await page.getByLabel('模型厂商').locator('option').allTextContents(), ['DeepSeek', 'OpenAI', 'Qwen']);
     assert.ok(await page.getByRole('radio',{name:'关'}).isChecked());
     assert.equal(await page.getByLabel(/口令/).count(),0);
     await page.getByLabel('AI 昵称').fill('月下狼');
@@ -104,7 +107,34 @@ test('local profiles save, copy and test their selected effort and provider key'
     await button('测试联通').click();
     assert.equal(await button('查看 临时席').count(),0);
     await page.getByText('认证失败或权限不足 HTTP 401',{exact:true}).waitFor();
-    assert.deepEqual(credentials,[['api.deepseek.com','Bearer mock-profile-secret','disabled'],['api.openai.com','Bearer mock-edited-openai','medium']]);
+    await button('复制').click();
+    await page.getByLabel('模型 API Key').fill('mock-unsaved-openai');
+    await page.getByLabel('模型厂商').selectOption('qwen');
+    assert.equal(await page.getByLabel('模型 API Key').inputValue(),'');
+    assert.equal(await page.getByLabel('模型名称').inputValue(),'qwen3.8-flash');
+    assert.deepEqual(await page.getByRole('group',{name:'思考强度'}).locator('label span').allTextContents(),['关','开']);
+    assert.ok(await page.getByRole('radio',{name:'关',exact:true}).isChecked());
+    await page.getByRole('radio',{name:'开',exact:true}).check();
+    await page.getByLabel('AI 昵称').fill('千问席');
+    await page.getByLabel('模型名称').fill('qwen-custom');
+    await page.getByLabel('模型 API Key').fill('mock-qwen');
+    await button('保存配置').click();
+    await page.getByText('已保存到本机',{exact:true}).waitFor();
+    await page.reload();
+    const qwenProfile = button('查看 千问席');
+    assert.match(await qwenProfile.locator('svg use').getAttribute('href'),/#qwen$/);
+    await qwenProfile.click();
+    await button('测试联通').click();
+    await page.getByText('认证失败或权限不足 HTTP 401',{exact:true}).waitFor();
+    await button('复制').click();
+    assert.equal(await page.getByLabel('模型名称').inputValue(),'qwen-custom');
+    assert.ok(await page.getByRole('radio',{name:'开',exact:true}).isChecked());
+    await page.getByRole('tab',{name:'房间调度'}).click();
+    const row = page.getByRole('listitem').filter({hasText:'千问席'});
+    assert.match(await row.locator('svg.portrait use').getAttribute('href'),/#qwen$/);
+    await row.getByText('思考 开',{exact:true}).waitFor();
+    assert.deepEqual(credentials,[['api.deepseek.com','Bearer mock-profile-secret','disabled'],
+        ['api.openai.com','Bearer mock-edited-openai','medium'],['maas.qianwenaiapi.com','Bearer mock-qwen',true]]);
 });
 
 test('seat decisions use one provider-bound call and return only a validated move or a sanitized failure', async t => {
@@ -123,10 +153,11 @@ test('seat decisions use one provider-bound call and return only a validated mov
         if (scenario === 'limited') return Response.json({ error: { message: 'secret-from-response' } },
             { status: 429, headers: { 'Retry-After': '3' } });
         const args = scenario === 'malformed' ? '{?' : JSON.stringify(scenario === 'invalid' ? { ...move, option: 99 }
+            : scenario === 'missing' ? { ...move, helpers: undefined }
             : scenario === 'extra' ? { ...move, private_data: 'secret-from-response' } : move);
         const name = scenario === 'wrong tool' ? 'different_tool' : 'choose_move';
         const ids = scenario === 'multiple' ? ['one', 'two'] : ['one'];
-        if (String(url).includes('deepseek.com')) return Response.json({
+        if (String(url).endsWith('/chat/completions')) return Response.json({
             id: 'test', model: body.model, created: 1, choices: [{ index: 0, finish_reason: 'tool_calls',
                 message: { role: 'assistant', content: null, tool_calls: ids.map(id => ({ id, type: 'function',
                     function: { name, arguments: args } })) } }],
@@ -140,10 +171,12 @@ test('seat decisions use one provider-bound call and return only a validated mov
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions','low'],
         ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses','low'],
         ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses','medium'],
+        ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off'],
+        ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on'],
     ]) {
         const request = { provider, model, reasoningEffort, apiKey: 'fake-' + provider, kind: 'decision',
             observation: '只提供我的可见记录', optionCount: 2, timeoutMs: 5000 };
-        for (scenario of ['valid', 'invalid', 'limited', 'malformed', 'wrong tool', 'multiple', 'extra', 'timeout']) {
+        for (scenario of ['valid', 'invalid', 'limited', 'malformed', 'wrong tool', 'multiple', 'missing', 'extra', 'timeout']) {
             const previous = calls.length;
             const result = await decide({ ...request, timeoutMs: scenario === 'timeout' ? 75 : request.timeoutMs });
             assert.equal(calls.length, previous + 1);
@@ -158,11 +191,19 @@ test('seat decisions use one provider-bound call and return only a validated mov
             assert.match(prompt,/该频道玩家说的中文原话/);
             assert.match(prompt,/每次发言最多五句话/);
             assert.match(prompt,/不要向玩家报编号或在发言末尾附上括号私记/);
-            assert.equal(provider === 'openai' ? body.reasoning.effort : body.reasoning_effort,
-                reasoningEffort === 'off' ? undefined : reasoningEffort);
-            if (provider === 'openai') assert.equal(body.store, false);
+            if (provider === 'openai') {
+                assert.equal(body.reasoning.effort, reasoningEffort);
+                assert.equal(body.store, false);
+            }
             if (provider === 'deepseek') {
+                assert.equal(body.reasoning_effort, reasoningEffort === 'off' ? undefined : reasoningEffort);
                 assert.equal(body.thinking.type, reasoningEffort === 'off' ? 'disabled' : 'enabled');
+            }
+            if (provider === 'qwen') {
+                assert.equal(body.enable_thinking, reasoningEffort === 'on');
+                assert.equal(body.reasoning_effort, undefined);
+            }
+            if (provider !== 'openai') {
                 assert.deepEqual(body.tool_choice, reasoningEffort === 'off' ? {type:'function',function:{name:'choose_move'}} : 'auto');
             }
             if (scenario === 'valid') assert.deepEqual(result.move, move);
@@ -186,19 +227,20 @@ test('provider tools use synthetic credentials and intercepted API responses in 
     const mainNav = page.getByRole('navigation', { name: '主导航' });
     const calls = [];
     let scenario = 'valid';
-    await context.route(/^https:\/\/api\.(deepseek|openai)\.com\//, async route => {
+    await context.route(providerRoutes, async route => {
         const request = route.request();
         const url = new URL(request.url());
         const body = request.postDataJSON();
         const headers = await request.allHeaders();
-        const effort = body.thinking?.type === 'disabled' ? 'off' : body.reasoning_effort ?? body.reasoning?.effort;
+        const effort = url.href === qwenEndpoint ? ({true:'on',false:'off'})[body.enable_thinking]
+            : body.thinking?.type === 'disabled' ? 'off' : body.reasoning_effort ?? body.reasoning?.effort;
         calls.push({ url: url.href, model: body.model, key: headers.authorization, effort });
         if (scenario === 'pending') return;
         if (scenario === 'network') { await route.abort('failed'); return; }
         if (scenario === 'auth') { await route.fulfill({ status: 401, json: { error: { message: 'denied' } } }); return; }
         const value = scenario === 'wrong input' ? 'wrong' : 'lycan-ready';
         const args = JSON.stringify({ value });
-        if (url.hostname === 'api.deepseek.com') {
+        if (url.pathname.endsWith('/chat/completions')) {
             const message = scenario === 'text' ? { role: 'assistant', content: 'Hello' }
                 : { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'echo', arguments: args } }] };
             await route.fulfill({ json: { id: 'mock', created: 1, model: body.model, choices: [{ index: 0, finish_reason: scenario === 'text' ? 'stop' : 'tool_calls', message }] } });
@@ -227,9 +269,12 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions', 'low', []],
         ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses', 'low', [['auth','HTTP 401'],['network','网络或跨域失败']]],
         ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses', 'medium', []],
+        ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off', [['wrong input','参数不符']]],
+        ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on', [['text','未返回工具调用']]],
     ];
     for (const [index, [id,model,url,effort,failures]] of profiles.entries()) {
-        await addProfile(page,index+1,id,'mock-'+id,{effort:effort === 'off' ? '关' : effort});
+        const label = {off:'关',on:'开'}[effort] ?? effort;
+        await addProfile(page,index+1,id,'mock-'+id,{effort:label});
         await button(page,'查看 AI-'+(index+1)).click();
         for (const [mode,expected] of [['valid','验证通过'], ...failures]) {
             scenario = mode;
