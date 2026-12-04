@@ -9,7 +9,7 @@ export const providers = {
         recoverSpeech: (model: string, effort: ReasoningEffort) => model === 'deepseek-flash' && effort === 'low',
     },
     openai: {
-        name: 'OpenAI', model: 'gpt-6-luna', endpoint: 'https://api.openai.com/v1/responses',
+        name: 'OpenAI', model: 'gpt-6.2-sol', endpoint: 'https://api.openai.com/v1/responses',
         avatar: 240, efforts: ['low', 'medium'], defaultEffort: 'low',
         recoverSpeech: () => false,
     },

@@ -169,8 +169,8 @@ test('seat decisions use one provider-bound call and return only a validated mov
     for (const [provider, model, endpoint, reasoningEffort] of [
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions','off'],
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions','low'],
-        ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses','low'],
-        ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses','medium'],
+        ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses','low'],
+        ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses','medium'],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off'],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on'],
     ]) {
@@ -267,8 +267,8 @@ test('provider tools use synthetic credentials and intercepted API responses in 
     const profiles = [
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions', 'off', [['wrong input','参数不符'],['text','未返回工具调用']]],
         ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/chat/completions', 'low', []],
-        ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses', 'low', [['auth','HTTP 401'],['network','网络或跨域失败']]],
-        ['openai', 'gpt-6-luna', 'https://api.openai.com/v1/responses', 'medium', []],
+        ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses', 'low', [['auth','HTTP 401'],['network','网络或跨域失败']]],
+        ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses', 'medium', []],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off', [['wrong input','参数不符']]],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on', [['text','未返回工具调用']]],
     ];

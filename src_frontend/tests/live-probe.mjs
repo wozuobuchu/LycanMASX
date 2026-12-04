@@ -12,7 +12,7 @@ const credentials = join(root, 'apikey');
 const { values: { provider: selected } } = parseArgs({ options: { provider: { type: 'string' } } });
 const cases = [
     { id: 'deepseek', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions', effort: 'off' },
-    { id: 'openai', model: 'gpt-6-luna', endpoint: 'https://api.openai.com/v1/responses', effort: 'low' },
+    { id: 'openai', model: 'gpt-6.2-sol', endpoint: 'https://api.openai.com/v1/responses', effort: 'low' },
     ...['off', 'on'].map(effort => ({ id: 'qwen', model: 'qwen3.8-flash',
         endpoint: 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions', effort })),
 ];
