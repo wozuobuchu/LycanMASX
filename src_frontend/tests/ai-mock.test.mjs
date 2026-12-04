@@ -6,7 +6,8 @@ import { button } from './room-browser.mjs';
 import { decide } from '../src/ai/model.ts';
 
 const qwenEndpoint = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';
-const providerRoutes = /^https:\/\/(?:api\.(?:deepseek|openai)\.com|maas\.qianwenaiapi\.com)\//;
+const xiaomiEndpoint = 'https://api.xiaomimimo.com/v1/chat/completions';
+const providerRoutes = /^https:\/\/(?:api\.(?:deepseek|openai|xiaomimimo)\.com|maas\.qianwenaiapi\.com)\//;
 
 for (const version of [1, 2]) test('profile upgrade clears version '+version+' and preserves recordings', async t => {
     const {origin,context} = await openReleaseBrowser(t);
@@ -73,7 +74,7 @@ test('local profiles save, copy and test their selected effort and provider key'
         await route.fulfill({status:401,json:{error:{message:'offline test'}}});
     });
     await button('新增 AI').click();
-    assert.deepEqual(await page.getByLabel('模型厂商').locator('option').allTextContents(), ['DeepSeek', 'OpenAI', 'Qwen']);
+    assert.deepEqual(await page.getByLabel('模型厂商').locator('option').allTextContents(), ['DeepSeek', 'OpenAI', 'Qwen', '小米 MiMo']);
     assert.ok(await page.getByRole('radio',{name:'关'}).isChecked());
     assert.equal(await page.getByLabel(/口令/).count(),0);
     await page.getByLabel('AI 昵称').fill('月下狼');
@@ -107,34 +108,41 @@ test('local profiles save, copy and test their selected effort and provider key'
     await button('测试联通').click();
     assert.equal(await button('查看 临时席').count(),0);
     await page.getByText('认证失败或权限不足 HTTP 401',{exact:true}).waitFor();
-    await button('复制').click();
-    await page.getByLabel('模型 API Key').fill('mock-unsaved-openai');
-    await page.getByLabel('模型厂商').selectOption('qwen');
-    assert.equal(await page.getByLabel('模型 API Key').inputValue(),'');
-    assert.equal(await page.getByLabel('模型名称').inputValue(),'qwen3.8-flash');
-    assert.deepEqual(await page.getByRole('group',{name:'思考强度'}).locator('label span').allTextContents(),['关','开']);
-    assert.ok(await page.getByRole('radio',{name:'关',exact:true}).isChecked());
-    await page.getByRole('radio',{name:'开',exact:true}).check();
-    await page.getByLabel('AI 昵称').fill('千问席');
-    await page.getByLabel('模型名称').fill('qwen-custom');
-    await page.getByLabel('模型 API Key').fill('mock-qwen');
-    await button('保存配置').click();
-    await page.getByText('已保存到本机',{exact:true}).waitFor();
-    await page.reload();
-    const qwenProfile = button('查看 千问席');
-    assert.match(await qwenProfile.locator('svg use').getAttribute('href'),/#qwen$/);
-    await qwenProfile.click();
-    await button('测试联通').click();
-    await page.getByText('认证失败或权限不足 HTTP 401',{exact:true}).waitFor();
-    await button('复制').click();
-    assert.equal(await page.getByLabel('模型名称').inputValue(),'qwen-custom');
-    assert.ok(await page.getByRole('radio',{name:'开',exact:true}).isChecked());
-    await page.getByRole('tab',{name:'房间调度'}).click();
-    const row = page.getByRole('listitem').filter({hasText:'千问席'});
-    assert.match(await row.locator('svg.portrait use').getAttribute('href'),/#qwen$/);
-    await row.getByText('思考 开',{exact:true}).waitFor();
+    for (const [provider, model, nickname] of [
+        ['qwen', 'qwen3.8-flash', '千问席'], ['xiaomi', 'mimo-v2.6-flash', '小米席'],
+    ]) {
+        await page.getByRole('tab',{name:'AI 配置'}).click();
+        await button('查看 月下狼').click();
+        await button('复制').click();
+        await page.getByLabel('模型 API Key').fill('mock-unsaved-openai');
+        await page.getByLabel('模型厂商').selectOption(provider);
+        assert.equal(await page.getByLabel('模型 API Key').inputValue(),'');
+        assert.equal(await page.getByLabel('模型名称').inputValue(),model);
+        assert.deepEqual(await page.getByRole('group',{name:'思考强度'}).locator('label span').allTextContents(),['关','开']);
+        assert.ok(await page.getByRole('radio',{name:'关',exact:true}).isChecked());
+        await page.getByRole('radio',{name:'开',exact:true}).check();
+        await page.getByLabel('AI 昵称').fill(nickname);
+        await page.getByLabel('模型名称').fill(provider+'-custom');
+        await page.getByLabel('模型 API Key').fill('mock-'+provider);
+        await button('保存配置').click();
+        await page.getByText('已保存到本机',{exact:true}).waitFor();
+        await page.reload();
+        const profile = button('查看 '+nickname);
+        assert.ok((await profile.locator('svg use').getAttribute('href')).endsWith('#'+provider));
+        await profile.click();
+        await button('测试联通').click();
+        await page.getByText('认证失败或权限不足 HTTP 401',{exact:true}).waitFor();
+        await button('复制').click();
+        assert.equal(await page.getByLabel('模型名称').inputValue(),provider+'-custom');
+        assert.ok(await page.getByRole('radio',{name:'开',exact:true}).isChecked());
+        await page.getByRole('tab',{name:'房间调度'}).click();
+        const row = page.getByRole('listitem').filter({hasText:nickname});
+        assert.ok((await row.locator('svg.portrait use').getAttribute('href')).endsWith('#'+provider));
+        await row.getByText('思考 开',{exact:true}).waitFor();
+    }
     assert.deepEqual(credentials,[['api.deepseek.com','Bearer mock-profile-secret','disabled'],
-        ['api.openai.com','Bearer mock-edited-openai','medium'],['maas.qianwenaiapi.com','Bearer mock-qwen',true]]);
+        ['api.openai.com','Bearer mock-edited-openai','medium'],['maas.qianwenaiapi.com','Bearer mock-qwen',true],
+        ['api.xiaomimimo.com','Bearer mock-xiaomi','enabled']]);
 });
 
 test('seat decisions use one provider-bound call and return only a validated move or a sanitized failure', async t => {
@@ -173,6 +181,8 @@ test('seat decisions use one provider-bound call and return only a validated mov
         ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses','medium'],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off'],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on'],
+        ['xiaomi', 'mimo-v2.6-flash', xiaomiEndpoint, 'off'],
+        ['xiaomi', 'mimo-v2.6-flash', xiaomiEndpoint, 'on'],
     ]) {
         const request = { provider, model, reasoningEffort, apiKey: 'fake-' + provider, kind: 'decision',
             observation: '只提供我的可见记录', optionCount: 2, timeoutMs: 5000 };
@@ -203,7 +213,11 @@ test('seat decisions use one provider-bound call and return only a validated mov
                 assert.equal(body.enable_thinking, reasoningEffort === 'on');
                 assert.equal(body.reasoning_effort, undefined);
             }
-            if (provider !== 'openai') {
+            if (provider === 'xiaomi') {
+                assert.deepEqual(body.thinking, {type: reasoningEffort === 'on' ? 'enabled' : 'disabled'});
+                assert.equal(body.tool_choice, 'auto');
+                assert.deepEqual(body.tools.map(tool => tool.function.name), ['choose_move']);
+            } else if (provider !== 'openai') {
                 assert.deepEqual(body.tool_choice, reasoningEffort === 'off' ? {type:'function',function:{name:'choose_move'}} : 'auto');
             }
             if (scenario === 'valid') assert.deepEqual(result.move, move);
@@ -233,7 +247,12 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         const body = request.postDataJSON();
         const headers = await request.allHeaders();
         const effort = url.href === qwenEndpoint ? ({true:'on',false:'off'})[body.enable_thinking]
+            : url.href === xiaomiEndpoint ? ({enabled:'on',disabled:'off'})[body.thinking?.type]
             : body.thinking?.type === 'disabled' ? 'off' : body.reasoning_effort ?? body.reasoning?.effort;
+        if (url.href === xiaomiEndpoint) {
+            assert.equal(body.tool_choice, 'auto');
+            assert.deepEqual(body.tools.map(tool => tool.function.name), ['echo']);
+        }
         calls.push({ url: url.href, model: body.model, key: headers.authorization, effort });
         if (scenario === 'pending') return;
         if (scenario === 'network') { await route.abort('failed'); return; }
@@ -271,6 +290,8 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         ['openai', 'gpt-6.2-sol', 'https://api.openai.com/v1/responses', 'medium', []],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'off', [['wrong input','参数不符']]],
         ['qwen', 'qwen3.8-flash', qwenEndpoint, 'on', [['text','未返回工具调用']]],
+        ['xiaomi', 'mimo-v2.6-flash', xiaomiEndpoint, 'off', [['text','未返回工具调用']]],
+        ['xiaomi', 'mimo-v2.6-flash', xiaomiEndpoint, 'on', [['wrong input','参数不符']]],
     ];
     for (const [index, [id,model,url,effort,failures]] of profiles.entries()) {
         const label = {off:'关',on:'开'}[effort] ?? effort;

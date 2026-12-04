@@ -14,11 +14,13 @@ const cases = [
     { id: 'deepseek', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions', effort: 'off' },
     { id: 'openai', model: 'gpt-6.2-sol', endpoint: 'https://api.openai.com/v1/responses', effort: 'low' },
     ...['off', 'on'].map(effort => ({ id: 'qwen', model: 'qwen3.8-flash',
-        endpoint: 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions', effort })),
+        endpoint: 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions', effort, keyFile: 'testkey_qwen.txt' })),
+    ...['off', 'on'].map(effort => ({ id: 'xiaomi', model: 'mimo-v2.6-flash',
+        endpoint: 'https://api.xiaomimimo.com/v1/chat/completions', effort, keyFile: 'testkey_xiaomi.txt' })),
 ];
 // Keep the original two-provider run unless another provider is explicitly requested.
-const providers = cases.filter(({id}) => selected === undefined ? id !== 'qwen' : id === selected);
-assert.ok(providers.length, 'Use --provider qwen, deepseek or openai');
+const providers = cases.filter(({id}) => selected === undefined ? ['deepseek', 'openai'].includes(id) : id === selected);
+assert.ok(providers.length, 'Use --provider xiaomi, qwen, deepseek or openai');
 const files = await readdir(credentials, { withFileTypes: true });
 const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: true, open: false } });
 let browser;
@@ -49,12 +51,12 @@ try {
             if (provider.effort === 'on') await effort.check();
             else assert.ok(await effort.isChecked(), 'Unexpected default thinking setting');
             await page.getByLabel('保存位置').selectOption({label:'仅当前页面'});
-            const matches = files.filter(entry => provider.id === 'qwen'
-                ? entry.name === 'testkey_qwen.txt' : entry.name.toLowerCase().includes(provider.id));
+            const matches = files.filter(entry => provider.keyFile
+                ? entry.name === provider.keyFile : entry.name.toLowerCase().includes(provider.id));
             assert.equal(matches.length, 1, 'Expected one credential file for this provider');
             const key = (await readFile(join(credentials, matches[0].name), 'utf8')).trim();
             // A bearer token can include punctuation such as periods.
-            assert.ok(/^sk-[A-Za-z0-9._~+/-]+=*$/.test(key), 'Expected a plain API key on one line');
+            assert.ok(/^[A-Za-z0-9._~+/-]+=*$/.test(key), 'Expected a plain API key on one line');
             // Supply the secret as a browser protocol argument. Keep it out of command lines, URLs and logs.
             await page.getByLabel('模型 API Key').fill(key);
             await page.getByRole('button',{name:'保存配置'}).click();

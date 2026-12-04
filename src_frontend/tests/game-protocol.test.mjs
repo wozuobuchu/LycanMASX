@@ -56,7 +56,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                         return task;
                     };
                 }
-                await p.connect({display_name:'玩家' + seat, avatar:seat === 0 ? 255 : 0});
+                await p.connect({display_name:'玩家' + seat, avatar:[255, 0, 246][seat] ?? 0});
                 await join(p);
                 await cmd(p, {action:'sit', seat});
                 await cmd(p, {action:'ready'});
@@ -110,6 +110,8 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 (await archive.history(game, stream)).length !== events.length + 1) throw new Error('Incorrect per-stream recording tail across rollover');
             const savedFrames = await old.snapshots(game, stream);
             const frame=savedFrames.find(f=>f.room.running), window=frame.room.window_id;
+            if (frame.room.current_game.participants.find(member => member.user_id === players[2].credentials.user_id)?.avatar !== 246)
+                throw new Error('MiMo avatar lost from the recorded game roster');
             for(const [version,bear] of [['10',false],['11',false],['12',true]]){
                 await fresh.snapshot({self:{...frame.self,version},room:{...frame.room,version,current_game:{...frame.room.current_game,bear_roared:bear}}});
             }

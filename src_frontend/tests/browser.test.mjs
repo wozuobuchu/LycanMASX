@@ -96,7 +96,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await bot.check();
             await trigger.click();
             assert.deepEqual(await reserved.getByRole('button').allTextContents(),
-                ['GPT', 'Claude', 'DeepSeek', 'Gemini', 'Qwen', 'Mistral']);
+                ['GPT', 'Claude', 'DeepSeek', 'Gemini', 'Qwen', 'Mistral', '小米 MiMo']);
             await choice('Claude').press('Enter');
             await bot.uncheck();
             assert.match(await trigger.innerText(), /Claude/);

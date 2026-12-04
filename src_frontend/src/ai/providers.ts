@@ -1,6 +1,7 @@
 export type ReasoningEffort = 'off' | 'on' | 'low' | 'medium';
 
 export const QWEN_BASE_URL = 'https://maas.qianwenaiapi.com/compatible-mode/v1';
+export const XIAOMI_BASE_URL = 'https://api.xiaomimimo.com/v1';
 
 export const providers = {
     deepseek: {
@@ -16,6 +17,11 @@ export const providers = {
     qwen: {
         name: 'Qwen', model: 'qwen3.8-flash', endpoint: QWEN_BASE_URL + '/chat/completions',
         avatar: 244, efforts: ['off', 'on'], defaultEffort: 'off',
+        recoverSpeech: () => false,
+    },
+    xiaomi: {
+        name: '小米 MiMo', model: 'mimo-v2.6-flash', endpoint: XIAOMI_BASE_URL + '/chat/completions',
+        avatar: 246, efforts: ['off', 'on'], defaultEffort: 'off',
         recoverSpeech: () => false,
     },
 } as const;

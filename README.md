@@ -2,7 +2,7 @@
 
 ![LycanMASX 游戏界面截图](docs/images/play.png)
 
-LycanMASX 是一个可以自己架服的网页版狼人杀。玩家打开同一个网址，就能和朋友坐上同一张牌桌，也可以让 OpenAI、DeepSeek 或 Qwen 扮演其中几席。每位玩家只能看到自己有权知道的信息，游戏服务端担任法官，负责发牌、推进昼夜、结算技能和判定胜负。
+LycanMASX 是一个可以自己架服的网页版狼人杀。玩家打开同一个网址，就能和朋友坐上同一张牌桌，也可以让 OpenAI、DeepSeek、Qwen 或小米 MiMo 扮演其中几席。每位玩家只能看到自己有权知道的信息，游戏服务端担任法官，负责发牌、推进昼夜、结算技能和判定胜负。
 
 图鉴收录 **50 种角色和 32 个预设板型**，从六人明牌场到十二人觉醒板，也支持房主自配 **4–16 人**的牌组。已经收到朋友的游戏网址，可以直接从目录里的「其他玩家连接」开始。
 
@@ -288,13 +288,13 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 
 ### 5. AI 管理与入房
 
-当前支持 **OpenAI、DeepSeek 和 Qwen**。每份配置代表一名可调度的 AI 玩家。模型请求由托管席位的浏览器直接发往对应厂商，使用该配置的 API Key，费用按所用厂商和模型计取。纯真人房间可以直接开局。
+当前支持 **OpenAI、DeepSeek、Qwen 和小米 MiMo**。每份配置代表一名可调度的 AI 玩家。模型请求由托管席位的浏览器直接发往对应厂商，使用该配置的 API Key，费用按所用厂商和模型计取。纯真人房间可以直接开局。
 
-例如你想独自试玩六人明牌场，可以自己坐一席，再为另外五席各建一份配置。为每席取不同的昵称，开局后就能区分谁在发言。OpenAI 使用 Responses API，DeepSeek 和 Qwen 使用 Chat Completions API，选择的模型须支持工具调用。Qwen 接入国内千问 AI 平台，使用该平台的按量付费 API Key。
+例如你想独自试玩六人明牌场，可以自己坐一席，再为另外五席各建一份配置。为每席取不同的昵称，开局后就能区分谁在发言。OpenAI 使用 Responses API，DeepSeek、Qwen 和小米 MiMo 使用 Chat Completions API，选择的模型须支持工具调用。Qwen 使用国内千问 AI 平台的按量付费 Key，小米 MiMo 使用小米 MiMo 开放平台的按量付费 Key。
 
 新版首次打开 AI 管理时会清空当前站点的旧 AI 配置及密钥，升级后请重新添加。游戏录像和登录身份保存在各自的存储中。
 
-1. **建立配置。** 打开「AI 配置」→「新增 AI」，填写昵称、厂商、模型和 Key，选择思考强度。Qwen 默认模型为 `qwen3.8-flash`，模型名可编辑，思考默认「关」，可选「开」。DeepSeek 默认「关」，也可选 `low`。OpenAI 默认 `low`，也可选 `medium`。默认的「本机保存」会把配置和 Key 明文存进当前浏览器的 IndexedDB。共用设备可选「仅当前页面」。复制配置会沿用模型与强度，切换厂商后须重新填写 Key。
+1. **建立配置。** 打开「AI 配置」→「新增 AI」，填写昵称、厂商、模型和 Key，选择思考强度。Qwen 默认模型为 `qwen3.8-flash`，小米 MiMo 默认模型为 `mimo-v2.6-flash`。两者均可修改模型名，思考默认「关」，可选「开」。DeepSeek 默认「关」，也可选 `low`。OpenAI 默认 `low`，也可选 `medium`。默认的「本机保存」会把配置和 Key 明文存进当前浏览器的 IndexedDB。共用设备可选「仅当前页面」。复制配置会沿用模型与强度，切换厂商后须重新填写 Key。
 2. **测试模型。** 在配置名单中点选 AI，点击「测试联通」，浏览器会按所选强度发起一次工具调用。公网开桌时可从实际游戏域名测试。
 3. **拉进当前房间。** 真人先创建或进入目标房间，再打开「房间调度」，勾选需要的 AI 或「全选」，点「拉入当前房间」。此时 AI 在观战席，尚未占用游玩席。
 4. **入座并准备。** 底部两个按钮的数字显示各自可操作的 AI 数量。点「入座并准备」，AI 会依次占用空席并准备。已经入座的 AI 会在原位准备。若要指定座号，展开对应行的「席位操作」。确认每个游玩席都显示已准备，由房主点「开始发牌」。
@@ -319,6 +319,7 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 | 前端普通测试 | `./src_frontend/scripts/test-release.ps1` | `bash ./src_frontend/scripts/test-release.sh` |
 | AI 真实 API 测试（可选） | `./src_frontend/scripts/test-ai-live.ps1` | `bash ./src_frontend/scripts/test-ai-live.sh` |
 | 仅测 Qwen，分别验证思考关和开 | `./src_frontend/scripts/test-ai-live.ps1 --provider qwen` | `bash ./src_frontend/scripts/test-ai-live.sh --provider qwen` |
+| 仅测小米 MiMo，分别验证思考关和开 | `./src_frontend/scripts/test-ai-live.ps1 --provider xiaomi` | `bash ./src_frontend/scripts/test-ai-live.sh --provider xiaomi` |
 
 <details>
 <summary>展开查看日志、连接恢复与联调入口</summary>
@@ -328,7 +329,7 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 | 启动失败或端口占用 | 本机脚本启动的实例查看对应工程 `build/run/windows/` 或 `build/run/unix/` 下的 `stdout.log`、`stderr.log`。公网 systemd 服务的状态与日志见[日常启停与开机自启](#deploy-service)。 |
 | 玩家掉线 | 游戏服首次发现断线后默认保留身份及席位 60 秒，局内倒计时继续。主动注销会撤销身份，服务重启会清空内存中的房间和临时身份。 |
 | 整局联调 | 构建前后端 Release 后，在 `src_frontend/` 下运行 `node --run test:game`。只跑板型整局可用 `node --run test:matches`，只跑恢复用例可用 `node --run test:recovery`。 |
-| 真实 AI 连通测试 | 默认实测 DeepSeek 和 OpenAI，在 `src_frontend/apikey/` 下各放一个文件，文件名含对应厂商名，每个文件只放一行 Key。单测 Qwen 只需 `testkey_qwen.txt`，也可在 `src_frontend/` 下运行 `node --run test:live -- --provider qwen`。两档思考模式各验证一次工具回显和一次模拟投票。 |
+| 真实 AI 连通测试 | 默认实测 DeepSeek 和 OpenAI，在 `src_frontend/apikey/` 下各放一个文件，文件名含对应厂商名，每个文件只放一行 Key。单测 Qwen 使用 `testkey_qwen.txt`，单测小米 MiMo 使用 `testkey_xiaomi.txt`。也可在 `src_frontend/` 下运行 `node --run test:live -- --provider xiaomi`，将 `xiaomi` 换为 `qwen` 即测千问。两档思考模式各验证一次工具回显和一次模拟投票。 |
 
 </details>
 

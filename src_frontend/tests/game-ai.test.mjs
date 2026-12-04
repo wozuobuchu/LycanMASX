@@ -28,7 +28,8 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     await button(host,'关闭侧栏').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
     await addProfile(host,1,'qwen','offline-qwen');
-    for(let n=2;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
+    await addProfile(host,2,'xiaomi','offline-xiaomi');
+    for(let n=3;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
     await tab(host,'房间调度').click();
     await host.getByRole('checkbox',{name:'全选'}).check();
     await button(host,'拉入当前房间').click();
@@ -52,6 +53,8 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     assert.equal(await first.locator('.description small').textContent(),'qwen3.8-flash 思考 关');
     const tableSeat = host.locator('.seat-body').filter({has:host.getByText('AI-1',{exact:true})});
     assert.match(await tableSeat.locator('.animal use').getAttribute('href'),/#qwen$/);
+    const xiaomiSeat = host.locator('.seat-body').filter({has:host.getByText('AI-2',{exact:true})});
+    assert.match(await xiaomiSeat.locator('.animal use').getAttribute('href'),/#xiaomi$/);
     await botRow(host,6).getByText('没有可用空席').waitFor();
     const summary = host.getByLabel('调度概况');
     await summary.locator('.metric').filter({hasText:'已准备 AI'}).getByText('5',{exact:true}).waitFor();

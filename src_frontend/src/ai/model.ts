@@ -1,6 +1,6 @@
 import { generateText, tool, ToolChoiceViolationError } from 'ai';
 import { z } from 'zod';
-import { MAX_MODEL_REQUEST_MS, QWEN_BASE_URL, providers, validEffort, type Provider, type DecisionRequest, type DecisionResult, type ModelConfig, type ProbeResult } from './providers.ts';
+import { MAX_MODEL_REQUEST_MS, QWEN_BASE_URL, XIAOMI_BASE_URL, providers, validEffort, type Provider, type DecisionRequest, type DecisionResult, type ModelConfig, type ProbeResult } from './providers.ts';
 
 type ModelOptions = Pick<Parameters<typeof generateText>[0], 'model' | 'toolChoice' | 'providerOptions'>;
 type Adapter = (config: ModelConfig, send: typeof fetch, toolName: string, recovery: boolean) => Promise<ModelOptions>;
@@ -33,6 +33,16 @@ const adapters: Record<Provider, Adapter> = {
             // A named tool choice is only available when Qwen thinking is disabled.
             toolChoice: thinking ? 'auto' : { type: 'tool', toolName },
             providerOptions: { alibaba: { enableThinking: thinking } },
+        };
+    },
+    async xiaomi({ model, apiKey, reasoningEffort }, send) {
+        const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
+        const xiaomi = createOpenAICompatible({ name: 'xiaomi', baseURL: XIAOMI_BASE_URL, apiKey, fetch: send });
+        return {
+            model: xiaomi.chatModel(model),
+            // MiMo only honors automatic tool selection; callTool validates the returned action.
+            toolChoice: 'auto',
+            providerOptions: { xiaomi: { thinking: { type: reasoningEffort === 'on' ? 'enabled' : 'disabled' } } },
         };
     },
 };
