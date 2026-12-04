@@ -151,8 +151,7 @@ namespace olroom {
                 case Operation::leave_room:
                     if (found != members_.end()) remove_member_(static_cast<std::size_t>(found - members_.begin()), "member_left");
                     break;
-                case Operation::kick_member:
-                case Operation::force_kick: {
+                case Operation::kick_member: {
                     const auto target = std::find_if(members_.begin(), members_.end(), [&input](const Member& member) { return member.membership->session->user->user_id == input.target_id; });
                     if (target == members_.end()) {
                         fail("not_member");

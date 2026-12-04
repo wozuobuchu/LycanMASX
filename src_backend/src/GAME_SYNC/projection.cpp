@@ -47,6 +47,10 @@ namespace game_sync {
                 if (use->helpers.count) k["helpers"] = seats(use->helpers);
                 if (!use->selected_skill.empty()) k["selected_skill"] = use->selected_skill;
                 if (use->direction != Choice::none) k["direction"] = use->direction == Choice::clockwise ? "clockwise" : "counterclockwise";
+            } else if (const auto* receipt = std::get_if<SkillReceived>(&item.report)) {
+                k["kind"] = "skill_received";
+                k["skill"] = receipt->skill;
+                k["skill_instance_id"] = std::to_string(receipt->wire_id);
             } else {
                 const auto& result = std::get<CooperativePoisonResult>(item.report);
                 k["kind"] = "cooperative_poison_result";
@@ -56,7 +60,7 @@ namespace game_sync {
             return k;
         }
         Json source(const SkillState& instance) {
-            return source(instance.origin, instance.granted_by);
+            return source(instance.origin, instance.visible_source_seat());
         }
     } // namespace
     Json Projection::encode(const RuleEvent& event) {

@@ -18,11 +18,13 @@ const empty = ():Draft => ({targets:[],helpers:[],choice:'',skill:'',pickingHelp
 
 /** One instance per game window. Always validate drafts against the latest paired snapshot. */
 export class TableTurn {
+    private signupSequence?: string;
     constructor(private pair:()=>Pair, private scope:string) {
         try {
             const saved=JSON.parse(sessionStorage.getItem('lycan:turn-selection') ?? 'null');
             if (!object(saved) || saved.scope!==scope || !object(saved.drafts)) return;
             if (typeof saved.selected==='string') this.selected=saved.selected;
+            if (typeof saved.signupSequence==='string') this.signupSequence=saved.signupSequence;
             this.collapsed=!!this.selected && saved.collapsed===true;
             for (const [key,d] of Object.entries(saved.drafts)) {
                 if (!object(d) || !Array.isArray(d.targets) || !Array.isArray(d.helpers)) continue;
@@ -33,7 +35,7 @@ export class TableTurn {
         } catch { /* Browser storage is optional. */ }
     }
     private save() {
-        try { sessionStorage.setItem('lycan:turn-selection',JSON.stringify({scope:this.scope,selected:this.selected,collapsed:this.collapsed,drafts:this.drafts})); }
+        try { sessionStorage.setItem('lycan:turn-selection',JSON.stringify({scope:this.scope,selected:this.selected,collapsed:this.collapsed,drafts:this.drafts,signupSequence:this.signupSequence})); }
         catch { /* Continue with this window's in-memory selection. */ }
     }
     reconcile(available:Action[]) {
@@ -50,6 +52,14 @@ export class TableTurn {
             }
         }
         if (this.selected && !this.tasks.some(item=>actionKey(item)===this.selected)) {this.selected=''; this.collapsed=false; changed=true;}
+        const hand=this.pair().self.current_game;
+        if (hand?.last_sequence!=null && hand.last_sequence!==this.signupSequence && hand.submitted?.some(s=>s.action==='sheriff_candidacy')) {
+            // Fold once per confirmed signup so reopening it to change the answer survives later snapshots.
+            this.signupSequence=hand.last_sequence;
+            const active=this.active;
+            if (active?.action==='sheriff_candidacy') {this.selected=actionKey(active); this.collapsed=true;}
+            changed=true;
+        }
         if (changed) this.save();
     }
     label(a:Action) {return turnLabel(a,this.pair().room.current_game?.phase);}

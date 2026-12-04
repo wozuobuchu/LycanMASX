@@ -9,7 +9,7 @@
 {#if result.outcome}
     {@const outcome = result.outcome}
     {@const participated = result.participants.some(p => p.user_id === userId)}
-    <details class="table-fold" data-outcome={outcome.reason}>
+    <details class="table-fold" data-outcome={outcome.reason} open>
         <summary>查看上局结果</summary>
         <div class="fold-body">
             <InfoCells label="结算结果" items={[outcomeNames[outcome.reason] ?? outcome.reason,

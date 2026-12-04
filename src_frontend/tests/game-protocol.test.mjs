@@ -120,8 +120,11 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 throw new Error('Snapshot recall crossed the decision version or private stream');
             const note={window:'8',action:'vote',targets:[2],choice:'',stance:'根据 public#10 改投 2 号',publicSeq:'10',privateSeq:'1'};
             await old.decision(game,stream,{outcome:'已受理',note});
+            await old.decision(game,stream,{promptVersion:13,input:JSON.stringify({private:{skills:[{skill:'protect',source:{origin:'granted',seat:3}}]}}),
+                note:{...note,stance:'3 号送我守护'}});
             for (let n=0; n<40; ++n) await old.decision(game,stream,{outcome:'等待'});
-            if ((await old.recentChoices(game,stream))[0]?.stance !== note.stance ||
+            const restoredNotes=await old.recentChoices(game,stream);
+            if (restoredNotes.length!==1 || restoredNotes[0].stance !== note.stance ||
                 (await old.recentChoices(game,newStream)).length || (await fresh.recentChoices(game,stream)).length)
                 throw new Error('Private AI stance crossed a stream or registration boundary');
             const bad = new GameClient(url, settings);

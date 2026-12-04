@@ -139,6 +139,8 @@ test('the catalog reports only event evidence and preserves private inspection v
     const entry = {event:'knowledge',day:0,night:1,kind:'witch_wounds',targets:[0,3]};
     assert.deepEqual(privateKnowledge(entry),{text:'第 1 夜 · 刀口为 0 号、3 号',motion:'knowledge',glyph:'wolf_attack',seats:[0,3]});
     assert.equal(privateKnowledge({...entry,targets:[]}).text,'第 1 夜 · 空刀');
+    const receipt = {event:'knowledge',kind:'skill_received',skill:'poison',skill_instance_id:'34',day:0,night:1};
+    assert.deepEqual(privateKnowledge(receipt),{text:'第 1 夜 · 你收到了一次性技能：毒药',motion:'knowledge',glyph:'grant_skill',seats:[]});
     const choice = {...entry,kind:'skill_choice',skill:'exchange_targets'};
     assert.equal(privateKnowledge(choice).text,'第 1 夜 · 已提交交换座位目标，目标 0 号、3 号');
     assert.match(privateKnowledge({...choice,skill:'grant_skill',targets:[0],selected_skill:'poison'}).text,/目标 0 号，赠予毒药/);

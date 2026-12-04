@@ -5,7 +5,8 @@
 
 namespace game_def {
     namespace {
-        constexpr std::array<std::string_view, 15> OPERATION_NAMES{"register", "reconnect", "logout", "create_room", "join_room", "leave_room", "game_request", "close_room", "kick_member", "force_kick", "force_abort", "switch_room", "room_snapshot", "sync_events", "list_rooms"};
+        constexpr auto OPERATION_NAMES = std::to_array<std::string_view>({"register", "reconnect", "logout", "create_room", "join_room", "leave_room", "game_request", "close_room", "kick_member", "force_abort", "switch_room", "room_snapshot", "sync_events", "list_rooms"});
+        static_assert(OPERATION_NAMES.size() == static_cast<std::size_t>(Operation::invalid));
 
     } // namespace
 
@@ -93,7 +94,7 @@ namespace game_def {
                 if (key == "user_id" && op == Operation::reconnect) continue;
                 if (op == Operation::register_user && (key == "display_name" || key == "bot" || key == "admin" || key == "avatar")) continue;
                 if (key == "room_id" && op == Operation::switch_room) continue;
-                if (key == "target_id" && (op == Operation::kick_member || op == Operation::force_kick)) continue;
+                if (key == "target_id" && op == Operation::kick_member) continue;
                 if (key == "data" && (op == Operation::game_request || op == Operation::sync_events)) continue;
                 // An unknown or misplaced field invalidates the entire request.
                 return {};
@@ -129,7 +130,7 @@ namespace game_def {
             // IDs must be decimal strings without leading zeros and fit in uint64.
             if (request->operation == Operation::reconnect && !read_id(object, "user_id", request->reconnect_user_id)) return {};
             if (request->operation == Operation::switch_room && !read_id(object, "room_id", request->lookup_room_id)) return {};
-            if ((request->operation == Operation::kick_member || request->operation == Operation::force_kick) && !read_id(object, "target_id", request->target_id)) return {};
+            if (request->operation == Operation::kick_member && !read_id(object, "target_id", request->target_id)) return {};
             // Require a payload but leave its JSON structure to the game-specific handler.
             if (request->operation == Operation::game_request || request->operation == Operation::sync_events) {
                 if (!object.contains("data")) return {};
@@ -152,8 +153,7 @@ namespace game_def {
             const auto action = request.data.find("action");
             return action != request.data.end() && (*action == "start" || *action == "set_template" || *action == "get_template" || *action == "template_catalog");
         }
-        return request.operation == Operation::close_room || request.operation == Operation::kick_member ||
-               request.operation == Operation::force_kick || request.operation == Operation::force_abort;
+        return request.operation == Operation::close_room || request.operation == Operation::kick_member || request.operation == Operation::force_abort;
     }
 
     Json make_response_json(const Request& request, std::string_view error) {

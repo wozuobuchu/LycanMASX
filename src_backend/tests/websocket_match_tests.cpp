@@ -145,7 +145,7 @@ namespace {
             for (auto& p : players)
                 ok(p.link->await_response("game_request"));
             host.refresh();
-            require(!Player::room_operation(host.self, "kick_member").is_null() && !Player::room_operation(host.self, "close_room").is_null() && Player::room_operation(host.self, "force_kick").is_null(), "incorrect idle host permissions");
+            require(!Player::room_operation(host.self, "kick_member").is_null() && !Player::room_operation(host.self, "close_room").is_null() && Player::room_operation(host.self, "force_abort").is_null(), "incorrect idle host permissions");
             require(host.room.at("start_requirements").at("satisfied") && !host.action("start").is_null(), "ready table missing start action");
 
             const auto start = ok(host.command({{"action", "start"}}));
@@ -232,9 +232,9 @@ namespace {
                 ok(observers[i].link->request("leave_room"));
             ok(admin->request("join_room"));
             const auto mine = admin->until([](const Json& m) { return m.value("event", "") == "private_snapshot"; });
-            const auto targets = Player::room_operation(mine, "force_kick").at("target_ids");
-            require(std::find(targets.begin(), targets.end(), observers.front().id) != targets.end() && Player::room_operation(mine, "kick_member").is_null() && !Player::room_operation(mine, "force_abort").is_null(), "administrator permissions disagree with execution");
-            ok(admin->request("force_kick", {{"target_id", observers.front().id}}));
+            const auto targets = Player::room_operation(mine, "kick_member").at("target_ids");
+            require(std::find(targets.begin(), targets.end(), observers.front().id) != targets.end() && !Player::room_operation(mine, "force_abort").is_null(), "administrator permissions disagree with execution");
+            ok(admin->request("kick_member", {{"target_id", observers.front().id}}));
             ok(admin->request("leave_room"));
         }
         Json replay(Player& reader, const std::string& after) {

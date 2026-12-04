@@ -531,16 +531,16 @@ namespace {
         admin.selected_room = target;
         expect_responses({
             {resumed, enqueue_room(resumed, {{"op", "force_abort"}}), "forbidden"},
-            {resumed, enqueue_room(resumed, {{"op", "force_kick"}, {"target_id", "0"}}), "forbidden"},
+            {resumed, enqueue_room(resumed, {{"op", "kick_member"}, {"target_id", "0"}}), "not_member"},
             {admin, enqueue_room(admin, {{"op", "game_request"}, {"data", network_test::template_request()}})},
             {admin, enqueue_room(admin, {{"op", "force_abort"}})},
             {admin, enqueue_room(admin, {{"op", "force_abort"}})},
             {admin, enqueue_room(admin, {{"op", "game_request"}, {"data", network_test::template_request()}})},
-            {admin, enqueue_room(admin, {{"op", "force_kick"}, {"target_id", "0"}}), "not_member"},
+            {admin, enqueue_room(admin, {{"op", "kick_member"}, {"target_id", "0"}}), "not_member"},
         });
         require(room->get_state() == olroom::RoomContext::Phase::idle, "idle abort changed the phase");
         // Removing the first bot swaps the last human ahead of the previous human host.
-        require(room_request(admin, {{"op", "force_kick"}, {"target_id", std::to_string(players[0]->session->user->user_id)}})["ok"] == true, "forced removal failed");
+        require(room_request(admin, {{"op", "kick_member"}, {"target_id", std::to_string(players[0]->session->user->user_id)}})["ok"] == true, "admin removal failed");
         await_host(last_human, last_human);
         require(room_request(resumed, {{"op", "kick_member"}, {"target_id", "0"}})["error"] == "forbidden", "host was chosen by join order");
         require(join_room(*players.back(), target)["ok"] == true, "released seat could not be reused");

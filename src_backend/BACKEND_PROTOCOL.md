@@ -78,16 +78,17 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `room_snapshot` | 刷新牌面 | 当前成员 | 无 | 返回 `after_version: ID`，等待同房内版本更新的一对快照。 |
 | `sync_events` | 补取事件 | 当前成员 | `data` 含 `game_id, public_seq, private_stream_id, private_seq`，四项均为 ID | 返回 `after_version`。随后依序发送两批日志和两份快照。 |
 | `game_request` | 提交房内动作 | 当前成员，或下述选定目标的 ADMIN | `data: object`，必填 `action` | 成功带 `room_id`。房间已有对局记录时同时带当时的 `game_id, window_id`。查询与改板另有结果。 |
-| `kick_member` | 移出成员 | HOST 或 ADMIN，仅空闲房间 | `target_id: ID` | 普通回执。目标收到 `member_kicked`，自踢按 `member_left` 处理。 |
-| `force_kick` | 强制移出成员 | ADMIN，含对局中 | `target_id: ID` | 普通回执。局中永久离场按规则结算。 |
+| `kick_member` | 移出成员 | 空闲时 HOST 或 ADMIN，局中仅 ADMIN | `target_id: ID` | 普通回执。目标收到 `member_kicked`，自踢按 `member_left` 处理。局中移出游玩席按永久离场结算。 |
 | `force_abort` | 中止本局 | ADMIN | 无 | 普通回执。运行中的房间转空闲，清除准备，保留成员、席位和中止结果。在空闲房调用幂等成功。 |
 | `close_room` | 关闭房间 | 空闲时 HOST 或 ADMIN，局中仅 ADMIN | 无 | 普通回执表示已请求关闭，成员随后收到 `room_closed` 并返回大厅。 |
 
-普通房主在局中直接发送 `close_room` 得到 `room_running`。对局结束返回闲置大厅后恢复关房权限。
+普通房主在局中发送 `kick_member` 或 `close_room` 会收到 `room_running`。对局结束回到空闲房间后，房主恢复这两项权限。
+
+旧客户端应将 `force_kick` 改为 `kick_member`，继续使用原有的 `target_id`。服务端对旧操作名返回 `invalid_request`。
 
 管理员在大厅点击「关房」，同一连接依次发送一次 `switch_room` 和 `close_room`。目录照常刷新，丢回执或重连时均不重发。
 
-**管理目标。** 普通成员在房内请求目录或选房会收到 `already_in_room`。ADMIN 可同时是 A 房成员并选定 B 房。`kick_member/force_kick/force_abort/close_room` 及 `game_request` 的 `template_catalog/get_template/set_template/start` 作用于选定的 B 房。游戏行动、聊天、双快照、补发、离房使用绑定的 A 房。成功入房或恢复时 ADMIN 的选定目标会指向绑定房。踢人可以指向房间内任何成员，包括本人。提交 `target_id` 要用用户 ID。成员变动后由服务端重新选主，以新快照的 `host_id` 为准。
+**管理目标。** 普通成员在房内请求目录或选房会收到 `already_in_room`。ADMIN 可同时是 A 房成员并选定 B 房。`kick_member/force_abort/close_room` 及 `game_request` 的 `template_catalog/get_template/set_template/start` 作用于选定的 B 房。游戏行动、聊天、双快照、补发、离房使用绑定的 A 房。成功入房或恢复时 ADMIN 的选定目标会指向绑定房。踢人可以指向房间内任何成员，包括本人。提交 `target_id` 要用用户 ID。成员变动后由服务端重新选主，以新快照的 `host_id` 为准。
 
 <a id="directory"></a>
 
@@ -309,7 +310,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `observed_role` | 本人拟态或继承后，身份查验所见的角色 key。真实阵营取 `faction`，原始牌取 `dealt_role`。 |
 | `idol, copy_source` | 崇拜目标和模仿来源，分别为 Seat 或 null。 |
 | `skills[]` | 每项含 `skill_instance_id: ID, skill: string, source: object, remaining: 整数或null, used_targets: Seat[], previous_targets: Seat[], last_used_night: 整数或null, enhanced: boolean`。次数 null 表示无整局次数上限。实例存在即可展示，能否操作以 actions 为准。 |
-| `source` | 含 `origin`，可选来源座号 `seat`。取值为 `role` 原生、`granted` 受赠、`copied` 模仿、`template_specific` 板型提供、`borrowed` 借用。 |
+| `source` | 含 `origin`，可选来源座号 `seat`。取值为 `role` 原生、`granted` 受赠、`copied` 模仿、`template_specific` 板型提供、`borrowed` 借用。奇迹商人的赠技来源固定为 `{"origin":"granted"}`，赠送者座号保密。 |
 | `knowledge[]` | 本人本局的私有报告，按产生顺序保留。每条带 `window_id, day, night`，各类内容见下表。 |
 | `team_attack_target` | 当前仍有法老之蛇资格者在锁刀后获得此私有字段。座号表示实际团队刀口（含被保护者），null 表示空刀，字段缺失表示本快照未提供此信息。 |
 | `rescue_targets` | 可选 Seat 数组。女巫药剂窗显示本人在开窗时获知的刀口，实际用药范围见本人动作。炼金救援窗仅对当前答复者显示，与本人 `decision.candidates` 一致；没有可救目标时跳过炼金窗口。其他人的快照省略此字段。 |
@@ -321,6 +322,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | 本人技能选择（`kind: "skill_choice"`） | 服务端接受主动技能或技能决策时，记录 `skill, skill_instance_id, source, targets`。无目标技能保留空数组。按技能附加原选协助座号 `helpers`、赠予的 `selected_skill` 或巡猎 `direction`。狼刀记录本人投刀。换位、反射、保护或后续改选均保留当时的选择。 |
 | 查验及身份报告 | `target` 与 `role` 或 `faction`，或联合报告的 `target, paired_target, contains_wolf`。查验按原选座号返回法官给出的结果，与提交记录分别保存。 |
 | 女巫刀口（`kind: "witch_wounds"`） | 有解药知情资格时，在药剂开窗记录当时可见的刀口 `targets`。空数组表示空刀，多刀时保留所有获知座号。 |
+| 匿名受赠（`kind: "skill_received"`） | 奇迹商人成功赠技时，仅实际受赠者收到 `skill, skill_instance_id`。每个赠予实例对应一条记录，用后仍可回查。 |
 | 协作毒药裁定（`kind: "cooperative_poison_result"`） | 完成答复结算后，提议者获得原选施毒座号 `target` 和是否全员批准 `approved`。个人答复仍仅答复者可见。 |
 
 `previous_targets` 记录上次结算时原选的席位，包括因隐藏条件落空的选择。`used_targets` 记录逐目标限次技能已生效的原选席位。协作毒在全员同意并施毒后才登记原选施毒座位的限次或冷却。本人因逐座限次、同夜重复或连续夜晚限制而禁选的座位会从候选中移除，直接提交返回 `invalid_target`。换位或反射使多个合法选择命中同一人时，各自生效。借牌时判重记录的归属待定，当前再次借用同一原技能会沿用借用者自己的选座记录。
@@ -513,7 +515,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `room_unavailable`、`room_closed` | 目录未命中／房间不可选、房间已关闭。刷新目录，重新选房。 |
 | `room_required`、`not_member` | 需要先选房或入房、成员资格或目标成员不存在。按当前操作核对绑定或踢人目标。 |
 | `already_in_room`、`binding_conflict` | 已在房间（普通玩家换房先离开）、成员绑定冲突（恢复会话后核实当前房间）。 |
-| `room_running`、`game_running` | 运行中不能普通踢人、运行中不能更改准备期状态。 |
+| `room_running`、`game_running` | 对局中普通房主尝试踢人或关房，或成员尝试更改准备期状态。 |
 | `seat_occupied`、`not_ready` | 座位已占、开局或准备条件不满足。刷新 free_seats／start_requirements。 |
 | `spectator_forbidden`、`not_participant` | 观战席不能执行该行动、该身份不是当前有效参赛者。 |
 | `invalid_template`、`unsupported_rule` | 板型参数错误、规则不受支持。表单显示 field/reason。未知预设等情况可能只有错误码。 |

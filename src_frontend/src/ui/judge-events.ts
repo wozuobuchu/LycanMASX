@@ -112,6 +112,7 @@ export function knowledgeText(record: Fields): string {
     const period = periodOf(record);
     const when = period ? (period.startsWith('night/') ? `第 ${record.night} 夜` : `第 ${record.day} 天`) + ' · ' : '';
     const target = seatName(record.target);
+    if (record.kind === 'skill_received') return when + '你收到了一次性技能：' + skillName(record.skill);
     if (record.kind === 'witch_wounds' && Array.isArray(record.targets))
         return when + (record.targets.length ? '刀口为 ' + seatList(record.targets) : '空刀');
     if (record.kind === 'skill_choice') {
@@ -135,6 +136,7 @@ export function knowledgeText(record: Fields): string {
 
 export function privateKnowledge(event: Fields): Bulletin | undefined {
     if (event.event !== 'knowledge') return;
+    if (event.kind === 'skill_received') return cue(knowledgeText(event), 'knowledge', 'grant_skill');
     const affected = seats(event.target, event.paired_target, ...(Array.isArray(event.targets) ? event.targets : []));
     const glyph = event.kind === 'witch_wounds' ? 'wolf_attack' : event.kind === 'skill_choice' ? 'hand' :
         event.kind === 'cooperative_poison_result' ? 'cooperative_poison' : 'inspect_role';

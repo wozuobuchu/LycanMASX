@@ -568,16 +568,16 @@ namespace {
         for (const auto& id : {Json(nullptr), Json(0), Json("01"), Json("-1"), Json("18446744073709551616")})
             require(admin.request("switch_room", {{"room_id", id}})["error"] == "invalid_request", "invalid room ID accepted");
         const auto room_b = host.await_response(creation)["room_id"];
-        for (const auto* op : {"join_room", "leave_room", "game_request", "close_room", "kick_member", "force_kick", "force_abort"}) {
+        for (const auto* op : {"join_room", "leave_room", "game_request", "close_room", "kick_member", "force_abort"}) {
             Json fields = Json::object();
             if (std::string_view(op) == "game_request") fields["data"] = "missing target";
-            if (std::string_view(op) == "kick_member" || std::string_view(op) == "force_kick") fields["target_id"] = host_id;
+            if (std::string_view(op) == "kick_member") fields["target_id"] = host_id;
             // Wait before reusing an operation: I/O validation can overtake control replies.
             require(admin.request(op, fields)["error"] == "room_required", "missing room selection accepted");
             fields["room_id"] = room_b;
             require(admin.request(op, fields)["error"] == "invalid_request", "room routing field accepted");
         }
-        require(admin.request("force_kick")["error"] == "invalid_request", "missing kick target accepted");
+        require(admin.request("kick_member")["error"] == "invalid_request", "missing kick target accepted");
         require(admin.request("force_abort", {{"target_id", host_id}})["error"] == "invalid_request", "abort target field accepted");
         select_room(member, room_b);
         expect_responses({
@@ -597,8 +597,9 @@ namespace {
             const auto reply = member.request("game_request", {{"request_id", invalid}, {"data", Json::object()}});
             require(reply.at("error") == "invalid_request" && !reply.contains("request_id"), "invalid correlation id accepted");
         }
-        for (const auto& op : {"query_room", "room_preview"}) {
-            member.send(Json{{"op", op}, {"request_id", "0"}}.dump());
+        for (auto obsolete : {Json{{"op", "query_room"}}, Json{{"op", "room_preview"}}, Json{{"op", "force_kick"}, {"target_id", host_id}}}) {
+            obsolete["request_id"] = "0";
+            member.send(obsolete.dump());
             const auto reply = member.until([](const auto& frame) { return frame.value("request_id", "") == "0"; });
             require(reply.at("error") == "invalid_request" && !reply.contains("op"), "obsolete operation accepted");
         }
@@ -638,7 +639,7 @@ namespace {
         require(member.request("switch_room", {{"room_id", room_a}}).at("error") == "already_in_room", "member switched rooms");
         require(member.request("game_request", {{"data", Json{{"action", "spectate"}}}})["ok"] == true, "selection lost original binding");
         select_room(admin, room_b);
-        expect_responses({{admin, admin.submit("force_kick", {{"target_id", host_id}})}, {admin, admin.submit("close_room")}});
+        expect_responses({{admin, admin.submit("kick_member", {{"target_id", host_id}})}, {admin, admin.submit("close_room")}});
         member.until([](const Json& item) { return item.value("event", "") == "room_closed"; });
         require(outsider.request("join_room").at("error") == "room_closed", "stale selected handle admitted after closure");
         expect_responses({

@@ -75,6 +75,8 @@ namespace game_logic {
         else {
             auto gift = game.grant_skill(target, *invocation.selected_skill, SkillOrigin::granted, actor);
             gift->remaining_uses = std::uint16_t{1};
+            gift->anonymous_source = true;
+            game.learn(target, invocation.window_id, SkillReceived{game.definition_.skills->at(gift->skill_id).key, gift->wire_id});
         }
         return {CommandError::none, true};
     }

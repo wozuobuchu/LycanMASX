@@ -1,11 +1,13 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { onMount, onDestroy, tick } from 'svelte';
     import type { Session } from './session.svelte';
-    import Probe from './Probe.svelte';
-    import AiSeatRow from './AiSeatRow.svelte';
-    import { providers, type Provider, type ProbeResult } from '../ai/providers';
+    import AiDispatch from './AiDispatch.svelte';
+    import ReasoningChoice from './ReasoningChoice.svelte';
+    import GameGlyph from './GameGlyph.svelte';
+    import { playerAvatarHref } from '../data/game-art';
+    import { providers, effortLabel, type ReasoningEffort, type Provider, type ProbeResult } from '../ai/providers';
     import { profiles, saveProfile, deleteProfile, modelConfig, type Profile } from '../ai/profiles';
-    import { hosted, temporary, checked, dispatch, dispatchSeats, isReady, reports } from '../ai/host.svelte';
+    import { hosted, temporary, checked, reports } from '../ai/host.svelte';
     import { bytes, localId } from '../protocol/messages';
 
     let { session }: {session: Session} = $props();
@@ -19,23 +21,18 @@
     let selected = $state('');
     let active = $derived(items.find(p => p.id === selected));
     let seat = $derived(hosted.get(selected));
-    const tabs = ['房间调度','AI 配置','连接测试'] as const;
+    const tabs = ['房间调度','AI 配置'] as const;
     type Tab = typeof tabs[number];
     let chosenTab = $state<Tab>();
     let tab = $derived(chosenTab ?? (session.bound === null ? 'AI 配置' : '房间调度'));
-    let selectedItems = $derived(items.filter(p => checked.has(p.id)));
-    let canJoin = $derived(session.online && session.bound !== null && selectedItems.some(p => {
-        const s = hosted.get(p.id)?.session;
-        return !s?.online || s.bound !== session.bound || s.endpoint !== session.endpoint;
-    }));
-    let canPrepare = $derived(session.online && !!session.pair && !session.pair.room.running && selectedItems.some(p => {
-        const s = hosted.get(p.id)?.session;
-        return s?.online && s.bound === session.bound && s.endpoint === session.endpoint && s.pair && !isReady(s.pair);
-    }));
+    let detailOpen = $state(false);
+    let effort = $state<ReasoningEffort>(providers.deepseek.defaultEffort);
+    let nicknameInput = $state<HTMLInputElement>();
+    let detailHeading = $state<HTMLHeadingElement>();
     function switchTab(value: Tab) {
         if (tab === value) return;
         cancelProbe?.();
-        edit = null;
+        edit = null; detailOpen = false;
         apiKey = notice = '';
         chosenTab = value;
     }
@@ -56,19 +53,35 @@
     onMount(() => { void load().catch(() => { notice = '无法读取本地配置，仍可使用临时配置'; }); });
     onDestroy(() => { cancelProbe?.(); probeWorker?.terminate(); });
     function choose(id: string) { selected = id; edit = null; apiKey = notice = ''; }
-    function startEdit(mode: 'new'|'edit'|'copy') {
-        edit = mode; notice = ''; apiKey = '';
+    async function openProfile(id: string) {
+        choose(id); detailOpen = true;
+        await tick(); detailHeading?.focus();
+    }
+    async function backToList() {
+        edit = null; detailOpen = false; apiKey = '';
+        await tick();
+        (document.getElementById('profile-'+selected) ?? document.getElementById('add-ai'))?.focus();
+    }
+    function changeProvider(next: Provider) {
+        provider = next; model = providers[next].model; effort = providers[next].defaultEffort;
+        apiKey = ''; originalProvider = undefined;
+    }
+    async function startEdit(mode: 'new'|'edit'|'copy') {
+        edit = mode; detailOpen = true; notice = ''; apiKey = '';
         nickname = mode === 'new' ? '' : active?.nickname ?? '';
         provider = mode === 'new' ? 'deepseek' : active?.provider ?? 'deepseek';
         model = mode === 'new' ? providers[provider].model : active?.model ?? '';
+        effort = mode === 'new' ? providers[provider].defaultEffort : active!.reasoningEffort;
         originalProvider = mode === 'new' ? undefined : provider;
         remember = mode === 'edit' ? !temporary.has(selected) : true;
+        await tick(); nicknameInput?.form?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
     }
-    async function perform(task: () => Promise<void>) {
+    async function perform(task: () => Promise<void>, returnToList = false) {
         if (pending) return;
         pending = true; notice = '';
-        try { await task(); } catch (error) { notice = error instanceof Error ? error.message : '操作失败'; }
+        try { await task(); } catch (error) { notice = error instanceof Error ? error.message : '操作失败'; return; }
         finally { pending = false; }
+        if (returnToList && !detailOpen) await backToList();
     }
     async function save() {
         const current = edit === 'edit' ? active : undefined;
@@ -76,12 +89,12 @@
         if (bot && bot.blocked !== 'model') throw new Error('请先退出房间再编辑运行中的席位');
         const key = apiKey.trim() || (originalProvider === provider ? active?.apiKey : '');
         if (!nickname.trim() || bytes(nickname.trim()) > 16 || !model.trim() || !key) throw new Error('请填写 1–16 字节昵称、模型和对应厂商的 Key');
-        const profile: Profile = {id:current?.id ?? localId(),nickname:nickname.trim(),model:model.trim(),provider,apiKey:key,revision:current?.revision ?? ''};
+        const profile: Profile = {id:current?.id ?? localId(),nickname:nickname.trim(),model:model.trim(),provider,reasoningEffort:effort,apiKey:key,revision:current?.revision ?? ''};
         let updated: Profile;
         if (remember) { updated = await saveProfile(profile); saved = [...saved.filter(p=>p.id!==profile.id),updated]; }
         else { updated = {...profile,revision:localId()}; temporary.set(profile.id,updated); }
         if (bot && bot.blocked === 'model') bot.profile = updated;
-        choose(updated.id); notice = remember ? '已保存到本机' : '已添加到本页';
+        choose(updated.id); detailOpen = false; notice = remember ? '已保存到本机' : '已添加到本页';
     }
     async function testConnection() {
         if (!active) return;
@@ -103,7 +116,7 @@
         if (!temporary.delete(id)) await deleteProfile(active);
         checked.delete(id); reports.delete(id);
         saved = saved.filter(p => p.id !== id);
-        choose(items[0]?.id ?? '');
+        choose(items.find(p => p.id !== id)?.id ?? ''); detailOpen = false;
     }
 </script>
 
@@ -112,84 +125,106 @@
         {#each tabs as item,i}
             <button role="tab" id={'ai-tab-'+i} aria-selected={tab === item} aria-controls="ai-content"
                 tabindex={tab === item ? 0 : -1} disabled={pending} onclick={() => switchTab(item)}
-                onkeydown={e => tabKey(e,i)}>{item}</button>
+                onkeydown={e => tabKey(e,i)}><GameGlyph name={i === 0 ? 'seated' : 'gear'} />{item}</button>
         {/each}
     </div>
-    <div role="tabpanel" id="ai-content" aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
+    <div role="tabpanel" id="ai-content" class:dispatch-page={tab === '房间调度'} aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
     {#if tab === '房间调度'}
-        {#if items.length}
-            <div class="toolbar">
-                <label class="ai-check"><input type="checkbox" checked={selectedItems.length === items.length}
-                    indeterminate={selectedItems.length > 0 && selectedItems.length < items.length} disabled={dispatch.running}
-                    onchange={e => { for (const p of items) { if (e.currentTarget.checked) checked.add(p.id); else checked.delete(p.id); } }} />全选</label>
-                <small>已选 {selectedItems.length} / {items.length}</small>
-            </div>
-            <div class="ai-actions">
-                <button class="accent-button" disabled={!canJoin || dispatch.running}
-                    onclick={() => dispatchSeats(session,selectedItems,'join')}>拉入当前房间</button>
-                <button class:accent-button={!canJoin} disabled={!canPrepare || dispatch.running}
-                    onclick={() => dispatchSeats(session,selectedItems,'prepare')}>入座并准备</button>
-            </div>
-            {#if session.bound === null}<p class="subtle">进入房间后即可调度 AI。</p>{/if}
-            <ul aria-label="AI 名单">{#each items as profile (profile.id)}<AiSeatRow {profile} {session} />{/each}</ul>
-        {:else}
-            <p class="subtle">还没有 AI 配置。</p>
-            <div class="ai-actions"><button onclick={() => { switchTab('AI 配置'); startEdit('new'); }}>新增 AI</button></div>
-        {/if}
+        <AiDispatch {items} {session}
+            repair={id => { switchTab('AI 配置'); choose(id); void startEdit('edit'); }} />
     {:else}
-        {#if tab === 'AI 配置'}
-            <div class="ai-actions"><button class="accent-button" disabled={pending} onclick={()=>startEdit('new')}>新增 AI</button></div>
-        {/if}
-        {#if items.length}
-            <label>选择 AI<select value={selected} disabled={pending} onchange={e=>choose(e.currentTarget.value)}>
-                {#each items as p (p.id)}<option value={p.id}>{p.nickname} {p.model}</option>{/each}
-            </select></label>
-        {/if}
-        {#if tab === '连接测试'}
-            {#if active}
-                <small>模型请求发往 {providers[active.provider].endpoint}</small>
-                <div class="ai-actions"><button disabled={pending} onclick={() => perform(testConnection)}>测试联通</button></div>
+        <div class="library" class:show-detail={detailOpen}>
+            <div class="library-list">
+                <div class="list-title"><h3>配置名单 <small>{items.length}</small></h3>
+                    <button id="add-ai" class="add" disabled={pending} onclick={() => startEdit('new')}><span aria-hidden="true">＋</span>新增 AI</button></div>
+                {#if items.length}
+                    <ul aria-label="配置名单">
+                        {#each items as p (p.id)}
+                            <li><button id={'profile-'+p.id} class="profile" aria-label={'查看 '+p.nickname}
+                                aria-current={p.id === selected && edit !== 'new' ? 'true' : undefined} disabled={pending}
+                                onclick={() => openProfile(p.id)}>
+                                <svg class="avatar" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(p.id,providers[p.provider].avatar)} /></svg>
+                                <span><strong>{p.nickname}</strong><small>{p.model}</small></span>
+                            </button></li>
+                        {/each}
+                    </ul>
+                {:else}<p class="empty">还没有 AI 配置。添加后可在房间里安排席位。</p>{/if}
+            </div>
+            {#if edit || active}
+                <section class="profile-detail" aria-label="配置详情">
+                    <button class="back" disabled={pending} onclick={backToList}>‹ 返回名单</button>
+                    {#if edit}
+                        <form class="editor" onsubmit={e => { e.preventDefault(); void perform(save,true); }}>
+                            <h3>{edit === 'new' ? '新增 AI' : edit === 'copy' ? '复制配置' : '编辑配置'}</h3>
+                            <label>AI 昵称<input bind:this={nicknameInput} bind:value={nickname} required disabled={pending || (edit==='edit' && !!seat)} /></label>
+                            <label>模型厂商<select value={provider} disabled={pending || (edit==='edit' && !!seat)}
+                                onchange={e => changeProvider(e.currentTarget.value as Provider)}>
+                                {#each Object.entries(providers) as [id,info]}<option value={id}>{info.name}</option>{/each}
+                            </select></label>
+                            <label>模型名称<input bind:value={model} required disabled={pending} /></label>
+                            <ReasoningChoice {provider} bind:value={effort} disabled={pending} />
+                            <label>模型 API Key<input type="password" bind:value={apiKey} disabled={pending}
+                                placeholder={originalProvider === provider ? '留空沿用当前 Key' : ''} autocomplete="off" /></label>
+                            <small>{providers[provider].endpoint}</small>
+                            <label>保存位置<select bind:value={remember} disabled={pending || edit === 'edit'}>
+                                <option value={true}>本机保存</option><option value={false}>仅当前页面</option>
+                            </select></label>
+                            <div class="ai-actions"><button class="accent-button" disabled={pending}>保存配置</button>
+                                <button type="button" disabled={pending} onclick={() => { notice = ''; void backToList(); }}>取消</button></div>
+                        </form>
+                    {:else if active}
+                        <div class="detail-heading">
+                            <svg class="avatar large" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(active.id,providers[active.provider].avatar)} /></svg>
+                            <div><small>{providers[active.provider].name}</small><h3 tabindex="-1" bind:this={detailHeading}>{active.nickname}</h3></div>
+                        </div>
+                        <dl><dt>模型</dt><dd>{active.model}</dd><dt>思考强度</dt><dd>{effortLabel(active.reasoningEffort)}</dd>
+                            <dt>保存位置</dt><dd>{temporary.has(active.id) ? '仅当前页面' : saved.some(p=>p.id===active?.id && p.revision===active.revision) ? '本机保存' : '本席使用启动时的配置'}</dd>
+                            <dt>请求地址</dt><dd>{providers[active.provider].endpoint}</dd></dl>
+                        <div class="ai-actions"><button class="accent-button" disabled={pending} onclick={() => perform(testConnection)}>{pending ? '处理中…' : '测试联通'}</button>
+                            <button disabled={pending || (!!seat && seat.blocked !== 'model')} onclick={() => startEdit('edit')}>编辑</button>
+                            <button disabled={pending} onclick={() => startEdit('copy')}>复制</button>
+                            <button class="delete" disabled={pending || !!seat} onclick={() => perform(removeProfile,true)}>删除</button></div>
+                    {/if}
+                </section>
             {/if}
-            {#if notice}<p role="status">{notice}</p>{/if}
-            <section aria-label="临时验证"><h3>临时直连</h3><Probe /></section>
-        {:else}
-            {#if edit}
-                <form class="editor" onsubmit={e=>{e.preventDefault(); void perform(save);}}>
-                    <label>AI 昵称<input bind:value={nickname} required disabled={pending || (edit==='edit' && !!seat)} /></label>
-                    <label>模型厂商<select value={provider} disabled={pending || (edit==='edit' && !!seat)} onchange={e=>{ provider=e.currentTarget.value as Provider; model=providers[provider].model; apiKey=''; }}>
-                        {#each Object.entries(providers) as [id,info]}<option value={id}>{info.name}</option>{/each}
-                    </select></label>
-                    <label>模型名称<input bind:value={model} required disabled={pending} /></label>
-                    <label>模型 API Key<input type="password" bind:value={apiKey} disabled={pending} placeholder={originalProvider===provider ? '留空沿用当前 Key' : ''} autocomplete="off" /></label>
-                    <small>{providers[provider].endpoint}</small>
-                    <label class="ai-check"><input type="checkbox" bind:checked={remember} disabled={pending||edit==='edit'} />保存到本机</label>
-                    <div class="ai-actions"><button class="accent-button" disabled={pending}>保存配置</button><button type="button" disabled={pending} onclick={()=>choose(selected)}>取消</button></div>
-                </form>
-            {:else if active}
-                <p class="subtle">{providers[active.provider].name} {active.model} {temporary.has(active.id) ? '本页临时' :
-                    saved.some(p=>p.id===active?.id && p.revision===active.revision) ? '本机保存' : '本席使用启动时的配置'}</p>
-                <small>模型请求发往 {providers[active.provider].endpoint}</small>
-                <div class="ai-actions">
-                    <button disabled={pending||(!!seat && seat.blocked!=='model')} onclick={()=>startEdit('edit')}>编辑</button>
-                    <button disabled={pending} onclick={()=>startEdit('copy')}>复制</button>
-                    <button disabled={pending||!!seat} onclick={()=>perform(removeProfile)}>删除</button>
-                </div>
-            {:else}<p class="subtle">添加模型配置后，可将 AI 拉入当前房间。</p>{/if}
-            {#if notice}<p role="status">{notice}</p>{/if}
-        {/if}
+        </div>
+        {#if notice}<p class="notice" role="status">{notice}</p>{/if}
     {/if}
     </div>
 </div>
 
 <style>
-    .manager,.manager>[role=tabpanel],.editor { display:grid; min-width:0; gap:12px; }
-    .editor { margin:0; }
-    h3 { margin:0 0 6px; font:600 18px var(--title-font); }
-    ul { margin:0; padding:0; list-style:none; }
-    .toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    small { color:var(--muted); overflow-wrap:anywhere; }
-    .ai-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1px solid var(--line); }
-    .ai-tabs button { min-width:0; min-height:44px; padding:4px 1px; border:0; border-bottom:3px solid transparent; background:transparent; color:var(--muted); font-size:14px; }
-    .ai-tabs button[aria-selected=true] { border-color:var(--accent); color:var(--ink); font-weight:650; }
-    .ai-tabs button:hover { background:var(--item-hover); }
+    .manager { min-height:0; min-width:0; display:flex; flex-direction:column; }
+    .ai-tabs { display:flex; gap:20px; border-bottom:1px solid var(--line); flex:none; }
+    .ai-tabs button,.back,.add { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--muted); cursor:pointer; }
+    .ai-tabs button { padding:6px 3px; min-height:44px; border-bottom:3px solid transparent; }
+    .ai-tabs button[aria-selected=true] { border-color:var(--plum); color:var(--ink); font-weight:650; }
+    [role=tabpanel] { min-height:0; overflow:auto; overscroll-behavior:contain; }
+    .dispatch-page { display:flex; flex-direction:column; }
+    .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0; }
+    .library-list,.profile-detail { min-width:0; }
+    .list-title,.detail-heading { display:flex; align-items:center; gap:9px; }
+    .list-title { justify-content:space-between; }
+    h3 { margin:0; font:600 20px var(--title-font); }
+    small { font:400 13px/1.45 system-ui; color:var(--muted); overflow-wrap:anywhere; }
+    .add { min-height:40px; color:var(--plum); font-weight:650; white-space:nowrap; }
+    .empty { color:var(--muted); font-size:14px; line-height:1.6; }
+    ul { list-style:none; margin:4px 0 0; padding:0; }
+    .profile { display:flex; gap:9px; align-items:center; width:100%; text-align:left; padding:10px 7px; color:var(--ink);
+        border:1px solid transparent; border-bottom-color:var(--line); background:none; }
+    .profile[aria-current] { border:1px solid #b7a5b1; border-radius:5px; background:var(--soft); }
+    .profile:hover { background:var(--item-hover); }
+    .profile span { display:grid; min-width:0; overflow-wrap:anywhere; }
+    .avatar { width:34px; height:34px; flex:none; } .large { width:44px; height:44px; }
+    .profile-detail { background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:16px; align-self:start; overflow-wrap:anywhere; }
+    dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
+    dt { color:var(--muted); } dd { margin:0; }
+    .editor { display:grid; gap:12px; } .back { display:none; }
+    .delete { color:#844b46; } .notice { margin:6px 0 12px; padding:8px 12px; background:var(--soft); border-radius:4px; }
+    @container (max-width:520px) {
+        .library { display:block; margin:10px 0; } .profile-detail { display:none; }
+        .show-detail .library-list { display:none; } .show-detail .profile-detail { display:block; }
+        .back { display:flex; min-height:38px; padding:0; margin-bottom:6px; }
+        .ai-tabs { gap:12px; } .ai-tabs button { font-size:14px; }
+    }
 </style>

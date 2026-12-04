@@ -10,13 +10,13 @@
     const helpKeys = ['table', 'ai', 'tools'] as const;
     const help = $derived({
         table: { question: '如何进入牌桌？', answer: '选服注册后，在大厅创建或加入房间。房主可在「配牌与房规」自定义 4–16 张角色牌。每人选一席并准备，所有游玩席都有人在线并准备后，由房主发牌。' },
-        ai: { question: '如何调度 AI 或测试连接？', answer: '在「AI 配置」添加模型。进入房间后，在「房间调度」勾选 AI，依次点击「拉入当前房间」和「入座并准备」。在「连接测试」填写厂商、模型和临时密钥，可点击「测试直连」。' },
+        ai: { question: '如何调度 AI 或测试连接？', answer: '在「AI 配置」中添加 AI，选中它后点击「测试联通」即可验证模型连接。进入房间后，在「房间调度」勾选 AI，依次点击「拉入当前房间」和「入座并准备」。' },
         tools: { question: '如何收起工具？', answer: '再次点击当前工具、点击关闭按钮或按 Esc 键。' },
     });
     onMount(() => closeButton.focus({ preventScroll: true }));
 </script>
 
-<dialog open id="tool-panel" aria-labelledby="panel-title">
+<dialog open class:ai-panel={panel === 'ai'} id="tool-panel" aria-labelledby="panel-title">
     <header class="panel-head">
         <h2 id="panel-title">{panels[panel]}</h2>
         <button class="close" bind:this={closeButton} aria-label="关闭侧栏" onclick={close}><Icon name="close" /></button>

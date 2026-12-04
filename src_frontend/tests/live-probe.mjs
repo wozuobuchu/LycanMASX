@@ -34,21 +34,25 @@ try {
         const page = await browser.newPage();
         try {
             await page.goto(new URL('#/lobby?panel=ai', origin).href);
-            await page.getByRole('tab',{name:'连接测试'}).click();
-            await page.getByLabel('厂商', { exact: true }).selectOption(provider.id);
-            assert.equal(await page.getByLabel('模型 ID').inputValue(), provider.model);
-            assert.equal(await page.locator('.destination code').innerText(), provider.endpoint);
+            await page.getByRole('button',{name:'新增 AI'}).click();
+            await page.getByLabel('AI 昵称').fill(provider.id);
+            await page.getByLabel('模型厂商').selectOption(provider.id);
+            assert.equal(await page.getByLabel('模型名称').inputValue(), provider.model);
+            await page.getByLabel('保存位置').selectOption({label:'仅当前页面'});
             const matches = files.filter(entry => entry.name.toLowerCase().includes(provider.id));
             assert.equal(matches.length, 1, 'Expected one credential file for this provider');
             const key = (await readFile(join(credentials, matches[0].name), 'utf8')).trim();
             assert.ok(/^sk-[A-Za-z0-9_-]+$/.test(key), 'Expected a plain API key on one line');
             // Supply the secret as a browser protocol argument. Keep it out of command lines, URLs and logs.
-            await page.getByLabel('临时 API Key').fill(key);
-            await page.getByRole('button', { name: '测试直连' }).click();
-            const result = page.locator('.probe-result:is([data-state="passed"], [data-state="failed"])');
-            await result.waitFor({ timeout: 75_000 });
-            const passed = await result.getAttribute('data-state') === 'passed';
-            console.log(JSON.stringify({ origin, browser: 'Edge ' + browser.version(), ...provider, passed, detail: await result.innerText() }));
+            await page.getByLabel('模型 API Key').fill(key);
+            await page.getByRole('button',{name:'保存配置'}).click();
+            await page.getByText('已添加到本页',{exact:true}).waitFor();
+            await page.getByRole('button',{name:'查看 '+provider.id,exact:true}).click();
+            await page.getByRole('region',{name:'配置详情'}).getByText(provider.endpoint,{exact:true}).waitFor();
+            await page.getByRole('button',{name:'测试联通'}).click();
+            const detail = await page.getByRole('tabpanel').getByRole('status').innerText({timeout:75_000});
+            const passed = detail.startsWith('echo 工具与参数验证通过');
+            console.log(JSON.stringify({ origin, browser: 'Edge ' + browser.version(), ...provider, passed, detail }));
             failed ||= !passed;
             if (passed) {
                 // Exercise the same Worker used by seats with a synthetic, single-option ballot.
@@ -63,7 +67,7 @@ try {
                                 observation: '本次任务为投票。仅有选项 0，目标只允许 2 号，填 targets:[2]。其他字段填空。' });
                         });
                     } finally { worker.terminate(); }
-                }, { provider: provider.id, model: provider.model, apiKey: key });
+                }, { provider: provider.id, model: provider.model, apiKey: key, reasoningEffort: provider.id === 'deepseek' ? 'off' : 'low' });
                 const valid = decision.ok && decision.move.option === 0 && JSON.stringify(decision.move.targets) === '[2]';
                 failed ||= !valid;
                 console.log(JSON.stringify({ provider: provider.id, model: provider.model, decision: Boolean(valid),

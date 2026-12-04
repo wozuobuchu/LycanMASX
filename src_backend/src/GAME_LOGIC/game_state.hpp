@@ -67,6 +67,7 @@ namespace game_logic {
         SkillId skill_id = SkillId::invalid;
         SkillOrigin origin = SkillOrigin::role;
         std::optional<SeatId> granted_by;
+        bool anonymous_source = false;
         std::shared_ptr<const SkillParameters> parameters; // Frozen limits travel with gifts and borrowed abilities.
         // Runtime balance initialized from effective max_uses_per_game; null means unlimited.
         std::optional<std::uint16_t> remaining_uses;
@@ -85,6 +86,11 @@ namespace game_logic {
         std::optional<std::uint16_t> expires_after_night;
         // Borrowed instances return their resource/history state through this internal weak link.
         std::weak_ptr<SkillState> borrowed_from;
+
+        /** @brief Get the source seat visible to the holder. @return The disclosed seat, or empty for anonymous or absent sources. */
+        constexpr std::optional<SeatId> visible_source_seat() const noexcept {
+            return anonymous_source ? std::nullopt : granted_by;
+        }
 
         /** @brief Check the first usable window for an inherited skill. @param window_id Window being evaluated. @return True once the acquisition window has closed, or for a skill with no such restriction. */
         constexpr bool available_in_window(WindowId window_id) const noexcept {
@@ -117,7 +123,11 @@ namespace game_logic {
         SeatId selected_target;
         bool approved;
     };
-    using PrivateReport = std::variant<InspectionReport, WitchWounds, PrivateSkillUse, CooperativePoisonResult>;
+    struct SkillReceived {
+        std::string_view skill;
+        std::uint64_t wire_id;
+    };
+    using PrivateReport = std::variant<InspectionReport, WitchWounds, PrivateSkillUse, CooperativePoisonResult, SkillReceived>;
     struct Knowledge {
         WindowId learned_in;
         std::uint16_t day, night;

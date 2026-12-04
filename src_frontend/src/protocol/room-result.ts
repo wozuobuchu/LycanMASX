@@ -13,7 +13,7 @@ export function roomResult(w:RoomWrite, room:string|null, pair:Pair|null): 'acce
     if (w.op === 'close_room') return 'unknown'; // Disconnection alone cannot prove the room was closed for everyone.
     if (room === null || room !== w.room) return 'unknown';
     if (!pair) return 'waiting';
-    if (w.op === 'kick_member' || w.op === 'force_kick') return pair.room.members.some(m=>m.user_id===w.fields.target_id) ? 'unknown' : 'accepted';
+    if (w.op === 'kick_member') return pair.room.members.some(m=>m.user_id===w.fields.target_id) ? 'unknown' : 'accepted';
     if (w.op === 'force_abort') {
         const ended = pair.room.last_result;
         return ended?.game_id === w.game && ended?.outcome?.reason === 'administrator_abort' ? 'accepted' : 'unknown';

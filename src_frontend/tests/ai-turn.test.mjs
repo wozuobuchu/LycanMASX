@@ -82,10 +82,10 @@ function mockDecisionRequest(t) {
         return Response.json({id:'mock',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
             message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:'choose_move',arguments:JSON.stringify(move)}}]}}]});
     });
-    return async (p,rows=[])=>{
+    return async (p,rows=[],gap=false,query='')=>{
         const options=actionsFor(p);
-        const result=await decide({provider:'deepseek',model:'mock',apiKey:'offline-test',kind:'decision',timeoutMs:5000,
-            observation:observation(p,options,rows,false,20000,'',''),optionCount:options.length});
+        const result=await decide({provider:'deepseek',model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
+            observation:observation(p,options,rows,gap,20000,query,''),optionCount:options.length});
         assert.equal(result.ok,true);
         return delivered;
     };
@@ -112,6 +112,56 @@ test('every seat receives the configured election explosion rule from the match 
     assert.match((await request(p)).electionRule,/未启用警长/);
 });
 
+test('ordinary wolf explosions call for exposure and an interruption, while a targeted explosion can remove a key role', async t => {
+    const request = mockDecisionRequest(t);
+    const ordinary = {action:'use_skill', skill:'self_destruct', skill_instance_id:'3', candidates:[]};
+    const carry = {action:'use_skill', skill:'self_destruct_attack', skill_instance_id:'19', candidates:[1,3]};
+    const p = player([ordinary]);
+    Object.assign(p.room.current_game, {phase:'day_speech', speaker:1, speech:{current:1, order:[1,3,2], index:0, next:3}});
+    for (const role of ['werewolf','wolf_king','red_moon_apostle','white_wolf_king']) {
+        Object.assign(p.self.current_game, {role, dealt_role:role, faction:2});
+        if (role === 'white_wolf_king') p.self.actions = [ordinary,carry];
+        const view = await request(p);
+        const reminder = view.options.find(a => a.skill === ordinary.skill).task;
+        assert.match(reminder, /发言.*票型.*发言顺序/);
+        assert.match(reminder, /通常保留自爆.*已经暴露.*而且.*后面的好人发言.*才考虑自爆打断/);
+        assert.match(reminder, /仅仅被质疑.*后面已经无人发言.*继续行动或等待/);
+        if (role === 'white_wolf_king') {
+            const option = view.options.find(a => a.skill === carry.skill);
+            assert.deepEqual(option.candidates, carry.candidates);
+            assert.match(option.task, /关键神职.*主动自爆带人/);
+            assert.doesNotMatch(option.task, /已经暴露/);
+        }
+    }
+});
+
+test('wolf tactics in a model request match the public deck, badge rule and current faction', async t => {
+    const request = mockDecisionRequest(t);
+    const p = player([{action:'game_chat',channel:'game'}]);
+    p.self.chat = {game:'write'};
+    Object.assign(p.room.current_game, {phase:'day_speech', speaker:2, speech:{current:2, index:0, order:[2,3], next:3}});
+    Object.assign(p.self.current_game, {role:'awakened_lonely_maiden', dealt_role:'awakened_lonely_maiden', faction:2});
+    const {configuration} = p.room.current_game;
+    for (const [seer, awakened, sheriff] of [[1,0,true],[0,1,true],[1,1,false],[0,0,true]]) {
+        configuration.deck = {seer, awakened_seer:awakened, mirror_maiden:1};
+        configuration.rules.sheriff = sheriff;
+        const view = await request(p);
+        const tactics = view.wolfTactics.join(' ');
+        assert.match(tactics, /冲锋.*发言.*投票/);
+        assert.match(tactics, /潜水.*简短交代/);
+        assert.match(tactics, /倒钩.*好人.*投他出局/);
+        assert.equal(tactics.includes('真预言家'), Boolean(seer || awakened));
+        assert.equal(tactics.includes('悍跳'), Boolean(seer || awakened));
+        assert.equal(/冒充普通预言家.*一席.*金水或查杀/.test(tactics), Boolean(seer));
+        assert.equal(/冒充觉醒预言家.*同验的两席.*这组是否含狼/.test(tactics), Boolean(awakened));
+        assert.equal(/警徽流.*下一夜准备验谁.*警徽交给谁/.test(tactics), Boolean(sheriff && (seer || awakened)));
+        assert.match(view.options[0].task, /夜里已有分工.*对外声称的身份/);
+    }
+    p.self.current_game.faction = 1;
+    const good = await request(p);
+    assert.doesNotMatch(JSON.stringify(good), /wolfTactics|悍跳|冲锋|倒钩|夜里已有分工/);
+});
+
 test('crow prompt separates private curse selections from public anonymous bonus votes',async t=>{
     const request=mockDecisionRequest(t), p=player([decision('1')]);
     const bonus={event:'crow_votes_added',window_id:'7',seq:'1',round:1,target:3,extra_votes:2};
@@ -124,6 +174,41 @@ test('crow prompt separates private curse selections from public anonymous bonus
     const other=await request(p,[{stream:'public',event:bonus}]);
     assert.deepEqual(other.history[0].recent,[bonus]);
     assert.deepEqual(other.history[1].recent,[]);
+});
+
+test('the model can recall anonymous merchant receipts before and after spending legacy gifts',async t=>{
+    const request=mockDecisionRequest(t);
+    const gifts=['inspect_alignment','protect','poison','poison'].map((skill,i)=>({
+        skill,skill_instance_id:String(18+16*i),source:{origin:'granted',seat:i},
+    }));
+    const p=player(gifts.map(gift=>({action:'use_skill',...gift}))), hand=p.self.current_game;
+    const receipts=gifts.map(({skill,skill_instance_id})=>({kind:'skill_received',skill,skill_instance_id,day:0,night:1,window_id:'7'}));
+    hand.skills=gifts.map(gift=>({...gift,remaining:1}));
+    hand.knowledge=receipts;
+    const rows=receipts.map((receipt,i)=>({stream:'private',event:{event:'knowledge',seq:String(i+1),...receipt}}));
+    const sealed={origin:'granted'};
+    const before=await request(p,rows,false,'受赠');
+    assert.deepEqual(before.recalled.map(row=>row.event),rows.map(row=>row.event));
+    assert.deepEqual(before.private.knowledge,receipts);
+    assert.deepEqual(before.private.skills.map(skill=>skill.source),gifts.map(()=>sealed));
+    assert.deepEqual(before.options.map(action=>action.source),gifts.map(()=>sealed));
+    assert.deepEqual(before.history[0].recent,[]);
+
+    const used={kind:'skill_choice',...gifts[2],window_id:'8',targets:[6]};
+    hand.skills[2].remaining=0;
+    hand.submitted=[{action:'use_skill',...gifts[2],targets:[6]}];
+    hand.knowledge=[...receipts,used];
+    rows.push({stream:'private',event:{event:'knowledge',seq:'5',...used}});
+    const after=await request(p,rows,false,'毒药');
+    assert.deepEqual(after.recalled.map(row=>row.event.skill_instance_id),gifts.slice(2).map(gift=>gift.skill_instance_id));
+    assert.deepEqual(after.private.submitted[0].source,sealed);
+    assert.deepEqual(after.private.knowledge.at(-1).source,sealed);
+    assert.deepEqual(after.history[1].recent.at(-1).source,sealed);
+    assert.deepEqual((await request(p,rows,false,'窗口7')).recalled,before.recalled);
+    assert.deepEqual((await request(p,rows,false,'private#5')).recalled[0].event.source,sealed);
+    assert.equal(used.source.seat,2);
+    hand.skills=[{skill:'protect',source:{origin:'borrowed',seat:0}},{skill:'shoot',source:{origin:'granted',seat:1}}];
+    assert.deepEqual((await request(p)).private.skills.map(s=>s.source),hand.skills.map(s=>s.source));
 });
 
 test('awakened maiden prompts follow the private hand through inheritance',async t=>{
@@ -146,25 +231,103 @@ test('public speech requests follow the latest speaking order and prompt only th
     p.self.chat={game:'write'};
     p.self.current_game.seat=0;
     Object.assign(board,{phase:'day_speech',speaker:0,sheriff:0});
-    async function speechTask(order) {
+    async function speechTask(order, rows=[], gap=false) {
         const index=order.indexOf(0);
         board.speech={order,index,current:0,next:order[index+1] ?? null};
-        const delivered=await request(p);
+        const delivered=await request(p,rows,gap);
         assert.doesNotMatch(delivered.options.find(o=>o.action==='end_speech').task,/归票/);
         return delivered.options.find(o=>o.channel==='game').task;
     }
-    const closing=await speechTask([4,1,0]);
-    assert.match(closing,/4 号 → 1 号 → 0 号。你是第 3 位，共 3 位/);
+    const opening=(seq,window,seat)=>({stream:'public',event:{event:'window_opened',seq:String(seq),window_id:String(window),
+        phase:board.phase,day:board.day,night:board.night,speaker:seat}});
+    const say=(seq,window,seat,text)=>({stream:'public',event:{event:'chat',seq:String(seq),window_id:String(window),channel:'game',seat,text}});
+    const rows=[opening(10,6,4),opening(11,7,1),say(12,7,1,'过'),opening(13,8,0)];
+    const closing=await speechTask([4,1,0],rows);
+    assert.ok(closing.startsWith('text 会原样送给频道里的玩家。建议用自己的话先说判断或提议，再从本局选一条关键依据，讲清它为什么支持你的看法。线索不足时，可以直接追问影响判断的疑点。省去寒暄和逐席复盘。'));
+    assert.match(closing,/4 号 → 1 号 → 0 号。你是第 3 位，共 3 位。已空过：4 号。后续无人发言。/);
     assert.match(closing,/归票.*建议投给哪一席.*理由/);
-    assert.doesNotMatch(await speechTask([4,0,1]),/归票/);
+    assert.match(await speechTask([4,1,0],rows.filter(row=>row.event.seq!=='12')),/已空过：4 号（记录不全）。后续无人发言/);
+    assert.match(await speechTask([4,1,0],rows,true),/已空过：4 号（记录不全）。后续无人发言/);
+    assert.match(await speechTask([4,1,0],[opening(3,2,4),opening(4,3,1),rows[3]]),/空过情况记录不全。后续无人发言/);
+    assert.match(await speechTask([0,1]),/无人空过。后续可发言：1 号。/);
+    Object.assign(p.self.current_game,{role:'werewolf',faction:2});
+    const middle=await speechTask([4,1,0,2,3],rows);
+    assert.match(middle,/已空过：4 号。后续可发言：2 号、3 号。全桌都听得到。考虑伪装和争取信任/);
+    assert.doesNotMatch(middle,/归票/);
     // A future candidate withdraws while this seat is speaking, in the same election window.
     Object.assign(board,{phase:'sheriff_speech',sheriff:null,candidates:[4,0,1]});
-    const before=await speechTask([4,0,1]);
-    assert.match(before,/4 号 → 0 号 → 1 号。你是第 2 位，共 3 位/);
+    const campaign=[opening(20,7,4),say(21,7,4,'过'),opening(22,8,0)];
+    const before=await speechTask([4,0,1],campaign);
+    assert.match(before,/4 号 → 0 号 → 1 号。你是第 2 位，共 3 位。无人空过。后续可发言：1 号。/);
     board.candidates=[4,0];
-    const after=await speechTask([4,0]);
-    assert.match(after,/4 号 → 0 号。你是第 2 位，共 2 位/);
+    const after=await speechTask([4,0],campaign);
+    assert.match(after,/4 号 → 0 号。你是第 2 位，共 2 位。无人空过。后续无人发言。/);
     assert.doesNotMatch(after,/1 号|归票/);
+});
+
+test('speech prompts join both parts of a turn interrupted by a duel and keep last words separate', async t => {
+    const request = mockDecisionRequest(t);
+    const p = player([{action:'game_chat',channel:'game'}]);
+    const board = p.room.current_game;
+    p.self.chat = {game:'write'};
+    p.self.current_game.seat = 3;
+    board.configuration.deck.knight = 1;
+    const row = (seq,event) => ({stream:'public',event:{seq:String(seq),...event}});
+    const open = (seq,id,phase,speaker=null) => row(seq,{event:'window_opened',window_id:String(id),
+        day:board.day,night:board.night,phase,speaker});
+    const say = (seq,id,seat) => row(seq,{event:'chat',channel:'game',window_id:String(id),seat,text:'我的判断。'});
+    async function task(phase,id,order,rows) {
+        const index = order.indexOf(3);
+        Object.assign(board,{phase,window_id:String(id),speaker:3,speech:{current:3,index,order,next:order[index+1] ?? null}});
+        return (await request(p,rows)).options.find(option => option.channel === 'game').task;
+    }
+    for (const phase of ['day_speech','tie_speech']) {
+        board.vote = phase === 'tie_speech' ? {kind:'exile',round:1,candidates:[4,1,3]} : null;
+        const rows = [open(1,14,phase,2), say(2,14,2), open(3,15,phase === 'tie_speech' ? 'exile_vote' : 'speech_order'),
+            open(4,16,phase,4), open(5,17,phase,1), say(6,17,1),
+            row(7,{event:'public_skill_used',skill:'duel',window_id:'17',actor:2,targets:[1]}),
+            open(8,18,'last_words',2), say(9,18,2), open(10,19,phase,1), open(11,20,phase,3)];
+        const resumed = await task(phase,20,[1,3],rows);
+        assert.match(resumed,/本轮发言顺序为 4 号 → 1 号 → 3 号。你是第 3 位，共 3 位。已空过：4 号。/);
+        const silent = rows.map(r => r.event.seq === '6' ? row(6,{event:'member_joined'}) : r);
+        assert.match(await task(phase,20,[1,3],silent),/已空过：4 号、1 号。/);
+        const truncated = await task(phase,20,[1,3],rows.slice(-2));
+        assert.match(truncated,/当前可见发言顺序.*空过情况记录不全/);
+        assert.doesNotMatch(truncated,/已空过|无人空过/);
+    }
+    board.sheriff = 3;
+    const lastWords = await task('last_words',22,[3],[open(12,21,'last_words',4),open(13,22,'last_words',3)]);
+    assert.match(lastWords,/轮到你留遗言/);
+    assert.doesNotMatch(lastWords,/发言顺序|第 1 位|空过|后续|归票/);
+});
+
+test('speech requests include the public native skills of the active deck on every turn',async t=>{
+    const request=mockDecisionRequest(t);
+    const p=player([{action:'game_chat',channel:'game'}]);
+    p.self.chat={game:'write'};
+    const board=p.room.current_game;
+    board.configuration.deck={seer:1,werewolf:2,wolf_king:1,villager:3,witch:0};
+    const first=await request(p);
+    const guide=first.deckGuide;
+    assert.deepEqual(guide.roles.map(entry=>entry.role).sort(),['seer','villager','werewolf','wolf_king']);
+    const wolfKing=guide.roles.find(entry=>entry.role==='wolf_king');
+    assert.deepEqual(wolfKing,{role:'wolf_king',name:'狼王',summary:roleGuide.wolf_king.summary,
+        nativeSkills:['wolf_attack','self_destruct','shoot']});
+    assert.deepEqual(guide.roles.find(entry=>entry.role==='villager').nativeSkills,[]);
+    assert.deepEqual(guide.skills,{wolf_attack:skills.wolf_attack,self_destruct:skills.self_destruct,
+        inspect_alignment:skills.inspect_alignment,shoot:skills.shoot});
+
+    p.self.current_game.skills=[{skill:'poison',remaining:1,source:{origin:'granted'}}];
+    board.window_id='9';
+    const next=await request(p);
+    assert.deepEqual(next.deckGuide,guide);
+    assert.equal(next.private.skills[0].rule,skills.poison.effect);
+
+    board.configuration.deck={villager:4,witch:1,werewolf:2};
+    const custom=(await request(p)).deckGuide;
+    assert.deepEqual(custom.roles.map(entry=>entry.role).sort(),['villager','werewolf','witch']);
+    assert.deepEqual(custom.skills,{antidote:skills.antidote,poison:skills.poison,
+        wolf_attack:skills.wolf_attack,self_destruct:skills.self_destruct});
 });
 
 test('personal prompt uses the current role guide and only the skills actually held',()=>{
@@ -206,7 +369,7 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     });
     const end=performance.now()+5000;
     let calibrated=end;
-    const launch=(label,deadline,speechMode)=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'shared-clock',optionCount:1,speechMode},
+    const launch=(label,deadline,speechMode)=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'shared-clock',reasoningEffort:'low',optionCount:1,speechMode},
         deadline,controller.signal,()=>label,()=>{});
     const stale=launch('旧窗口',()=>calibrated);
     launch('同桌一',()=>end);
@@ -249,7 +412,7 @@ test('overlapping 429s preserve the longest cooldown for that credential while a
     const controller=new AbortController();
     t.after(()=>controller.abort());
     const end=performance.now()+2000;
-    const launch=(key,deadline=()=>end,onStart=()=>{})=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:key,optionCount:1},
+    const launch=(key,deadline=()=>end,onStart=()=>{})=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:key,reasoningEffort:'off',optionCount:1},
         deadline,controller.signal,remainingMs=>'本席投票 '+remainingMs,onStart);
     const long=launch('mock-shared'), short=launch('mock-shared');
     assert.equal(waiting.length,2);

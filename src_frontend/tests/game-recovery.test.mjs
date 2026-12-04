@@ -228,6 +228,40 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(await closure.getByRole('list',{name:'参赛名单'}).getByRole('listitem').count(),6);
 });
 
+test('sheriff signup folds after each answer and public exile ballots start expanded', {timeout:120000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await player(context,origin,server.url,'竞选房主');
+    await button(host,'创建房间').click();
+    const room=await host.locator('.live-table').getAttribute('data-room');
+    await configure(host,'six_player_open',false,true);
+    const guests=await Promise.all(Array.from({length:5},(_,i)=>player(context,origin,server.url,'竞选席'+i)));
+    await Promise.all(guests.map(p=>enter(p,room)));
+    await seatAndReady([host,...guests],6);
+    await button(host,'开始发牌').click();
+    await advanceTo(host,server,{phase:'sheriff_signup'});
+    const card=host.locator('.turn-card[data-action="sheriff_candidacy"]');
+    const summary=button(host,'竞选警长 展开');
+    await button(card,'不上警').click();
+    await summary.click();
+    await button(guests[0].locator('.turn-card'),'竞选警长').click();
+    await button(guests[0],'竞选警长 展开').waitFor();
+    await button(card,'竞选警长').click();
+    await summary.waitFor();
+    await host.reload();
+    await summary.waitFor();
+    await advanceTo(host,server,{phase:'exile_vote'});
+    const ballots=host.locator('.chat-history details');
+    assert.equal(await ballots.filter({hasText:'警长投票 公开票型'}).evaluate(el=>el.open),false);
+    await server.advance();
+    const exile=ballots.filter({hasText:'放逐投票 公开票型'}).first();
+    await exile.locator('p').first().waitFor();
+    await exile.locator('summary').click();
+    const count=await host.locator('.chat-history li').count();
+    await server.advance();
+    await host.waitForFunction(n=>document.querySelectorAll('.chat-history li').length>n,count);
+    assert.equal(await exile.evaluate(el=>el.open),false);
+});
+
 test('a knight can fold a duel during speech and resume the same selection', {timeout:120000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await player(context,origin,server.url,'房主');

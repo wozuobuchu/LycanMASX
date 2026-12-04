@@ -7,7 +7,7 @@
     const knownWolves = $derived(Array.isArray(hand.known_wolves) ? hand.known_wolves : []);
 </script>
 
-<details class="table-fold">
+<details class="table-fold" open>
     <summary>私有知识 <span class="record-count">{hand.knowledge?.length ?? 0} 条记录{#if knownWolves.length} · 已知狼人 {knownWolves.length} 席{/if}</span></summary>
     <div class="fold-body">
         {#if knownWolves.length}<p>已知狼人　{seatList(knownWolves)}</p>{/if}

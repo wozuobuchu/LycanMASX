@@ -48,7 +48,6 @@ namespace game_def {
                                           game_request,
                                           close_room,
                                           kick_member,
-                                          force_kick,
                                           force_abort,
                                           switch_room,
                                           room_snapshot,
@@ -353,7 +352,6 @@ namespace game_def {
             case Operation::close_room:
             case Operation::kick_member:
                 return RequestPermission::HOST;
-            case Operation::force_kick:
             case Operation::force_abort:
                 return RequestPermission::ADMIN;
             default:
@@ -369,7 +367,7 @@ namespace game_def {
 
     /** @brief Check the phase restriction after authority checks. @param permission Effective room authority. @param operation Requested operation. @return Whether it is allowed during a match. */
     constexpr bool permits_while_running(RequestPermission permission, Operation operation) noexcept {
-        return operation != Operation::kick_member && (operation != Operation::close_room || permission == RequestPermission::ADMIN);
+        return (operation != Operation::kick_member && operation != Operation::close_room) || permission == RequestPermission::ADMIN;
     }
 
     /** @brief Check a generation immediately before work or output. @param session Identity lease. @param endpoint Transport generation. @return Whether current and not revoked. */

@@ -22,7 +22,7 @@
 
 已入座的 ADMIN 开局可附 `locked_role` 锁定本人的身份。可选 `observed_version` 引用选牌时的普通快照；管理员收到 `deck_reset` 通知时丢弃更早的选择。模板重应用及结算均触发，重连补送最近一次。
 
-可信 ADMIN 可以在 A 房选定 B 房，`kick_member/force_kick/close_room/force_abort` 和 `template_catalog/get_template/set_template/start` 使用 B。聊天、局内动作、快照、同步、离房使用 A。入队时固定目标。创建和重连直接绑定房间句柄。
+可信 ADMIN 可以在 A 房选定 B 房，`kick_member/close_room/force_abort` 和 `template_catalog/get_template/set_template/start` 使用 B。聊天、局内动作、快照、同步、离房使用 A。入队时固定目标。创建和重连直接绑定房间句柄。
 
 ## 连接与恢复消息样例
 
@@ -102,7 +102,7 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 | `calibration` | 版本、局号、窗口、公私水位、`private_stream_id` 及剩余毫秒。用本地单调时钟显示倒计时，约每秒校正一次。只在收到同版本的一对完整快照后推进界面状态版本。 |
 | `last_result.outcome` | 正常胜利含 `reason:"victory"`、`winning_factions/winning_players` 和 `cards[]` 的 `seat/user_id/role`。第 16 回合结束仍无胜方时 `round_limit_draw` 附相同底牌和两个空的胜者列表。管理员中止用 `administrator_abort`，其他终止原因见 `reason`。个人胜利按 `winning_players` 判断，正常胜利的私有 `last_result` 另有 `winning_faction`。 |
 
-**准备与管理。** 空闲时公开 `start_requirements` 包含 `satisfied` 和三个零基座号数组 `empty_seats/offline_seats/unready_seats`。同一游玩席可以同时离线、未准备。观战席不计入。`private_snapshot.room_operations[]` 使用 `op` 给出可执行的顶层请求，包括 `leave_room/close_room/kick_member/force_kick/force_abort`。两种踢人操作附 `target_ids`，选定一个后作为请求的 `target_id`。空闲大厅的房主和任意阶段的管理员可关房。`start` 和 `set_template` 仍从 `actions` 取得并使用 `game_request` 提交。
+**准备与管理。** 空闲时公开 `start_requirements` 包含 `satisfied` 和三个零基座号数组 `empty_seats/offline_seats/unready_seats`。同一游玩席可以同时离线、未准备。观战席不计入。`private_snapshot.room_operations[]` 使用 `op` 给出可执行的顶层请求，包括 `leave_room/close_room/kick_member/force_abort`。空闲时房主和管理员可踢人或关房，对局中这两项操作仅向管理员开放。`kick_member.target_ids` 列出可移出的成员，客户端选一个用户 ID 作为顶层 `target_id` 提交。`start` 和 `set_template` 仍从 `actions` 取得并使用 `game_request` 提交。
 
 **发言和投票。** `current_game.speech` 在发言期给出本段 `order`、零基 `index`、`current` 和 `next`。最后一席的 `next` 为 null，遗言使用单席顺序。之后发生退水、离场或技能打断时，以新快照为准。`current_game.vote` 在投票窗口和 PK 发言期间给出 `kind`（`sheriff/exile`）、`round`（普通轮 0、PK 轮 1）及 `candidates`。其他窗口相应面板为 null。本人投票资格和可选项见私有 `actions`。
 
@@ -116,7 +116,7 @@ S {"op":"list_rooms","ok":true,"request_id":"8","display_name":"Alice","capacity
 
 警长报名截止后，一名有效候选人直接当选，零人弃徽。普通轮和 PK 的发言、投票期间，永久离场触发同一裁定。宽限期内的断线保留候选资格。公开裁定使用 `vote_result` 和 `badge_changed`。
 
-`knowledge[]` 按顺序保留本人提交的技能与原选目标、查验结果、药剂窗刀口和协作毒药裁定。每条带 `window_id/day/night`。不同报告的字段见[后端协议](../../BACKEND_PROTOCOL.md)。私有技能以本局唯一的十进制字符串 `skill_instance_id` 区分，`skill/source/remaining` 用于展示，同名技能可有多个来源，无次数上限时 remaining 为 null。阵营 1、2、3 分别为好人、狼人、咒狐。
+`knowledge[]` 按顺序保留本人提交的技能与原选目标、匿名受赠记录、查验结果、药剂窗刀口和协作毒药裁定。每条带 `window_id/day/night`。不同报告的字段见[后端协议](../../BACKEND_PROTOCOL.md)。私有技能以本局唯一的十进制字符串 `skill_instance_id` 区分，`skill/source/remaining` 用于展示，同名技能可有多个来源，无次数上限时 remaining 为 null。阵营 1、2、3 分别为好人、狼人、咒狐。
 
 ## 提交当前动作
 

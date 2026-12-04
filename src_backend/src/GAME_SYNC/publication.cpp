@@ -217,10 +217,10 @@ namespace olroom {
         const auto authority = rm->membership->session->user->permission;
         const auto permission = authority == game_def::RequestPermission::USER && id == room_.host_id_ ? game_def::RequestPermission::HOST : authority;
         auto& operations = out["room_operations"] = Json::array();
-        for (const auto op : {game_def::Operation::leave_room, game_def::Operation::close_room, game_def::Operation::kick_member, game_def::Operation::force_kick, game_def::Operation::force_abort}) {
+        for (const auto op : {game_def::Operation::leave_room, game_def::Operation::close_room, game_def::Operation::kick_member, game_def::Operation::force_abort}) {
             if (!game_def::permits(permission, op) || (running() && !game_def::permits_while_running(permission, op))) continue;
             Json item{{"op", game_def::operation_name(op)}};
-            if (op == game_def::Operation::kick_member || op == game_def::Operation::force_kick) {
+            if (op == game_def::Operation::kick_member) {
                 auto& targets = item["target_ids"] = Json::array();
                 for (const auto& member : seats_.members)
                     targets.push_back(std::to_string(member.player_id));

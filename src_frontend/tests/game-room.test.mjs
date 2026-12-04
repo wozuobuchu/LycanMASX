@@ -85,7 +85,6 @@ test('live judge banners keep actions available and reveal inspection results on
     await seer.reload();
     await seer.locator('.live-table').waitFor();
     await button(seer,'我的底牌').click();
-    await seer.locator('summary').filter({hasText:'私有知识'}).click();
     await seer.locator('.fold-body li').filter({hasText:'已提交'}).filter({hasText:selected+' 号'}).waitFor();
     await seer.locator('.fold-body li').filter({hasText:text}).waitFor();
     assert.equal(await previousKnowledge.count(),0);
@@ -184,7 +183,6 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
     }
     assert.deepEqual([...nights],Array.from({length:16},(_,i)=>i+1));
     const result = host.locator('[data-outcome="round_limit_draw"]');
-    await result.locator('summary').click();
     await result.getByText('已达 16 回合，本局平局',{exact:true}).waitFor();
     const entries = await result.locator('ol li').allTextContents();
     assert.equal(entries.length,6);
@@ -865,7 +863,6 @@ test('awakened maiden privately inherits her departing idol and enters the pack'
     await button(seats[wolf],'离开房间').click();
     await girl.locator('[data-hand="awakened_lonely_maiden"][data-faction="2"]').waitFor();
     await girl.locator('[data-chat-tab="faction"]').waitFor();
-    await girl.locator('summary').filter({hasText:'私有知识'}).click();
     await girl.getByText('查验所见身份　狼人',{exact:true}).waitFor();
     const seer = seats[roles.indexOf('seer')];
     assert.equal(await seer.getByText('查验所见身份　狼人',{exact:true}).count(),0);
@@ -945,6 +942,7 @@ test('sixteen members use the responsive table, private channels and role-specif
         await page.keyboard.press('Escape');
     }
     await inspectMenu(host,'踢出',true);
+    await inspectMenu(admin,'踢出',true);
     await inspectMenu(pages[0],'踢出',false);
     const chat=host.locator('.conversation');
     for(let i=0;i<15;i++) {
@@ -1058,8 +1056,10 @@ test('sixteen members use the responsive table, private channels and role-specif
     await inspectMenu(admin,'强制踢出',true);
     const knowledge=reader.locator('.personal-sheet + details');
     assert.equal(await host.getByText(/^私有知识/).count(),0);
-    assert.equal(await knowledge.evaluate(el=>el.open),false);
+    assert.ok(await knowledge.evaluate(el=>el.open));
     assert.match(await knowledge.locator('summary').innerText(),/已知狼人 1 席/);
+    await knowledge.locator('summary').press('Enter');
+    assert.equal(await knowledge.evaluate(el=>el.open),false);
     await knowledge.locator('summary').press('Enter');
     await knowledge.getByText(/^已知狼人/).waitFor();
     assert.equal(await maiden.locator('[data-chat-tab="faction"]').count(),0);
@@ -1141,8 +1141,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await spectator.click();
     await button(admin,'房间管理').click(); admin.once('dialog',d=>d.accept()); await button(admin,'中止本局').click();
     const result=host.locator('.phase-panel + [data-outcome="administrator_abort"]');
-    assert.equal(await result.evaluate(el=>el.open),false);
-    await result.locator('summary').press('Enter');
+    assert.ok(await result.evaluate(el=>el.open));
     await result.getByText('管理员中止',{exact:true}).waitFor();
     assert.equal(await host.getByLabel('发言内容').inputValue(),'');
     assert.equal(await host.locator('.chat-history').getByText('仅观战席能阅读').count(),0);

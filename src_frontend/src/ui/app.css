@@ -50,7 +50,7 @@ button, select { cursor: pointer; }
 .game-form { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; gap: 12px; }
 .game-form label { font-size: 14px; font-weight: 600; }
 .game-form small, .game-box p, .live-lobby .page-heading p { color: var(--muted); overflow-wrap: anywhere; }
-.game-form :is(input,select), .game-box :is(select,input,textarea), .manager :where(label):not(.ai-check) > :is(select,input):not(.probe-form *) {
+.game-form :is(input,select), .game-box :is(select,input,textarea), .manager :where(label):not(.ai-check) > :is(select,input):not([type=radio]) {
     width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; color: var(--ink);
     background: var(--panel); border: 1px solid var(--control-line); border-radius: var(--control-radius);
 }
@@ -97,12 +97,12 @@ h2 { font-size: clamp(1.8rem, 3.6vw, 2.9rem); line-height: 1.2; letter-spacing: 
 .header-inner { display: flex; align-items: center; min-height: var(--header-height); gap: 50px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font: 500 28px/1 var(--title-font); }
 .main-nav { align-self: stretch; display: flex; gap: 26px; }
-.main-nav a, .tool-rail a, .primary, .probe-form :is(input, select) {
+.main-nav a, .tool-rail a, .primary {
     border: 0; border-bottom: 3px solid transparent; border-radius: 0;
 }
 .main-nav a { display: grid; place-items: center; padding: 3px 6px 0; color: var(--muted); font-size: 15px; }
 .main-nav a:hover { color: var(--ink); }
-.main-nav a[aria-current], .tool-rail a[aria-expanded="true"], .primary, .probe-form select {
+.main-nav a[aria-current], .tool-rail a[aria-expanded="true"], .primary {
     color: var(--ink); border-bottom-color: var(--accent); font-weight: 650;
 }
 .primary, .close { background: transparent; }
@@ -150,6 +150,8 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
     overflow: hidden;
 }
 .login-card, .room-card { display: grid; align-items: center; }
+#app:has(.login-card) { display: flex; flex-direction: column; min-height: 100dvh; }
+.shell:has(> .login-card) { display: flex; flex-direction: column; flex: 1; margin-bottom: 16px; }
 .login-card { grid-template-columns: .9fr 1.1fr; }
 .room-card { grid-template-columns: 1.1fr .9fr; }
 .artwork { padding: 12px; }
@@ -169,8 +171,7 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 }
 :is(.primary, .close):active:not(:disabled) { background: var(--item-selected); }
 .primary:disabled { color: var(--muted); border-bottom: 3px dashed var(--control-line); font-weight: 500; cursor: default; }
-.server-info, .destination { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.server-info { margin-top: 22px; }
+.server-info { display: grid; gap: 4px; margin-top: 22px; font-size: 13px; color: var(--muted); }
 code { overflow-wrap: anywhere; }
 .room-copy > p:not(.kicker) { margin-top: 12px; }
 .tool-rail {
@@ -245,6 +246,8 @@ code { font-variant-numeric: tabular-nums; }
     .room-dock .tool-rail:not([hidden]) { animation:reveal-tools .14s ease-out; }
     @keyframes reveal-tools { from { opacity:0; translate:8px 0; } }
 }
+#tool-panel.ai-panel { --panel-width:680px; }
+.ai-panel .panel-body { display:flex; flex-direction:column; padding-bottom:0; container-type:inline-size; }
 .panel-head, .guide-nav { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
 .panel-head { justify-content: space-between; padding: 6px 8px 6px 18px; }
 .panel-head h2 { font-size: 26px; }
@@ -254,18 +257,8 @@ code { font-variant-numeric: tabular-nums; }
 .guide-nav a[aria-current] { color: var(--ink); border-color: var(--accent); }
 dd { margin: 5px 0 0; color: var(--muted); }
 form { margin-top: 22px; display: grid; gap: 16px; }
-label, .field { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-.probe-form :is(input, select) { width: 100%; min-width: 0; min-height: 44px; padding: 8px; background: transparent; }
-.probe-form input { color: var(--ink); border-bottom-color: var(--control-line); font-weight: 400; }
-.probe-form input:focus { border-bottom-color: var(--accent); }
-.probe-form input:disabled { color: var(--muted); border-bottom-color: var(--line); }
-@media (hover: hover) {
-    .probe-form :is(input, select):enabled:hover { background: var(--item-hover); }
-}
+label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 input::placeholder { color: var(--muted); }
-.probe-result { font-weight: 600; }
-.probe-result[data-state="passed"] { color: var(--muted); }
-.probe-result[data-state="failed"] { color: var(--ink); }
 
 @media (max-width: 700px) {
     :root { --rail-edge: 4px; --rail-width: 48px; --rail-gap: 6px; --header-height: 62px; --content-top: 28px; }

@@ -49,12 +49,10 @@ async function playBoard(host, pages, server, preset) {
         });
         if (!view) {
             const result = host.locator('[data-outcome]');
-            assert.equal(await result.evaluate(el => el.open), false);
-            await result.locator('summary').click();
+            assert.ok(await result.evaluate(el => el.open));
             assert.equal(await result.getAttribute('data-outcome'),'victory');
             assert.equal(await result.locator('ol > li').count(),pages.length);
             const personalResult = pages[0].locator('[data-outcome="victory"]');
-            await personalResult.locator('summary').click();
             await personalResult.getByText(/^你(?:获胜了|未获胜)$/).waitFor();
             return {windows:n, casts};
         }

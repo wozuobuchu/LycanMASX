@@ -13,7 +13,15 @@ export function isId(value: unknown): value is Id {
 export const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const localId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 export type Fields = Record<string, unknown>;
+// Older servers disclosed the donor seat for these three merchant gifts.
+export function identifiesMerchantDonor(row: unknown): boolean {
+    return object(row) && (row.skill === 'inspect_alignment' || row.skill === 'poison' || row.skill === 'protect')
+        && object(row.source) && row.source.origin === 'granted' && 'seat' in row.source;
+}
 export type Registration = { display_name: string; admin?: boolean; bot?: boolean; avatar?: number };
+export function isBotId(id: unknown) {
+    return isId(id) && (BigInt(id) & (1n << 57n)) !== 0n;
+}
 export function isAdminId(id: unknown) {
     return isId(id) && (BigInt(id) & (1n << 58n)) !== 0n;
 }

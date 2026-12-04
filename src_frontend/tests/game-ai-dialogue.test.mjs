@@ -75,7 +75,7 @@ test('DeepSeek recovers a public speech once and can act after both attempts tim
         await late.promise;
         return move(speech,{text:'过期草稿'});
     });
-    for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-speech-'+n);
+    for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-speech-'+n,{effort:'low'});
     await button(host,'关闭侧栏').click();
     await button(host,'开始发牌').click();
     // Let actual passes and signup receipts close these windows; advancing a stale night snapshot can skip signup.
@@ -156,8 +156,8 @@ function discuss(v){
         const proposal=peers.find(e=>e.text.startsWith('提议'));
         const reply=peers.find(e=>e.text.startsWith('改刀'));
         if(reply)return move(faction,{text:'接受'+reply.text});
-        if(proposal)return move(faction,{text:'改刀 '+targets.at(-1)+' 号，先留前一位听发言。'});
-        return move(faction,{text:'提议 '+targets[0]+' 号，先看这个刀口。'});
+        if(proposal)return move(faction,{text:'改刀 '+targets.at(-1)+' 号，先留前一位听发言。你先潜水，我看场上发言再决定站边。'});
+        return move(faction,{text:'提议 '+targets[0]+' 号，先看这个刀口。白天我打算潜水，你怎么想？'});
     }
     if(attack){
         const advice=raw(v).filter(e=>e.channel==='faction' && e.window_id===v.clock.window).find(e=>e.text.startsWith('改刀'));
@@ -223,13 +223,19 @@ test('two wolves negotiate a different attack, and a campaigning AI withdraws af
         'a voter can recall the observed candidate removal in the same campaign');
     assert.ok(views.some(v=>v.private.seat===recallingWolf && v.clock.night===1 && v.discussionTargets && v.recalled?.length),
         'the wolf can use the recalled history to speak before casting its ballot');
+    const nightTalk = views.find(v => v.discussionTargets?.length && v.options.some(a => a.channel === 'faction'));
+    assert.match(nightTalk.task, /候选刀口和依据/);
+    assert.match(nightTalk.options.find(a => a.channel === 'faction').task, /只谈刀口.*白天.*调整/);
+    assert.ok(nightTalk.wolfTactics.some(tactic => tactic.includes('冲锋')));
+    assert.ok(views.filter(v => v.private.faction !== 2).every(v => !v.wolfTactics));
     for(const [speaker,text] of [[firstSpeaker,opening],[secondSpeaker,challenge]]){
         assert.equal(log.filter(a=>a.action==='game_chat' && a.text===text).length,1);
         assert.ok(views.some(v=>v.private.seat!==speaker && raw(v).some(e=>e.channel==='game' && e.text===text)));
     }
     const speechView=views.find(v=>v.options.some(o=>o.channel==='game'));
     assert.match(speechView.evidenceGuide,/仅用于本人回查/);
-    assert.match(speechView.evidenceGuide,/警上 5 号先说 4 号是好人/);
+    // The receipt search keyword is quoted so the model can recall it verbatim.
+    assert.doesNotMatch(speechView.evidenceGuide.replace('「受赠」','受赠'),/\d+\s*号|「[^」]+」/);
     assert.match(speechView.options.find(o=>o.channel==='game').task,/频道里的玩家/);
     const eligible=[...trace.electionVoters].map(([window,seats])=>({window,seats:[...seats]}));
     assert.equal(verifyCampaign(log,eligible).withdrawn,firstSpeaker);
@@ -446,9 +452,7 @@ for(const fault of ['authentication','parameters']) test('rate limit, delayed se
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
     await button(botRow(host,5),'重试模型连接').waitFor();
     assert.equal(badRequests,fault==='authentication'?1:2);
-    await tab(host,'AI 配置').click();
-    await host.getByLabel('选择 AI').selectOption({label:'AI-5 deepseek-flash'});
-    await button(host,'编辑').click();
+    await button(botRow(host,5),'编辑配置').click();
     await host.getByLabel('模型 API Key').fill('offline-corrected');
     await button(host,'保存配置').click();
     await host.getByText('已添加到本页',{exact:true}).waitFor();

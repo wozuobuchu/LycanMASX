@@ -32,7 +32,7 @@
 - 初始化 Svelte 5、TypeScript 严格检查和 Vite。分别提供安装、开发、构建和测试入口，独立于 C++ 构建。划分界面、游戏协议、AI 调度、本地存储及资源目录。静态资源走 Vite 的资源引用，构建后使用带内容哈希的文件名。[Vite 静态资源](https://vite.dev/guide/assets.html)
 - 搭出登录、大厅、牌桌和侧栏的导航。大厅首屏采用系统中文字体和精简 SVG。图鉴、回放、AI SDK 与厂商适配包延后加载。建议首个体积预算为大厅首次可交互所需 JS、CSS、SVG 合计 **150 KiB 以内（Brotli 压缩后）**，后续按实际构建记录体积。
 - 首次引入测试 Key 前将前端的 `.env.local`、`.env.*.local` 纳入 Git 忽略，示例配置只含占位符。真实 Key 供本机测试工具或页面运行时输入使用。`VITE_*` 仅放可公开配置，例如游戏 WSS 地址。[Vite 环境变量](https://vite.dev/guide/env-and-mode)
-- 从 Anthropic、Google Gemini、DeepSeek 等候选中选两家，按需引入各自的 AI SDK 适配包。用玩家临时提供的测试 Key，从开发域名和 HTTPS 预览域名直接请求官方端点，以一次无游戏副作用的工具调用验证跨域、认证与模型能力。记录“厂商、模型、浏览器、是否可用、失败现象”。浏览器未暴露 HTTP 状态时保留“网络或跨域失败”的提示。每验证通过一家，即可将该组合用于后续单席联调。真人对局与资源制作可独立推进。[AI SDK 厂商适配](https://ai-sdk.dev/providers/ai-sdk-providers) · [浏览器跨域规则](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
+- 按需加载 DeepSeek 和 OpenAI 的 AI SDK 适配包。用玩家临时提供的测试 Key，从开发域名和 HTTPS 预览域名直接请求官方端点，以一次无游戏副作用的工具调用验证跨域、认证与模型能力。记录“厂商、模型、浏览器、是否可用、失败现象”。浏览器未暴露 HTTP 状态时保留“网络或跨域失败”的提示。每验证通过一家，即可将该组合用于后续单席联调。真人对局与资源制作可独立推进。[AI SDK 厂商适配](https://ai-sdk.dev/providers/ai-sdk-providers) · [浏览器跨域规则](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
 
 **验收**　在静态文件服务器上打开和刷新各视图。普通玩家进入大厅时下载列表里没有 AI SDK，运行直连验证时能看到发往所选厂商的请求。记录首屏传输体积和两家厂商的实际验证结果。
 
@@ -44,7 +44,6 @@
 | --- | --- | --- | --- |
 | DeepSeek | `deepseek-flash` | `https://api.deepseek.com/chat/completions` | 通过。HTTP 200，工具与参数正确。 |
 | OpenAI | `gpt-6-luna` | `https://api.openai.com/v1/responses` | 通过。HTTP 200，工具与参数正确。 |
-| Anthropic | 待选择 | `https://api.anthropic.com/v1/messages` | 适配器已用模拟响应验证，真实调用待提供 Key。 |
 
 HTTPS 预览域名就绪后，需从该来源重新验证 DeepSeek 和 OpenAI。开发服务器对两份密钥文件的普通 URL 和 Vite 文件 URL 均返回 403。检查本次全部 14 个发布文件，两份凭据均未出现在产物中。
 
@@ -164,7 +163,7 @@ Google Werewolf Arena 按阵营配模型，用对局日志比较发言和投票�
 
 - 每个 AI 以 `bot:true` 独立注册、选房、入座和准备，各有自己的 WebSocket、`GameClient`、`ActionQueue`、重连 token 和录像。按服务器与托管身份保存凭据，真人继续使用自己的登录槽。复制 AI 配置时可复用厂商凭据，新席位单独注册。启动前核对空座及 16 名房间成员上限，观战者和保留资格的离线成员也占名额。[协议客户端](src/protocol/client.ts) · [动作队列](src/protocol/actions.ts)
 - 浏览器协议客户端接收推送、保存历史、执行动作。将整理观察、生成任务、校验模型选择写成独立于 Svelte 的 TypeScript 模块。Web Worker 使用按需加载的 AI SDK 调用所选厂商，Zod 约束工具参数。若以后需要关页后继续托管，同一套决策逻辑可接入 Node.js 进程。当前浏览器托管在关页或休眠后可能中断。
-- 侧栏按「房间调度」「AI 配置」「连接测试」分区，支持多选进房、入座并准备、单席换座和离房。配置页负责增删改和复制，连接测试页可核对厂商目的地。调度名单显示席位、准备状态和连接或模型故障。临时 Key 放内存。默认将配置和 API Key 直接存入 IndexedDB，刷新或新开同站标签页即可使用。只有绑定的厂商可收到模型 Key，只有游戏服务可收到重连 token。给模型的游戏数据和复盘记录均按白名单取字段。
+- 侧栏分为「房间调度」和「AI 配置」，支持多选进房、入座并准备、单席换座和离房。配置页负责增删改、复制和思考强度选择，可在配置详情核对请求地址并测试联通。调度名单显示席位、准备状态和连接或模型故障。「仅当前页面」的配置和 Key 保存在内存中。默认将配置和 API Key 直接存入 IndexedDB，刷新或新开同站标签页即可使用。只有绑定的厂商可收到模型 Key，只有游戏服务可收到重连 token。给模型的游戏数据和复盘记录均按白名单取字段。
 
 ### 一席如何观察和记忆
 

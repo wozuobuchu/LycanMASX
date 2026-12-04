@@ -1,4 +1,4 @@
-import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
+import { compareSeq, identifiesMerchantDonor, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
@@ -7,6 +7,18 @@ export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; liv
 export type PriorChoice = {window?:string; action:string; targets:number[]; choice:string; stance:string; publicSeq?:string; privateSeq?:string};
 export const LIVE_EVENTS_PER_STREAM = 750;
 const STORAGE_WAIT_MS = 8000;
+
+function reusableChoice(entry: {note?: PriorChoice; promptVersion?: number; input?: string}) {
+    if (!entry.note || (entry.promptVersion ?? 0) >= 14 || !entry.input) return entry.note;
+    // Free-form notes can repeat a donor seat seen by the old model.
+    try {
+        const hand = JSON.parse(entry.input)?.private;
+        if (Array.isArray(hand?.skills) && hand.skills.some(identifiesMerchantDonor)) return undefined;
+        return entry.note;
+    } catch {
+        return undefined;
+    }
+}
 
 export function snapshotEvidence({room,self}: Pair) {
     const board = room.current_game;
@@ -265,7 +277,8 @@ export class Recordings {
             const notes: PriorChoice[] = [];
             let cursor = await result(request);
             while (cursor) {
-                if (cursor.value.note) notes.push(cursor.value.note);
+                const note = reusableChoice(cursor.value);
+                if (note) notes.push(note);
                 if (notes.length === 6) break;
                 cursor.continue();
                 cursor = await result(request);

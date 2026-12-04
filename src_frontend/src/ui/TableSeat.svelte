@@ -26,7 +26,7 @@
     const sit=$derived(number!==null && number!==pair.self.seat && pair.self.actions.some(a=>a.action==='sit' && a.seats?.includes(number!)));
     const eligible=$derived(number!==null && turn.eligible(number) && !expired);
     const selected=$derived(number!==null && turn.picked(number));
-    const kick=$derived(pair.self.room_operations.find(o=>(o.op==='kick_member' || o.op==='force_kick') && member && o.target_ids?.includes(member.user_id)));
+    const kick=$derived(pair.self.room_operations.find(o=>o.op==='kick_member' && member && o.target_ids?.includes(member.user_id)));
     const mark=$derived(player && marks?.get(player.user_id));
     const menu=$derived(member ? 'member-menu-'+member.user_id : 'seat-mark-menu-'+number);
     let menuPanel=$state<HTMLDivElement>();
@@ -69,7 +69,7 @@
                         <button disabled={!mark} onclick={()=>setMark(null)}>清除标记</button>
                     {/if}
                     {#if member}
-                        <button disabled={!kick} aria-busy={!!kick && !!session.sending[kick.op+'/'+member.user_id]} onclick={remove} popovertarget={menu} popovertargetaction="hide">{kick?.op==='force_kick' ? '强制踢出' : '踢出'}</button>
+                        <button disabled={!kick} aria-busy={!!kick && !!session.sending[kick.op+'/'+member.user_id]} onclick={remove} popovertarget={menu} popovertargetaction="hide">{kick && pair.room.running ? '强制踢出' : '踢出'}</button>
                     {/if}
                 </div>
             </div>

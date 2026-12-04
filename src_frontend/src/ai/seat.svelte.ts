@@ -87,7 +87,7 @@ export class HostedSeat {
             if (!s.online) {
                 const existing = storedIdentity(endpoint, profile.id);
                 const register = {display_name:profile.nickname,bot:true,
-                    avatar:profile.provider === 'deepseek' ? 242 : profile.provider === 'openai' ? 240 : 241};
+                    avatar:providers[profile.provider].avatar};
                 await s.login(endpoint, existing ? undefined : register);
                 if (s.online && s.bound === null && existing && s.displayName !== profile.nickname) {
                     if (!await s.op('logout')) throw new Error(s.notice || '旧身份注销结果未确认');
@@ -278,7 +278,7 @@ export class HostedSeat {
         if (discussion) menu=[faction!];
         else if (wolf) menu=menu.filter(a=>a.channel!=='faction');
         const config = modelConfig(this.profile);
-        const speech = config.provider === 'deepseek' && config.model === providers.deepseek.model &&
+        const speech = providers[config.provider].recoverSpeech(config.model, config.reasoningEffort) &&
             board.speaker === hand.seat ? menu.find(a => a.action === 'game_chat' && a.channel === 'game') : undefined;
         const recovering = !!speech && this.speechRecovery === 'pending';
         if (recovering) menu = [speech];
@@ -353,7 +353,7 @@ export class HostedSeat {
             }
             const elapsedMs = performance.now()-started;
             const entry = {version:pair.room.version,window:pair.room.window_id,publicSeq:delivered.public,privateSeq:delivered.private,
-                model:config.model,provider:config.provider,speechMode,promptVersion:9,input:input ?? observe(0),queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
+                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,speechMode,promptVersion:15,input:input ?? observe(0),queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
             const record = async (outcome: string, note?:PriorChoice) => {
                 try { await archive?.decision(game,stream,{...entry,outcome,note}); }
                 catch { if (this.scope === scope) s.gap = true; }

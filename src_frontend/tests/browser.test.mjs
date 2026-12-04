@@ -39,7 +39,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     assert.equal(page.workers().length, 0);
     const sizes = {};
     for (const path of assets) {
-        assert.match(path, /^\/assets\/(?:[\w-]+\.js|index-[\w-]+\.css|(?:mark|moonridge)-[\w-]+\.svg)$/);
+        // Vite can emit the lobby's shared InfoCells styles alongside the DetailDialog chunk.
+        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog)-[\w-]+\.css|(?:mark|moonridge)-[\w-]+\.svg)$/);
         sizes[basename(path)] = brotliCompressSync(await readFile(new URL(path.slice(1), dist))).length;
     }
     assert.deepEqual([...new Set(Object.keys(sizes).map(name => extname(name)))].sort(), ['.css', '.js', '.svg']);
@@ -154,7 +155,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                 assert.equal(await underline(tool(panel)), navUnderline);
                 if (panel === '帮助') {
                     const questions = page.getByRole('list', { name: '帮助主题' }).getByRole('listitem');
-                    const answers = ['选服注册', '测试直连', 'Esc'];
+                    const answers = ['选服注册', '测试联通', 'Esc'];
                     assert.equal(await questions.count(), answers.length);
                     for (const [index, row] of (await questions.all()).entries()) {
                         const button = row.getByRole('button');
@@ -171,15 +172,15 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                     }
                 }
                 if (panel === 'AI 管理') {
-                    await dialog.getByRole('tab',{name:'连接测试'}).click();
-                    const probe = dialog.getByRole('region',{name:'临时验证'});
-                    assert.equal(await probe.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
-                    assert.equal(await underline(dialog.getByLabel('厂商')), navUnderline);
-                    const submit = dialog.getByRole('button', { name: '测试直连' });
-                    assert.ok(await submit.isDisabled());
-                    assert.equal(await submit.evaluate(el => getComputedStyle(el).borderBottomStyle), 'dashed');
-                    await dialog.getByLabel('临时 API Key').fill('mock-style-check');
-                    assert.equal(await underline(submit), navUnderline);
+                    const add = dialog.getByRole('button',{name:'新增 AI',exact:true});
+                    await add.waitFor();
+                    assert.equal(await dialog.getByRole('button',{name:'临时直连'}).count(),0);
+                    await dialog.getByRole('tab',{name:'房间调度'}).click();
+                    await dialog.getByText('请先到「AI 配置」添加 AI。',{exact:true}).waitFor();
+                    assert.equal(await dialog.getByRole('tabpanel').getByRole('button').count(),0);
+                    await dialog.getByRole('tab',{name:'AI 配置'}).click();
+                    await add.click();
+                    await dialog.getByLabel('AI 昵称').waitFor();
                 }
                 const box = await dialog.boundingBox();
                 assert.ok(box.x >= 0 && box.x + box.width <= before.x);

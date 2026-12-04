@@ -238,15 +238,14 @@ WebSocket 消息使用 UTF-8 JSON 文本。ID 和 `connection_id` 使用十进�
 | `leave_room` | 无 | 成员离开本人所在房间并保留身份，ADMIN 同样适用 |
 | `logout` | 无 | USER；撤销本身份、凭据及成员资格并关闭连接，其他身份仍有效 |
 | `game_request` | `data` | USER；处理准备期或局内动作并返回实际结果，选模板／开局需 HOST 或 ADMIN |
-| `kick_member` | `target_id` | HOST；仅 idle 可执行，运行中返回 `room_running` |
-| `force_kick` | `target_id` | ADMIN；idle、running 均可踢人 |
+| `kick_member` | `target_id` | 空闲时 HOST 或 ADMIN，局中仅 ADMIN。普通房主局中请求返回 `room_running` |
 | `force_abort` | 无 | ADMIN；终止当前对局并转 idle，清除准备、保留成员及席位，idle 时幂等成功 |
 | `close_room` | 无 | 空闲时 HOST 或 ADMIN，局中仅 ADMIN。worker 调用 `RoomContext::request_close()` 关闭目标房间 |
 
 权限有序：`NONE < USER < HOST < ADMIN`，通过 `required_permission()` / `permits()` 集中判断。
 HOST 在请求执行时根据本 tick 开始时选定的房主计算，不缓存到身份；成员资格仍按当前成员列表校验。权限不足返回 `forbidden`，未认证业务请求返回 `unauthenticated`。
 ADMIN 可选择未加入的房间操作，但仍只能加入一个房间；普通用户对未加入的目标执行业务返回 `not_member`。
-ADMIN 使用普通踢人仍受 idle 限制。踢人不比较目标权限，房主可踢 ADMIN；自踢等同离房；最后成员移除后，若下一 tick 开始时房间仍为空，则关闭房间。
+踢人可以指定任意房间成员，空闲时房主也可移出 ADMIN。自踢等同离房。局中移出游玩席按永久离场结算。最后一名成员移除后，若下一 tick 开始时房间仍为空，则关闭房间。
 
 每房间最多 `RoomContext::MAX_PLAYERS = 16` 人，人类、bot 和宽限期内的离线成员均占名额。
 worker 在新增成员时检查总人数，满员返回 `room_full`；新成员默认观战，running 仍允许加入观战但禁止入座；拒绝入房清理待加入资格。
@@ -425,7 +424,7 @@ Release 默认最多并行运行 32 项测试。规则层逐一开局并推进 3
 
 - `game_session`：同名用户的独立凭据、可信注册必填字段、错误凭据不改变连接或活跃时间、注销隔离、
   成员与权限、16/17 人边界、宽限期内离线占位、满员恢复、交换删除选主、force_abort 幂等、连续请求处理、
-  force_kick、跨房弱引用、连接代次、背压恢复、满队列注销及关闭竞争。测试请求在 worker 释放最后一份引用时可以暂停该 worker。
+  `kick_member`、跨房弱引用、连接代次、背压恢复、满队列注销及关闭竞争。测试请求在 worker 释放最后一份引用时可以暂停该 worker。
 - `game_network`：真实回环 WebSocket，覆盖缓存发现与目标选择、无 ID 操作、非法路由字段、已提交请求不重定向、
   失效缓存不回退、权限、8191/8192/8193 字节消息、显示名的 UTF-8/转义/分片边界、
   跨进程重启凭据隔离、完整 ID 与 token 重连认证及错误输入、注销和停机，超时 45 秒。

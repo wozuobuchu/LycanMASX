@@ -1,4 +1,4 @@
-import { providers, type ModelConfig } from './providers.ts';
+import { validEffort, type ModelConfig } from './providers.ts';
 import { bytes, localId } from '../protocol/messages.ts';
 
 export type Profile = ModelConfig & { id: string; nickname: string; revision: string };
@@ -6,9 +6,9 @@ let connection: Promise<IDBDatabase> | undefined;
 
 function database() {
     connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('lycan-ai-profiles', 2);
-        request.onupgradeneeded = event => {
-            if (event.oldVersion === 1) request.result.deleteObjectStore('profiles');
+        const request = indexedDB.open('lycan-ai-profiles', 3);
+        request.onupgradeneeded = () => {
+            if (request.result.objectStoreNames.contains('profiles')) request.result.deleteObjectStore('profiles');
             request.result.createObjectStore('profiles', { keyPath: 'id' });
         };
         request.onsuccess = () => {
@@ -25,7 +25,7 @@ export async function profiles(): Promise<Profile[]> {
     const db = await database();
     return new Promise((resolve, reject) => {
         const request = db.transaction('profiles').objectStore('profiles').getAll();
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => resolve(request.result.filter(profile => validEffort(profile.provider, profile.reasoningEffort)));
         request.onerror = () => reject(new Error('读取配置失败'));
     });
 }
@@ -46,12 +46,12 @@ async function replace(profile: Profile, next?: Profile) {
     });
 }
 
-export function modelConfig({provider, model, apiKey}: Profile): ModelConfig {
-    return {provider, model, apiKey};
+export function modelConfig({provider, model, apiKey, reasoningEffort}: Profile): ModelConfig {
+    return {provider, model, apiKey, reasoningEffort};
 }
 
 export async function saveProfile(profile: Profile) {
-    if (!Object.hasOwn(providers, profile.provider) || !profile.model.trim() || !profile.apiKey.trim() ||
+    if (!validEffort(profile.provider, profile.reasoningEffort) || !profile.model.trim() || !profile.apiKey.trim() ||
         !profile.nickname.trim() || bytes(profile.nickname) > 16) throw new Error('请填写厂商、模型、Key 及 1–16 字节的昵称');
     const next = {...profile,revision:localId()};
     await replace(profile,next);

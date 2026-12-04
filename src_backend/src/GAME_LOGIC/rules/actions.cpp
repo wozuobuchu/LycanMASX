@@ -236,7 +236,7 @@ namespace game_logic {
         invocation->at_night = action_at_night(actor);
         // Remember the accepted choice before a swap, reflection or team tally changes its targets.
         const auto gift = action.selected_skill ? definition_.skills->at(*action.selected_skill).key : std::string_view{};
-        learn(actor, window(), PrivateSkillUse{definition_.skills->at(action.skill_id).key, instance->wire_id, instance->origin, instance->granted_by,
+        learn(actor, window(), PrivateSkillUse{definition_.skills->at(action.skill_id).key, instance->wire_id, instance->origin, instance->visible_source_seat(),
                                                action.targets, action.helpers, gift, action.direction});
         if (state_.phase.phase == Phase::night_actions) {
             intents_.emplace(actor, std::move(invocation));

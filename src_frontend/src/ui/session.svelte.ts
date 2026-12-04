@@ -229,6 +229,8 @@ export class Session {
             const key = this.managementKey(client);
             try {
                 const write = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+                // Verify a kick saved by an older client against the snapshot after reconnecting.
+                if (write?.op === 'force_kick') write.op = 'kick_member';
                 if (write && typeof write.op === 'string') this.management = {key,write,verify:true};
             } catch { /* No saved request. */ }
             this.checkManagement();

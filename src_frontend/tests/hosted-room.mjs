@@ -46,7 +46,8 @@ export async function addProfile(host, n, provider, key, options = {}) {
     await host.getByLabel('AI 昵称').fill('AI-'+n);
     await host.getByLabel('模型厂商').selectOption(provider);
     await host.getByLabel('模型 API Key').fill(key);
-    if (!options.remember) await host.getByLabel('保存到本机').uncheck();
+    if (options.effort) await host.getByRole('radio',{name:options.effort,exact:true}).check();
+    if (!options.remember) await host.getByLabel('保存位置').selectOption({label:'仅当前页面'});
     await button(host,'保存配置').click();
     await host.getByText(options.remember ? '已保存到本机' : '已添加到本页',{exact:true}).waitFor();
 }

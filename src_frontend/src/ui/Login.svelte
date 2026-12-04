@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { FRONTEND_VERSION } from '../data/version';
     import { bytes, isId, localId } from '../protocol/messages';
     import { serverAddress, storedIdentity } from '../protocol/servers';
     import { Session, reason } from './session.svelte';
@@ -75,8 +76,10 @@
     </div>
     <div class="artwork"><img src={ridge} alt="月光下的狼与松林" width="600" height="322" /></div>
 </section>
+<small class="login-version">{FRONTEND_VERSION}</small>
 
 <style>
+    .login-version { margin-top: auto; padding-top: 16px; text-align: center; color: var(--muted); font-size: 12px; }
     .advanced-registration summary { cursor: pointer; color: var(--muted); font-size: 14px; padding-block: 6px; }
     .registration-flags { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-block: 6px; }
 </style>

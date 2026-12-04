@@ -1149,6 +1149,70 @@ namespace {
         m.until("day_speech", "", 4);
         check(!m.alive(v) && skill(m, raven, "awakened_attack")["remaining"] == 0, "raven claw failed");
     }
+    void anonymous_merchant_receipts() {
+        Match m(deck({R::magician, R::villager, R::villager, R::werewolf, R::miracle_merchant, R::miracle_merchant,
+                      R::miracle_merchant, R::miracle_merchant, R::miracle_merchant}));
+        const auto original = m.who("villager"), recipient = m.who("villager", 1), wolf = m.who("werewolf");
+        m.until("night_actions", "exchange");
+        use(m, m.who("magician"), S::exchange_targets, {original, recipient});
+        m.until("night_actions", "grant");
+        const auto window = std::to_string(m.game->window());
+        const std::array gifts{S::inspect_alignment, S::protect, S::poison, S::poison};
+        for (unsigned i = 0; i < gifts.size(); ++i)
+            m.act(m.who("miracle_merchant", i), UseSkill{{}, S::grant_skill, targets({original}), gifts[i]});
+        const auto unlucky = m.who("miracle_merchant", 4);
+        m.act(unlucky, UseSkill{{}, S::grant_skill, targets({wolf}), S::protect});
+        m.until("night_actions", "guard");
+
+        const Json anonymous{{"origin", "granted"}};
+        const auto hand = m.self(recipient);
+        const auto& receipts = hand.at("knowledge");
+        check(receipts.size() == gifts.size() && hand.at("skills").size() == gifts.size(), "missing or duplicated merchant gift");
+        std::set<std::string> ids;
+        std::multiset<std::string> names;
+        for (const auto& instance : hand.at("skills")) {
+            const auto& id = instance.at("skill_instance_id");
+            const Json expected{{"kind", "skill_received"}, {"skill", instance.at("skill")}, {"skill_instance_id", id}, {"window_id", window}, {"day", 0}, {"night", 1}};
+            check(std::ranges::count(receipts, expected) == 1 && instance.at("source") == anonymous, "receipt or held skill exposed its merchant");
+            ids.insert(id.get<std::string>());
+            names.insert(instance.at("skill").get<std::string>());
+        }
+        check(ids.size() == gifts.size() && names == std::multiset<std::string>{"inspect_alignment", "protect", "poison", "poison"}, "merchant gift identities changed");
+        unsigned delivered = 0;
+        for (const auto& event : Projection::pending_events(*m.game)) {
+            const auto body = Projection::encode(event);
+            if (body.value("kind", "") != "skill_received") continue;
+            const auto* learned = std::get_if<game_sync::Learned>(&event);
+            check(learned && learned->owner == m.seats.at(recipient), "receipt entered another player's or the public stream");
+            ++delivered;
+        }
+        check(delivered == gifts.size(), "incorrect number of private receipt events");
+        for (const auto& [seat, player_id] : m.seats) {
+            if (seat == recipient) continue;
+            const auto other = m.self(seat).at("knowledge");
+            check(std::ranges::none_of(other, [](const Json& k) { return k.value("kind", "") == "skill_received"; }), "receipt leaked in a private snapshot");
+        }
+
+        m.until("night_actions", "witch");
+        const auto actions = m.self(recipient).at("actions");
+        unsigned poisons = 0;
+        for (const auto& action : actions) {
+            if (action.value("skill", "") != "poison") continue;
+            check(action.at("source") == anonymous && ids.contains(action.at("skill_instance_id").get<std::string>()), "gift action exposed its merchant");
+            UseSkill use_poison;
+            use_poison.instance_id = std::stoull(action.at("skill_instance_id").get<std::string>());
+            use_poison.targets = targets({m.who("miracle_merchant", poisons++)});
+            m.act(recipient, use_poison);
+            if (poisons == 1) check(m.self(recipient).at("submitted").front().at("source") == anonymous, "submitted gift exposed its merchant");
+        }
+        m.until("day_speech");
+        const auto recovered = m.self(recipient);
+        check(poisons == 2 && !m.alive(unlucky), "independent gifts or backlash did not resolve");
+        const auto& history = recovered.at("knowledge");
+        check(history.size() == receipts.size() + 2 && std::equal(receipts.begin(), receipts.end(), history.begin()), "spent gift receipts missing from recovered history");
+        for (const auto& report : history)
+            if (report.at("kind") == "skill_choice") check(report.at("source") == anonymous, "skill-use history exposed its merchant");
+    }
     void feast_and_gifts() {
         {
             Match m(deck({R::sun_devouring_maid, R::sun_devouring_maid, R::witch, R::werewolf, R::villager, R::villager}));
@@ -2170,6 +2234,7 @@ int main(int argc, char** argv) {
             swapped_guard_and_helpers();
             hidden_night_conditions();
             night_modifiers();
+            anonymous_merchant_receipts();
             feast_and_gifts();
             reflection_and_collaboration();
             animal_powers();

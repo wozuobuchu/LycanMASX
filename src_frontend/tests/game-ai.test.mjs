@@ -5,8 +5,8 @@ import { openReleaseBrowser } from './release-browser.mjs';
 import { button, enter, forwardSocket, player } from './room-browser.mjs';
 import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab } from './hosted-room.mjs';
 
-test('multi-select dispatch preserves seats, resumes partial preparation and stops on room change', {timeout:90000}, async t=>{
-    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+for (const width of [320,390,1440]) test('multi-select dispatch preserves seats, resumes partial preparation and stops on room change at '+width+'px', {timeout:90000}, async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t,{viewport:{width,height:800}});
     const host=await hostedRoom(context,origin,server);
     const gates=new Map([2,7].map(n=>[n,{started:Promise.withResolvers(),release:Promise.withResolvers()}]));
     t.after(()=>gates.forEach(g=>g.release.resolve()));
@@ -47,8 +47,12 @@ test('multi-select dispatch preserves seats, resumes partial preparation and sto
     for(const [n,seat] of [4,1,2,3,5].entries()){
         await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
     }
-    assert.match(await first.getByRole('status').innerText(),/^房间 \d+ 4 号席 已准备$/);
+    assert.equal(await first.getByRole('status').innerText(),'4 号席 已准备');
+    assert.equal(await first.locator('.description small').textContent(),'deepseek-flash 思考 关');
     await botRow(host,6).getByText('没有可用空席').waitFor();
+    const summary = host.getByLabel('调度概况');
+    await summary.locator('.metric').filter({hasText:'已准备 AI'}).getByText('5',{exact:true}).waitFor();
+    assert.equal(await summary.locator('.metric').filter({hasText:'空余游玩席'}).locator('strong').innerText(),'0');
     assert.equal(actions.filter(a=>a==='sit').length,5);
     await button(first,'移到观战席').click();
     await first.getByRole('status').filter({hasText:'观战'}).waitFor();
@@ -60,14 +64,14 @@ test('multi-select dispatch preserves seats, resumes partial preparation and sto
 
     assert.equal(actions.filter(a=>a==='join_room').length,7);
 
-    await host.setViewportSize({width:320,height:760});
-    for(const name of ['房间调度','AI 配置','连接测试']){
+    const footer = await host.locator('.dispatcher footer').boundingBox();
+    assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 800);
+    for(const name of ['房间调度','AI 配置']){
         await tab(host,name).click();
         assert.ok(await host.locator('.panel-body').evaluate(el=>el.scrollWidth<=el.clientWidth));
     }
-    await tab(host,'连接测试').press('Home');
+    await tab(host,'AI 配置').press('Home');
     assert.equal(await tab(host,'房间调度').getAttribute('aria-selected'),'true');
-    await host.setViewportSize({width:1280,height:800});
     for(const n of [7,8])await addProfile(host,n,'deepseek','offline-batch');
     await tab(host,'房间调度').click();
     const all=host.getByRole('checkbox',{name:'全选'});
@@ -83,6 +87,34 @@ test('multi-select dispatch preserves seats, resumes partial preparation and sto
     await botRow(host,8).getByText('已离开原房间，未继续调度').waitFor();
     assert.equal(actions.filter(a=>a==='join_room').length,7);
     assert.ok(!registered.includes('AI-8'));
+});
+
+test('phone landscape keeps each hosted seat and the batch actions reachable', async t=>{
+    const server = await gameServer(t);
+    const {context, origin} = await openReleaseBrowser(t, {viewport:{width:390,height:844}});
+    const host = await hostedRoom(context,origin,server);
+    for (let n=1; n<=4; n++) await addProfile(host,n,'deepseek','offline-landscape');
+    await tab(host,'房间调度').click();
+    const all = host.getByRole('checkbox',{name:'全选'});
+    await all.check();
+    await button(host,'拉入当前房间').click();
+    await botRow(host,4).getByRole('status').filter({hasText:'观战'}).waitFor();
+    await all.uncheck();
+
+    for (const viewport of [{width:844,height:390}, {width:915,height:412}]) {
+        await host.setViewportSize(viewport);
+        const roster = host.getByRole('list',{name:'AI 名单'});
+        assert.ok(await roster.evaluate(el=>el.clientHeight > 0), 'roster collapsed at '+viewport.width+'×'+viewport.height);
+        for (let n=1; n<=4; n++) {
+            const row = await openSeat(host,n);
+            await row.getByLabel('游玩席位').selectOption(String(n));
+            await button(row,'管理 AI-'+n).click();
+        }
+    }
+    const last = botRow(host,4);
+    await last.getByRole('checkbox').check();
+    await button(host,'入座并准备').click();
+    await last.getByRole('status').filter({hasText:'已准备'}).waitFor();
 });
 
 test('a reconnecting bot cannot leave a running game before its room state arrives', {timeout:60000}, async t=>{
@@ -247,7 +279,7 @@ test('one browser hosts five isolated AI identities through the management drawe
         if(i===1){
             const identity=()=>host.evaluate(()=>Object.entries(sessionStorage).find(([key])=>key.startsWith('["lycan:bot",'))?.[1]);
             const before=JSON.parse(await identity());
-            await tab(host,'连接测试').click();
+            await tab(host,'AI 配置').click(); await button(host,'查看 AI-1').click();
             await button(host,'测试联通').click(); await host.getByText('echo 工具与参数验证通过 HTTP 200').waitFor();
             await tab(host,'房间调度').click();
             await openSeat(host,i);
@@ -266,11 +298,10 @@ test('one browser hosts five isolated AI identities through the management drawe
     // Removing the saved profile on another tab must not hide the controls for a running seat.
     const editor=await context.newPage();
     await editor.goto(origin+'/#/lobby?panel=ai');
-    const savedLabel='AI-1 deepseek-flash';
-    await editor.getByLabel('选择 AI').selectOption({label:savedLabel});
+    await button(editor,'查看 AI-1').click();
     editor.once('dialog',dialog=>dialog.accept());
     await button(editor,'删除').click();
-    await editor.getByLabel('选择 AI').waitFor({state:'detached'});
+    await button(editor,'查看 AI-1').waitFor({state:'detached'});
     await editor.close();
     await button(host,'关闭侧栏').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();

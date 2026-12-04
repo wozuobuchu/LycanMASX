@@ -1,9 +1,10 @@
 import { actionKey, allowed, chatText } from '../protocol/actions.ts';
-import { compareSeq, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
+import { compareSeq, identifiesMerchantDonor, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
 import type { campaignEvidence, HistoryEntry, PriorChoice, Recordings } from '../storage/recordings.ts';
 import type { Move } from './providers.ts';
-import type { RoleId } from '../data/roles.ts';
+import { roles, type RoleId } from '../data/roles.ts';
 import { roleGuide, victoryObjective } from '../data/role-abilities.ts';
+import { nativeSkills } from '../data/role-skills.ts';
 import { skills, type SkillId } from '../data/skills.ts';
 import { electionExplosionRule } from '../data/sheriff-badge.ts';
 
@@ -14,6 +15,9 @@ const eventFields = ['extra_votes','event','seq','seat','sender','channel','text
     'role','faction','target','paired_target','contains_wolf','skill','actor','targets','kind','round','votes','result','seats',
     'previous','holder','reason','user_id','skill_instance_id','source','helpers','selected_skill','direction','approved'];
 function fields(row: Fields, keys: string[]) { return Object.fromEntries(keys.filter(key => key in row).map(key => [key,row[key]])); }
+function anonymousGift(row: Fields): Fields {
+    return identifiesMerchantDonor(row) ? {...row,source:{origin:'granted'}} : row;
+}
 export function turnScope(pair: Pair) {
     return JSON.stringify([pair.self.user_id,pair.room.room_id,pair.room.game_id,pair.self.private_stream_id,pair.room.window_id]);
 }
@@ -53,7 +57,7 @@ export function visibleHistory(rows: HistoryEntry[], search = '', participants: 
     let publicSeq: string | undefined;
     let observedWindow: unknown = null;
     return rows.map(({stream,event}) => {
-        const visible = fields(event,eventFields);
+        const visible = anonymousGift(fields(event,eventFields));
         if (['member_joined','member_left','member_kicked','host_changed'].includes(event.event)) {
             const player = participants.find(p => p.user_id === event.user_id);
             if (player) visible.seat = player.seat;
@@ -74,6 +78,7 @@ export function visibleHistory(rows: HistoryEntry[], search = '', participants: 
                 || Array.isArray(event.votes) && event.votes.some(v=>object(v) && (v.seat===n || v.target===n));
         }
         if (window) return event.window_id === window[1] || event.observed_window === window[1];
+        if (event.kind === 'skill_received' && (search === '受赠' || skills[event.skill as SkillId]?.name.includes(search))) return true;
         return !search || [event.text,event.event,event.channel,event.skill,event.selected_skill,event.kind].some(value=>typeof value==='string' && value.includes(search));
     });
 }
@@ -148,6 +153,102 @@ function publicTable(board: Board) {
     return {speaker:board.speaker,speech:board.speech,sheriff:board.sheriff,badgeDiscarded:board.badge_discarded,
         candidates:board.candidates,vote:board.vote,bearRoared:board.bear_roared};
 }
+// A missed duel resumes the same round with a new order starting at the interrupted seat.
+function beforeSpeechResumed(board: Board, events: Fields[], firstWindow: string) {
+    const turns: {id: string; seat: number}[] = [];
+    const start = events.findIndex(e => e.event === 'window_opened' && e.window_id === firstWindow);
+    for (let i = start - 1; i >= 0; i--) {
+        const event = events[i];
+        if (BigInt.asUintN(64,BigInt(String(event.seq))+1n) !== BigInt(String(events[i+1].seq))) break;
+        if (event.event === 'vote_result' && event.result === 'pk') return {turns:turns.reverse(), knownStart:true};
+        if (event.event !== 'window_opened') continue;
+        if (event.phase === board.phase && event.day === board.day && event.night === board.night && typeof event.speaker === 'number') {
+            turns.push({id:String(event.window_id),seat:event.speaker});
+        } else if (event.day !== board.day || event.night !== board.night ||
+            !['last_words','death_skill','badge_transfer'].includes(String(event.phase))) {
+            return {turns:turns.reverse(), knownStart:true};
+        }
+    }
+    return {turns:turns.reverse(), knownStart:false};
+}
+function speechProgress(board: Board, speech: NonNullable<Board['speech']>, history: Memory[], historyGap: boolean) {
+    if (board.phase === 'last_words') return '轮到你留遗言。';
+    const events = history.filter(row => row.source === 'public').map(row => row.event);
+    const firstWindow = BigInt(board.window_id) - BigInt(speech.index);
+    const canResume = board.phase === 'day_speech' || (board.phase === 'tie_speech' && board.vote?.kind === 'exile');
+    const before = canResume ? beforeSpeechResumed(board,events,String(firstWindow)) : {turns:[], knownStart:true};
+    const prefixUnknown = !before.knownStart && board.configuration.deck.knight > 0;
+    const current = speech.order.slice(0,speech.index+1).map((seat,i) => ({
+        id:String(firstWindow + BigInt(i)), seat,
+    }));
+    const windows = [...before.turns,...current].map(({id,seat}) => ({
+        id, seat, spoke:false, complete:false,
+    }));
+    const byId = new Map(windows.map(window => [window.id,window]));
+    let open: typeof windows[number] | undefined;
+    let lastSeq: bigint | undefined;
+    for (const event of events) {
+        const seq = BigInt(String(event.seq));
+        if (lastSeq === undefined || BigInt.asUintN(64,lastSeq+1n) !== seq) open = undefined;
+        lastSeq = seq;
+        if (event.event === 'window_opened') {
+            const window = byId.get(String(event.window_id));
+            const matches = window && event.speaker === window.seat && event.phase === board.phase &&
+                event.day === board.day && event.night === board.night;
+            if (open) open.complete = true;
+            open = matches ? window : undefined;
+        } else if (event.event === 'chat' && event.channel === 'game') {
+            const window = byId.get(String(event.window_id));
+            if (window && window.seat === event.seat) window.spoke = true;
+        }
+    }
+    // With a truncated prefix the first visible speaker may already have spoken before the duel.
+    if (prefixUnknown) windows[0].complete = false;
+    const order = [...new Set([...before.turns.map(w => w.seat), ...speech.order])];
+    const index = order.indexOf(speech.current);
+    const prior = order.slice(0,index).map(seat => {
+        const parts = windows.filter(w => w.seat === seat);
+        return {seat, spoke:parts.some(w => w.spoke), complete:parts.every(w => w.complete)};
+    });
+    const skipped = prior.filter(w => w.complete && !w.spoke).map(w => w.seat);
+    const seats = (group: number[]) => group.map(seat => seat + ' 号').join('、');
+    const gapNote = historyGap || prefixUnknown || prior.some(w => !w.complete) ? '（记录不全）' : '';
+    const past = skipped.length ? `已空过：${seats(skipped)}${gapNote}。` :
+        prefixUnknown || prior.some(w => !w.complete && !w.spoke) ? '空过情况记录不全。' : `无人空过${gapNote}。`;
+    const remaining = order.slice(index+1);
+    const scope = prefixUnknown ? '当前可见发言顺序' : '本轮发言顺序';
+    const sequence = order.map(seat => seat + ' 号').join(' → ');
+    let task = `${scope}为 ${sequence}。你是第 ${index + 1} 位，共 ${order.length} 位。` + past;
+    task += remaining.length ? `后续可发言：${seats(remaining)}。` : '后续无人发言。';
+    if (speech.next === null && board.sheriff === speech.current)
+        task += '你是最后一位发言的警长。请在发言中归票，说出建议投给哪一席以及理由。';
+    return task;
+}
+function deckGuide(deck: Board['configuration']['deck']) {
+    const inPlay = (Object.keys(roles) as RoleId[]).filter(role => deck[role] > 0);
+    const roleRules = inPlay.map(role => ({
+        role, name:roles[role].name, summary:roleGuide[role].summary, nativeSkills:nativeSkills[role],
+    }));
+    const skillIds = new Set(roleRules.flatMap(entry => [...entry.nativeSkills]));
+    return {roles:roleRules, skills:Object.fromEntries(Array.from(skillIds, id => [id, skills[id]]))};
+}
+function wolfTactics({deck, rules}: Board['configuration']) {
+    const claims = [];
+    if (deck.seer > 0) claims.push('冒充普通预言家，编报对一席的查验，说明给谁发金水或查杀');
+    if (deck.awakened_seer > 0) claims.push('冒充觉醒预言家，编报同验的两席及这组是否含狼');
+    const publicAlly = claims.length ? '你判断的真预言家或其他好人' : '你判断的好人';
+    const tactics = [
+        '冲锋时，在公开发言中为狼队友站边，投票配合他的主张，用桌上的发言或票型解释理由。',
+        '潜水时，少带节奏，轮到自己发言就简短交代判断和投票倾向。',
+        `倒钩时，公开支持${publicAlly}。必要时质疑狼队友或投他出局，争取好人信任。`,
+    ];
+    if (claims.length) {
+        let claim = '悍跳时可以' + claims.join('，也可以') + '。后续发言要和先前报过的查验一致。';
+        if (rules.sheriff) claim += '上警争警徽时可以报警徽流，说清下一夜准备验谁，以及不同查验结果下分别把警徽交给谁。';
+        tactics.push(claim);
+    }
+    return tactics;
+}
 export function decisionBasis(pair: Pair, rows: HistoryEntry[]) {
     const board=pair.room.current_game!;
     const evidence = rows.filter(({event}) => {
@@ -163,7 +264,7 @@ export function decisionBasis(pair: Pair, rows: HistoryEntry[]) {
 
 const tasks: Record<string,string> = {
     vote:'从 candidates 选一席放入 targets，允许 null 时可用空数组弃权',
-    game_chat:'text 会原样送给频道里的玩家。用玩家听得懂的座号和当时说的话表达观点，把行动私记留给自己。',
+    game_chat:'text 会原样送给频道里的玩家。建议用自己的话先说判断或提议，再从本局选一条关键依据，讲清它为什么支持你的看法。线索不足时，可以直接追问影响判断的疑点。省去寒暄和逐席复盘。',
     end_speech:'交回发言权', pass:'放弃本窗剩余技能', use_skill:'按实例的候选、数量和协助者选座',
     decision:'用 choice 答复本项邀请或裁定，按需选 targets',
     sheriff_candidacy:'choice 填 "true" 上警或 "false" 不上警／退水，曾上警者退水后仍无警选票',
@@ -175,6 +276,7 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
     page = recall ? recallPage(rows,recall,undefined,recalledSnapshots,pair.room.current_game!.participants) : undefined) {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
+    const isWolf = hand.faction === 2;
     const mayWithdraw = (board.phase === 'sheriff_speech' || (board.phase === 'tie_speech' && board.vote?.kind === 'sheriff')) &&
         actions.some(a => a.action === 'sheriff_candidacy' && a.standing?.includes(false));
     const role = hand.role as RoleId;
@@ -195,20 +297,23 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
     const ownSkills = Array.isArray(hand.skills) ? hand.skills.filter(object).map(instance => {
         const skill = skills[instance.skill as SkillId];
         return {
-            ...fields(instance,['skill_instance_id','skill','source','remaining','used_targets','previous_targets','last_used_night','enhanced']),
+            ...fields(anonymousGift(instance),['skill_instance_id','skill','source','remaining','used_targets','previous_targets','last_used_night','enhanced']),
             name:skill?.name, trigger:skill?.trigger, rule:skill?.effect,
         };
     }) : [];
     return JSON.stringify({
-        task:discussion ? '现在有时间先和互认狼队友交流。首先发言时提出一个候选刀口和依据；收到队友提议时回应具体内容，可以提出不同目标。wait 表示跳过讨论，之后独立投刀。' :
-            '根据自己收到的报告和各席说过的原话寻找矛盾，判断是否修正上次立场。狼刀结合队友实际发言和已投目标选择；邀请按 decision_id 分别答复。上警后可以争取警徽、回应质疑，听到新证据也可正式退水。',
-        evidenceGuide:'public 与 private 的 seq 编号仅用于本人回查。chat 是具名玩家主张。私有知识中，skill_choice 记录你提交的技能和原选座号，实际效果可能受换位、反射或保护影响。witch_wounds 是当时获知的刀口，空数组表示空刀。cooperative_poison_result 是协作是否获批。查验记录中的座号是原先选的目标。可以报查验、引用原话、修正判断。发言时用大家在桌上听到的阶段和座号定位。例如，若记录确实如此，可以说「警上 5 号先说 4 号是好人，后来又说要压 4 号。我想听 5 号解释为什么改口。」示例不是本局证据。',
-        objective, roleRule:roleGuide[role]?.summary, referencePlay:roleGuide[role]?.play, configuration: board.configuration, roster,
+        task:discussion ? '现在有时间先和互认狼队友交流。首先发言时提出一个候选刀口和依据，收到队友提议时回应具体内容，也可以提出不同目标。wait 表示跳过讨论，之后独立投刀。' :
+            '根据自己收到的报告和各席说过的原话寻找矛盾，判断是否修正上次立场。邀请按 decision_id 分别答复。上警后可以争取警徽、回应质疑，听到新证据也可正式退水。',
+        evidenceGuide:'deckGuide 是本局公开牌组的角色和原生技能说明，具体座位身份要从本席可见的证据判断。public 与 private 的 seq 编号仅用于本人回查。chat 是具名玩家主张。私有知识中，skill_received 表示你已收到匿名赠予的一次性技能，可用「受赠」、技能名或窗口回查。skill_choice 记录你提交的技能和原选座号，实际效果可能受换位、反射或保护影响。witch_wounds 是当时获知的刀口，空数组表示空刀。cooperative_poison_result 是协作是否获批。查验记录中的座号是原先选的目标。',
+        objective, roleRule:roleGuide[role]?.summary, referencePlay:roleGuide[role]?.play, configuration: board.configuration,
+        wolfTactics:isWolf ? wolfTactics(board.configuration) : undefined,
+        deckGuide:deckGuide(board.configuration.deck), roster,
         electionRule: board.configuration.rules.sheriff ? electionExplosionRule(board.configuration.rules.sheriff_badge_explosion) : '本局未启用警长，没有警徽可吞。',
         discussionTargets:discussion ? actionsFor(pair).find(a=>a.skill==='wolf_attack')?.candidates : undefined,
         clock:{day:board.day,night:board.night,phase:board.phase,step:board.night_step,window:board.window_id,remainingMs:Math.max(0,Math.round(remaining))},
         public:publicTable(board),
-        private:{...fields(hand,handFields),skills:ownSkills}, chat:pair.self.chat, history, historyGap:gap, priorChoices,
+        private:{...fields(hand,handFields),skills:ownSkills,knowledge:hand.knowledge?.map(anonymousGift),submitted:hand.submitted?.map(anonymousGift)},
+        chat:pair.self.chat, history, historyGap:gap, priorChoices,
         observedWindowGuide:'死亡与翻牌的 observed_window 是公开播报前最近一次连续可见的开窗；null 表示归属未知。警选的 added、removed 是本席观察到的名单差异，离开名单的原因可能未知。',
         recalled:page?.entries, recalledSnapshots:page?.snapshots ?? recalledSnapshots,
         recallPage:page ? {query:recall,hasEarlier:!!page.next,nextBefore:page.next} : undefined, feedback:feedback || undefined,
@@ -219,15 +324,20 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
             if (mayWithdraw && a.action === 'end_speech')
                 task = '结束本轮发言并保留候选资格。若决定退水，请选择 sheriff_candidacy。';
             if (a.action === 'game_chat' && a.channel === 'game' && board.speech?.current === hand.seat) {
-                const { order, index, next } = board.speech;
-                const seats = order.map(seat => seat + ' 号').join(' → ');
-                task += `本轮发言顺序为 ${seats}。你是第 ${index + 1} 位，共 ${order.length} 位。`;
-                if (next === null && board.sheriff === hand.seat)
-                    task += '你是最后一位发言的警长。请在发言中归票，说出建议投给哪一席以及理由。';
+                task += speechProgress(board,board.speech,all,gap);
             }
-            if (a.channel === 'game' && hand.faction === 2)
-                task += '全桌都听得到。考虑伪装和争取信任，用公开线索为立场找依据；只有你有意暴露狼身份时才披露夜聊、队友或未公布的刀口。';
-            return {option,...a,task,key:actionKey(a)};
+            if (isWolf && a.channel === 'faction')
+                task += '和互认队友夜聊时可以只谈刀口，也可以商量白天谁负责哪种战术。收到提议后可以认领分工或提出调整。';
+            if (isWolf && a.channel === 'game')
+                task += '全桌都听得到。考虑伪装和争取信任。若夜里已有分工，就用你对外声称的身份发言，用公开线索解释立场。只有你有意暴露狼身份时才披露夜聊、队友或未公布的刀口。';
+            if (isWolf && a.action === 'use_skill') {
+                if (a.skill === 'wolf_attack') task += '。结合队友实际发言和已投目标选择刀口。';
+                if (a.skill === 'self_destruct')
+                    task += '。通常保留自爆。结合你听到的发言、可见票型和公开发言顺序判断。只有当你的狼身份已经暴露，而且继续让后面的好人发言会对狼队不利时，才考虑自爆打断。仅仅被质疑，或后面已经无人发言时，继续行动或等待。';
+                if (a.skill === 'self_destruct_attack')
+                    task += '。若从发言和票型判断某席是值得带走的关键神职，可以主动自爆带人，在候选中指定该席。';
+            }
+            return {option,...anonymousGift(a),task,key:actionKey(a)};
         }),
     });
 }

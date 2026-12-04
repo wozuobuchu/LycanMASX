@@ -4,7 +4,11 @@
     import type { Session } from './session.svelte';
     import ActionReceipt from './ActionReceipt.svelte';
 
-    let { profile, session }: {profile: Profile; session: Session} = $props();
+    import { providers, effortLabel } from '../ai/providers';
+    import { playerAvatarHref } from '../data/game-art';
+    import GameGlyph from './GameGlyph.svelte';
+
+    let { profile, session, repair }: {profile: Profile; session: Session; repair: (id: string) => void} = $props();
     let bot = $derived(hosted.get(profile.id));
     let s = $derived(bot?.session);
     let pair = $derived(s?.pair);
@@ -23,7 +27,8 @@
             if (s && !s.online && !bot?.busy) return '已断线';
             return '未入房';
         }
-        const parts = ['房间 '+s.bound, pair ? pair.self.seat === null ? '观战' : pair.self.seat+' 号席' : '正在同步席位'];
+        const parts = [pair ? pair.self.seat === null ? '观战' : pair.self.seat+' 号席' : '正在同步席位'];
+        if (s.bound !== session.bound || s.endpoint !== session.endpoint) parts.unshift('房间 '+s.bound);
         if (pair && pair.self.seat !== null && !pair.room.running) parts.push(isReady(pair) ? '已准备' : '未准备');
         if (!s.online) parts.push(s.connecting ? '正在重连' : '已断线');
         else if (bot && (bot.blocked || pair?.room.running)) parts.push(bot.status);
@@ -50,22 +55,31 @@
     }
 </script>
 
-<li>
+<li class:attention={bot?.blocked || report || (s && !s.online && !s.connecting)}>
     <div class="identity">
         <label class="ai-check">
             <input type="checkbox" aria-label={'选择 '+profile.nickname} checked={checked.has(profile.id)} disabled={dispatch.running}
                 onchange={e => e.currentTarget.checked ? checked.add(profile.id) : checked.delete(profile.id)} />
-            <span><strong>{profile.nickname}</strong><small>{profile.model}</small></span>
+            <svg class="portrait" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(profile.id,providers[profile.provider].avatar)} /></svg>
         </label>
+        <div class="description">
+            <div class="name"><strong>{profile.nickname}</strong>
+                <span class="state" class:ready={pair && s?.online && isReady(pair)} role="status">
+                    <GameGlyph size={14} name={bot?.blocked || report ? 'question' : s && !s.online ? 'offline' : pair && isReady(pair) ? 'ready' : s?.bound != null ? 'seated' : 'empty'} />{roomStatus}
+                </span>
+            </div>
+            <small>{profile.model} <span class="effort">思考 {effortLabel(profile.reasoningEffort)}</span></small>
+        </div>
         {#if s?.bound != null}
             <button class="row-toggle" aria-label={'管理 '+profile.nickname} aria-expanded={expanded}
-                onclick={() => { expanded = !expanded; confirming = null; }}>席位操作</button>
+                onclick={() => { expanded = !expanded; confirming = null; }}><GameGlyph name="more"/><span>席位操作</span></button>
         {/if}
     </div>
-    <p class="state" role="status">{roomStatus}</p>
     {#if report}<p class="result" role="status">{report}</p>{/if}
     {#if bot?.blocked && s?.online && pair && session.online && s.bound === session.bound && s.endpoint === session.endpoint}
-        <div class="ai-actions"><button disabled={busy} onclick={() => { bot?.retry(session.endpoint,session.bound); reports.delete(profile.id); }}>
+        <div class="ai-actions">
+            {#if bot.blocked === 'model'}<button disabled={busy} onclick={() => repair(profile.id)}>编辑配置</button>{/if}
+            <button disabled={busy} onclick={() => { bot?.retry(session.endpoint,session.bound); reports.delete(profile.id); }}>
             {bot.blocked === 'room' ? '在本房重新启用' : '重试模型连接'}
         </button></div>
     {/if}
@@ -91,13 +105,31 @@
 </li>
 
 <style>
-    li { min-width:0; padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
-    .identity { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    .identity label { min-width:0; cursor:pointer; }
-    small { display:block; color:var(--muted); font-weight:400; }
-    .row-toggle { flex:none; padding:6px 2px; background:transparent; color:var(--accent); border:0; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
-    .state,.result { margin:4px 0 0 25px; font-size:13px; }
-    .state { color:var(--muted); }
+    li { min-width:0; padding:10px 12px; margin:0 0 6px; border:1px solid var(--line); border-radius:6px; background:var(--paper); overflow-wrap:anywhere; }
+    li:has(input:checked) { border-color:var(--accent); box-shadow:inset 3px 0 var(--accent); }
+    .attention { border-color:#a27651; }
+    .identity { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; }
+    .identity label { cursor:pointer; }
+    .portrait { width:38px; height:38px; } .description { min-width:0; }
+    .name { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; } strong { font-size:16px; }
+    small { display:block; margin-top:3px; color:var(--muted); font-size:13px; }
+    .effort { white-space:nowrap; }
+    .row-toggle { display:inline-flex; gap:5px; align-items:center; justify-content:center; min-height:40px; padding:4px 8px;
+        border:1px solid transparent; border-radius:4px; color:var(--plum); background:none; font-size:13px; }
+    .row-toggle:hover,.row-toggle[aria-expanded="true"] { border-color:var(--line); background:var(--soft); }
+    .state { display:inline-flex; gap:4px; align-items:center; padding:2px 6px; background:var(--raised); border-radius:4px;
+        color:var(--muted); font-size:12px; }
+    .state.ready { color:#355f4b; background:#e3ede4; } .result { margin:6px 0; color:#7d4d2e; font-size:13px; }
+    @container (max-width:380px) {
+        li { padding:8px 6px; } .portrait { width:25px; height:25px; }
+        .identity { gap:6px; } .identity label { gap:4px; } .row-toggle { min-width:32px; padding:3px; }
+        .row-toggle span { display:none; }
+    }
+    @container (max-width:250px) {
+        .identity { position:relative; grid-template-columns:auto minmax(0,1fr); align-items:start; }
+        .identity label { min-height:26px; } .name strong { width:100%; padding-right:32px; }
+        .row-toggle { position:absolute; top:-5px; right:0; }
+    }
     .details { padding-top:8px; align-items:end; }
     .details span { width:100%; font-size:14px; }
 </style>
