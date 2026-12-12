@@ -14,13 +14,13 @@ LycanMASX 是一个可以自己架服的网页版狼人杀。玩家打开同一�
 | 邀请其他人联机 | [公网部署](#deploy) → [其他玩家连接](#join) |
 | 学会玩第一局 | [建房、选座与发牌](#first-game) → [昼夜流程与胜负](#rules) → [界面各模块](#interface) |
 | 当房主或给 AI 安排座位 | [预设配牌与自定义房规](#decks) → [AI 管理与入房](#ai) |
-| 维护服务器或了解授权 | [启停服务与开机自启](#deploy-service) · [更新已部署的版本](#deploy-update) · [注册管理员](#admin) · [测试、日志与项目文档](#development) · [版权与开源许可](#license) |
+| 维护服务器 | [启停与开机自启](#deploy-service) · [更新版本](#deploy-update) · [注册管理员](#admin) |
+| 查规则或读代码 | [配牌与裁定](src_backend/src/GAME_LOGIC/RULES.md) · [对局引擎](src_backend/src/GAME_LOGIC/ENGINE.md) · [通信协议](src_backend/BACKEND_PROTOCOL.md) |
+| 参与开发 | [测试与日志](#development) · [后端开发](src_backend/DEVELOPMENT.md) · [前端开发](src_frontend/DEVELOPMENT.md) · [重构路线](src_backend/REFACTORING.md) · [开源许可](#license) |
 
 ## 部署教程
 
 <a name="setup"></a>
-<a name="后端开发环境"></a>
-<a name="前端开发环境"></a>
 
 ### 1. 准备工具与下载依赖
 
@@ -32,7 +32,7 @@ LycanMASX 是一个可以自己架服的网页版狼人杀。玩家打开同一�
 | Linux | Git、CMake 3.21+、Ninja、支持 C++20 的 GCC 或 Clang，以及 vcpkg 所需的系统构建工具 |
 | macOS | Xcode Command Line Tools、Git、CMake 3.21+、Ninja，以及 vcpkg 所需的系统构建工具 |
 
-三个平台都可使用 Node.js 24 构建前端。仓库的 `packageManager` 当前指定 `pnpm@11.25.0`，安装好 Node.js 后可运行 `npm install --global pnpm@11.25.0`。Linux 和 macOS 的依赖还涉及 Perl、pkg-config、autoconf 等工具，完整清单见[后端环境依赖](src_backend/README.md#环境依赖)。[前端版本要求](src_frontend/package.json)
+三个平台都可使用 Node.js 24 构建前端。仓库的 `packageManager` 当前指定 `pnpm@11.25.0`，安装好 Node.js 后可运行 `npm install --global pnpm@11.25.0`。Linux 和 macOS 的依赖还涉及 Perl、pkg-config、autoconf 等工具，完整清单见[后端环境依赖](src_backend/DEVELOPMENT.md#环境依赖)。[前端版本要求](src_frontend/package.json)
 
 **Windows（PowerShell）**
 
@@ -86,8 +86,6 @@ bash ./src_frontend/scripts/download-env.sh
 | `Profile 1` | `./src_frontend/scripts/clear-recordings.ps1 -ProfileDirectory 'Profile 1'` | `bash ./src_frontend/scripts/clear-recordings.sh --profile-directory 'Profile 1'` |
 
 配置目录名见 `edge://version` 的“配置文件路径”。默认使用 `http://127.0.0.1:5173`，服务未启动时脚本会启动本地前端。使用其他本地前端地址时，先启动该工作区的开发服务，再用 `-Origin`（Bash 为 `--origin`）指定实际试玩地址。若终端提示录像库被占用，请保持清理页打开，关闭持有录像连接的游戏标签页。命令会等到 Edge 返回清理结果。
-
-验证清理命令时，可在有桌面环境的机器上进入 `src_frontend/`，运行 `node --run test:recordings`。测试使用隔离的 Edge 配置和虚构录像，其中一项会持续占用录像库 91 秒。
 
 <details>
 <summary>Windows 执行策略与脚本返回值</summary>
@@ -288,21 +286,17 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 
 ### 5. AI 管理与入房
 
-当前支持 **OpenAI、DeepSeek、Qwen 和小米 MiMo**。每份配置代表一名可调度的 AI 玩家。模型请求由托管席位的浏览器直接发往对应厂商，使用该配置的 API Key，费用按所用厂商和模型计取。纯真人房间可以直接开局。
+支持 **OpenAI、DeepSeek、Qwen 和小米 MiMo**。浏览器直接向厂商发起请求，费用按所选模型计取。每份配置可托管一席。例如独自试玩六人明牌场时，给自己留一席，再为五名 AI 分别建立配置，取不同昵称方便辨认。
 
-例如你想独自试玩六人明牌场，可以自己坐一席，再为另外五席各建一份配置。为每席取不同的昵称，开局后就能区分谁在发言。OpenAI 使用 Responses API，DeepSeek、Qwen 和小米 MiMo 使用 Chat Completions API，选择的模型须支持工具调用。Qwen 使用国内千问 AI 平台的按量付费 Key，小米 MiMo 使用小米 MiMo 开放平台的按量付费 Key。
-
-新版首次打开 AI 管理时会清空当前站点的旧 AI 配置及密钥，升级后请重新添加。游戏录像和登录身份保存在各自的存储中。
-
-1. **建立配置。** 打开「AI 配置」→「新增 AI」，填写昵称、厂商、模型和 Key，选择思考强度。Qwen 默认模型为 `qwen3.8-flash`，小米 MiMo 默认模型为 `mimo-v2.6-flash`。两者均可修改模型名，思考默认「关」，可选「开」。DeepSeek 默认「关」，也可选 `low`。OpenAI 默认 `low`，也可选 `medium`。默认的「本机保存」会把配置和 Key 明文存进当前浏览器的 IndexedDB。共用设备可选「仅当前页面」。复制配置会沿用模型与强度，切换厂商后须重新填写 Key。
-2. **测试模型。** 在配置名单中点选 AI，点击「测试联通」，浏览器会按所选强度发起一次工具调用。公网开桌时可从实际游戏域名测试。四家厂商的对局推理都可以一次返回多个行动。前端逐项确认，交棒排在最后。工具会忽略额外参数，缺少必填参数时反馈具体字段。失败时在下一次决策说明已完成和未执行的行动。每席每窗最多请求 10 次。最后 8 秒内，本窗首个请求仍可行动。成功回查、单独记笔记，或仍有游戏行动待办时成功私聊、等待队友，可预留一次后续请求。剩余时间 ≤ 8 秒时，排队中的纠错或替换请求会撤销，已发出的请求仍按当前窗口和权限处理。刷新后重新托管同一席位会恢复本窗次数、未使用的预留和最近一次回查的分页位置，后续请求仍计入 10 次上限。最后一次机会只提供游戏行动，旁听席仍可选择等待。第 10 次请求若仍需投刀或答复邀请，工具列表会省去私聊。在 `src_frontend/` 显式运行 `node --run test:live -- --parallel` 可用四家真实 API 各验证一次同回复发言与交棒。
-
-   **`wait`、`end_speak` 和 `pass` 不限批数，其余工具每席每窗每类各有 2 批。** 同一次模型回复中，一个受限类别无论包含多少次合法调用，都只占 1 批。回查、笔记写入、公开发言、阵营聊天、协作聊天分别计批。追加和更新笔记共用笔记额度，多个协作频道共用协作聊天额度。各技能实例共用技能额度，各邀请共用答复额度，其他受限行动按工具分别计批。例如一条回复查 3 次、写 3 条笔记、发 3 条公开消息，各用 1 批，仍可同批交棒。每轮显示受限类别的剩余批数，用完的类别从下轮菜单移除。投票、报名、技能等仍按当前游戏权限逐项确认，交棒最后执行。有效回查即使没有命中也计批，笔记在首条成功写入时计批。笔记本最多 16 条，每条最多 200 个 Unicode 码点，满时仍可更新。同窗刷新或重新托管会恢复剩余额度，换窗后各受限类别重新获得 2 批。
-   托管席按当前权限和剩余批数判断可用的游戏行动。如果只剩 `end_speak`（交棒）或 `pass`（放弃剩余技能），前端会直接提交，录像记为自动行动。回查、笔记和等待都不会延迟这一步，也无需再请求模型。
-   旁听席调用 `wait` 后会等到出现新情况再决策，同一窗可以多次等待。每次实际请求模型都计入该席每窗 10 次的总上限。
+1. **建立配置。** 打开「AI 配置」→「新增 AI」，填写昵称、厂商、支持工具调用的模型和 API Key，选择思考强度。Qwen 使用国内千问 AI 平台的按量付费 Key，小米 MiMo 使用小米 MiMo 开放平台的按量付费 Key。切换厂商需重新填写 Key。
+2. **测试模型。** 选中配置，点「测试联通」，浏览器会按所选强度发起一次工具调用。公网开桌时建议从实际游戏域名测试。
 3. **拉进当前房间。** 真人先创建或进入目标房间，再打开「房间调度」，勾选需要的 AI 或「全选」，点「拉入当前房间」。此时 AI 在观战席，尚未占用游玩席。
 4. **入座并准备。** 底部两个按钮的数字显示各自可操作的 AI 数量。点「入座并准备」，AI 会依次占用空席并准备。已经入座的 AI 会在原位准备。若要指定座号，展开对应行的「席位操作」。确认每个游玩席都显示已准备，由房主点「开始发牌」。
 5. **保持托管。** 收起 AI 侧栏后可以正常玩自己的席位，托管标签页须保持打开。遇到认证、余额或模型名称错误时，查看对应行的提示，点该行的「编辑配置」修正，再回到「房间调度」点「重试模型连接」。托管中使用启动时的配置。局中主动让 AI 离房会按离场出局处理。
+
+**密钥保存在托管设备上。** 默认的「本机保存」会把 Key 明文写入当前浏览器的 IndexedDB，共用设备可选「仅当前页面」。从 AI 配置库 v1 或 v2 升级到 v3 时会清空旧配置和密钥，需要重新添加。游戏录像和登录身份分开保存。
+
+AI 达到连续失败或调用次数上限时，前端会按当前权限自动处理。只剩交棒、放弃可选技能这类操作时，前端也会直接提交。具体限制见[托管与重试规则](src_frontend/DEVELOPMENT.md#为什么这一席没有再请求模型)。
 
 <p align="center">
   <img src="docs/images/ai-room.png" width="680" alt="房间调度面板中，三名 AI 已进房，两名已入座准备，另一名仍在观战席。">
@@ -310,40 +304,20 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 </p>
 
 <a name="development"></a>
-<a name="前端复测"></a>
-<a name="阶段-1-复测"></a>
 
-## 测试、日志与项目文档
+## 测试与日志
 
-先显式编译 Release，再运行普通测试。后端使用 CTest 检验已有产物，前端普通测试需要本机安装 Microsoft Edge。普通测试使用本地模拟的模型响应。需要验证真实厂商账户时，单独运行 AI 实连测试，该入口会发送付费请求。
+先[编译 Release](#build)，再从仓库根目录运行测试。后端使用 CTest，前端浏览器测试需要 Microsoft Edge。普通测试使用本地模拟响应，不读取真实模型密钥。
 
 | 操作 | Windows PowerShell | Linux / macOS Bash |
 | --- | --- | --- |
 | 后端普通测试 | `./src_backend/scripts/test-release.ps1` | `bash ./src_backend/scripts/test-release.sh` |
+| 后端完整测试 | `./src_backend/scripts/test-release.ps1 release-full` | `bash ./src_backend/scripts/test-release.sh release-full` |
 | 前端普通测试 | `./src_frontend/scripts/test-release.ps1` | `bash ./src_frontend/scripts/test-release.sh` |
-| AI 真实 API 测试（可选） | `./src_frontend/scripts/test-ai-live.ps1` | `bash ./src_frontend/scripts/test-ai-live.sh` |
-| 仅测 Qwen，分别验证思考关和开 | `./src_frontend/scripts/test-ai-live.ps1 --provider qwen` | `bash ./src_frontend/scripts/test-ai-live.sh --provider qwen` |
-| 仅测小米 MiMo，分别验证思考关和开 | `./src_frontend/scripts/test-ai-live.ps1 --provider xiaomi` | `bash ./src_frontend/scripts/test-ai-live.sh --provider xiaomi` |
 
-<details>
-<summary>展开查看日志、连接恢复与联调入口</summary>
-
-| 需要排查的事情 | 查看位置或操作 |
-| --- | --- |
-| 启动失败或端口占用 | 本机脚本启动的实例查看对应工程 `build/run/windows/` 或 `build/run/unix/` 下的 `stdout.log`、`stderr.log`。公网 systemd 服务的状态与日志见[日常启停与开机自启](#deploy-service)。 |
-| 玩家掉线 | 游戏服首次发现断线后默认保留身份及席位 60 秒，局内倒计时继续。主动注销会撤销身份，服务重启会清空内存中的房间和临时身份。 |
-| 整局联调 | 构建前后端 Release 后，在 `src_frontend/` 下运行 `node --run test:game`。只跑板型整局可用 `node --run test:matches`，只跑恢复用例可用 `node --run test:recovery`。 |
-| 真实 AI 连通测试 | 默认实测 DeepSeek 和 OpenAI，在 `src_frontend/apikey/` 下各放一个文件，文件名含对应厂商名，每个文件只放一行 Key。单测 Qwen 使用 `testkey_qwen.txt`，单测小米 MiMo 使用 `testkey_xiaomi.txt`。也可在 `src_frontend/` 下运行 `node --run test:live -- --provider xiaomi`，将 `xiaomi` 换为 `qwen` 即测千问。两档思考模式各验证一次工具回显和一次模拟投票。 |
-
-</details>
-
-| 深入阅读 | 内容 |
-| --- | --- |
-| [游戏规则](src_backend/src/GAME_LOGIC/RULES.md) | 完整牌表、技能表、行动窗口、出局连锁和特殊判胜 |
-| [后端工程手册](src_backend/README.md) | 平台工具链、vcpkg、编译与 CTest |
-| [后端通信协议](src_backend/BACKEND_PROTOCOL.md) | 客户端接入、身份恢复、房间命令与事件 |
-| [前端实现与验证记录](src_frontend/FRONTEND_PLAN.md) | Svelte 客户端、牌桌交互、浏览器测试和已实现范围 |
-| [前端环境变量示例](src_frontend/.env.example) | 默认游戏服务器、请求超时和重试次数 |
+- **扩展验证**见[后端测试与性能测量](src_backend/DEVELOPMENT.md#测试)、[前端联调和图鉴校验](src_frontend/DEVELOPMENT.md#测试)。[厂商实连测试](src_frontend/DEVELOPMENT.md#可选的厂商实连)需单独运行，会产生付费请求。
+- **本机启动失败**时查看对应工程 `build/run/windows/` 或 `build/run/unix/` 下的 `stdout.log`、`stderr.log`。公网部署查看[服务状态和日志](#deploy-service)。
+- **玩家掉线**后，服务端从首次发现断线起默认保留身份和席位 60 秒，倒计时继续。主动注销会撤销身份，重启游戏服会清空内存中的房间与临时身份。
 
 <a name="license"></a>
 

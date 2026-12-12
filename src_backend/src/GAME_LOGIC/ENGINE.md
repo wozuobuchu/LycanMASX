@@ -1,12 +1,14 @@
-# 游戏逻辑模块
+# GAME 对局引擎阅读指南
 
 规则核心使用 C++20，在所属房间的 worker 上处理对局。房间适配器接收玩家命令并发布结算结果。真人与 LLM 共用接入接口，界面、语音和模型推理由外部程序负责。
 
 玩法见[房间与开局](RULES.md#入座准备与离场)、[模板配牌](RULES.md#配牌)、[全牌表](RULES.md#全牌表)和[全技能表](RULES.md#全技能表)。按玩家可响应顺序查阅[夜间窗口](RULES.md#夜间行动窗口按玩家响应顺序)或[白天窗口](RULES.md#白天行动窗口按玩家响应顺序)。
 
+按问题查找：[命令校验](#从一条命令读懂对局) · [昼夜切换](#昼夜与死亡响应) · [技能队列](#技能与被动的顺序) · [三个场景](#沿着三个场景跟代码) · [状态的有效期](#查状态时先看什么时候清理) · [故障定位](#故障定位) · [回归验证](#回归验证)
+
 ## 从一条命令读懂对局
 
-先在 [`Game::process_command()`](game.cpp) 打断点，看 `command.actor`、`command.window_id` 和 `command.action`。跟到 [`run_until_waiting()`](rules/flow.cpp) 后，单步观察 `step_`。**每执行一个阶段，只需看它返回的下一步，再回到同一个 `switch`。** `phase()` 是客户端看到的阶段，`step_` 是服务端正在做的工作。例如客户端仍在警上发言时，引擎可能正在处理自爆引发的黎明结算。
+先在 [`Game::process_command()`](game.cpp) 打断点，看 `command.actor`、`command.window_id` 和 `command.action`。跟到 [`run_until_waiting()`](rules/flow.cpp) 后，单步观察 `step_`。**每执行一个步骤，只需看它返回的下一步，再回到同一个 `switch`。** `phase()` 是客户端看到的阶段，`step_` 是服务端正在做的工作。例如客户端仍在警上发言时，引擎可能正在处理自爆引发的黎明结算。
 
 ### 第一遍的阅读顺序
 
@@ -201,10 +203,10 @@ sequenceDiagram
 
 ### 配置、身份与私有知识
 
-- `TemplateKey` 以模板 ID 和人数定位预设。`GameDefinition` 包含角色、阵营、技能注册表及 `GameTemplate`。后者以 `RoleCount` 表达重复牌，以 `SkillOverride` 表达角色技能参数，以 `RuleDefinition` 保存时限、平票、亮牌、胜利和模板特例。房间接受完整牌组和已支持的房规，推导夜窗和咒狐胜利条件，整份校验通过才替换原配置。开局复制可信调用方自建的注册表和覆盖参数，内置注册表可只读共享。客户端可提交的配置字段见[房间配置协议](../GAME_SYNC/PROTOCOL.md#房间配置)。
+- `TemplateKey` 以模板 ID 和人数定位预设。`GameDefinition` 包含角色、阵营、技能注册表及 `GameTemplate`。后者以 `RoleCount` 表达重复牌，以 `SkillOverride` 表达角色技能参数，以 `RuleDefinition` 保存时限、平票、亮牌、胜利和模板特例。房间接受完整牌组和已支持的房规，推导夜窗和咒狐胜利条件，整份校验通过才替换原配置。开局复制可信调用方自建的注册表和覆盖参数，内置注册表可只读共享。客户端可提交的配置字段见[房间配置协议](../../BACKEND_PROTOCOL.md#configuration)。
 - `RoleDefinition` 组合初始阵营、屠边分组与原生技能，同一技能可供多种身份复用。模板、角色和技能的静态 key 与显示名引用程序期有效的不可变文本。新增身份或技能时，在对应枚举的 `SIZE` 之前追加，保留已有项的顺序。[角色标识](role_ids.hpp) · [技能标识](skill_ids.hpp)
 - `PlayerState` 分别保存原始牌、当前身份、展示身份、实际阵营、屠边分组和个人胜方。狼队互认、继承刀权、警徽和崇拜关系分别记录。生死有存活、待公布出局、延期出局、已出局四态，连接可用性单独记录。
-- `Knowledge` 按时间保留玩家提交的技能与原选目标、查验或身份报告、有权获知的药剂窗刀口（含空刀）和协作毒药整体裁定。联合查验只记录两席以及其中是否有狼。协作邀请记录目标与协助者，各人的具体答复留在决策状态中。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../GAME_SYNC/PROTOCOL.md)
+- `Knowledge` 按时间保留玩家提交的技能与原选目标、查验或身份报告、有权获知的药剂窗刀口（含空刀）和协作毒药整体裁定。联合查验只记录两席以及其中是否有狼。协作邀请记录目标与协助者，各人的具体答复留在决策状态中。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../../BACKEND_PROTOCOL.md#events)
 
 ### 技能实例与结算队列
 
@@ -233,92 +235,11 @@ sequenceDiagram
 2. 在所属 worker 上调用 `process_command()` 处理强类型命令，调用 `advance_time()` 处理到期窗口。房间通过 `set_availability()` 更新连接可用性，通过 `remove_members()` 批量处理永久离场，通过 `abort()` 终止对局。运行中的回调或分配失败按 `resource_failure` 终止。
 3. 局内文本经 `Game::process_chat()` 校验，`ChatResult` 返回错误或临时的 `ChatMessage` 值，其中包含文本、频道和固定容量的收件人 ID 数组。房间适配器核验成员资格，按发送时的受众投递，输出前再核验连接代次。公开快照与个人快照由 `game_sync::Projection` 分别构造，网络层只传递已裁剪的值。
 
-## 请求用法
+决斗或自爆已受理但未生效时，序号已使用，原窗口仍有效。协作回调主动终止对局后，保留终局原因，停止处理后续提议和窗口。客户端应以[私有快照中的行动](../../BACKEND_PROTOCOL.md#actions)为准。
 
-使用既有 `game_request` 包装，JSON 整体不超过 8192 字节。身份、权限和接收时间由会话／房间适配器提供，不接受客户端指定 actor。
+## 回归验证
 
-```json
-{"op":"game_request","data":{"action":"set_template","deck":{"werewolf":1,"villager":1,"seer":1,"hunter":1},"rules":{"victory":"eliminate_faction","sheriff":false,"sheriff_badge_explosion":"single","reveal_eliminated_roles":true,"public_ballots":true,"first_night_attacks":true,"first_night_charm":true,"witch_self_save":"forbidden","guard_and_save":"die"}}}
-{"op":"game_request","data":{"action":"sit","seat":0}}
-{"op":"game_request","data":{"action":"ready"}}
-{"op":"game_request","data":{"action":"start"}}
-```
-
-上例为四人自定义板，四个游玩席均已入座、在线并准备后，房主即可发送 `start`。准备期可执行 `set_template`、`sit`、`spectate`、`ready`、`unready`、`start`。字段按动作校验，未知字段会被拒绝。[房间配置协议](../GAME_SYNC/PROTOCOL.md#房间配置) · [开局条件](RULES.md#入座准备与离场)
-
-房内成员在准备期和对局中都可调用 `template_catalog` 和 `get_template`。这两项查询只传动作及可选的预设字段（仅 `get_template` 支持 `preset`）。
-
-玩家的局内行动命令必须携带 `game_id`、`window_id`、`sequence`，使用不带符号或多余前导零的十进制 **字符串** 表示 uint64。序号在本局内对每名玩家严格递增（首条可为 0），只有成功命令更新序号。`PlayerId`、`GameId`、`WindowId`、`DecisionId` 在核心中均为 `uint64_t`。`SeatId` 是零基 `uint8_t`，线上使用 JSON 整数，`MAX_PLAYERS` 为 16。收到时刻必须在当前窗口的 `[开始, 截止)` 内；即使已入队，已关闭窗口也不会回滚。
-
-```json
-{"op":"game_request","data":{"action":"use_skill","game_id":"0","window_id":"1","sequence":"0","skill_instance_id":"17","targets":[2]}}
-{"op":"game_request","data":{"action":"vote","game_id":"0","window_id":"8","sequence":"1","target":null}}
-```
-
-成功回执附带当前局号与窗口号。技能触发的翻牌通过公开 `card_revealed` 事件发布。动作描述、快照、分页和重连见[同步协议](../GAME_SYNC/PROTOCOL.md)。
-
-| 局内 action | 附加字段 | 含义 |
-| --- | --- | --- |
-| `use_skill` | `skill_instance_id`、`targets`，可选 `selected_skill`、`helpers`、`direction` | 按本人快照的 `actions` 提交实例、目标与可选参数 |
-| `vote` | `target` 座号或 null | 投票／弃票 |
-| `end_speech` | 无 | 结束本人当前发言或遗言 |
-| `pass` | 无 | 放弃本窗口剩余的可选夜间行动 |
-| `sheriff_candidacy` | `standing` 布尔值 | 参选／退水 |
-| `decision` | `decision_id` 十进制字符串、`choice`、`targets` | 按决策列出的 `choices` 和目标数答复。方向用 `clockwise`／`counterclockwise`，拒绝用 `reject` 和空目标数组 |
-
-`skill_instance_id` 随本人快照恢复。`source` 说明实例来源，仅用于展示。下例分别提交授予技能、单目标技能、协作邀请和独立答复。
-
-```json
-{"op":"game_request","data":{"action":"use_skill","game_id":"0","window_id":"3","sequence":"1","skill_instance_id":"17","targets":[4],"selected_skill":"inspect_alignment"}}
-{"op":"game_request","data":{"action":"use_skill","game_id":"0","window_id":"8","sequence":"2","skill_instance_id":"17","targets":[7]}}
-{"op":"game_request","data":{"action":"use_skill","game_id":"0","window_id":"9","sequence":"3","skill_instance_id":"17","targets":[7],"helpers":[2,5]}}
-{"op":"game_request","data":{"action":"decision","game_id":"0","window_id":"10","sequence":"1","decision_id":"0","choice":"accept","targets":[]}}
-```
-
-客户端从当前 `actions` 读取候选座位、目标数、协助者人数及 `decision_id`。多目标放在同一个 `targets` 数组中。[提交当前动作](../GAME_SYNC/PROTOCOL.md#提交当前动作)
-
-回执沿用 `ok/error`，失败返回实际原因，例如 `not_ready`、`seat_occupied`、`spectator_forbidden`、`wrong_game`、`stale_window`、`deadline_passed`、`invalid_target`、`duplicate_action`、`skill_unavailable`、`resource_exhausted`。验证失败不消耗技能；回调异常／失败使本局以 `resource_failure` 终止，当前请求返回 `resource_error`。管理终止沿用已有 `force_abort`，不新增游戏内越权入口。
-
-决斗或自爆回调返回 `error=none, state_changed=false` 时，已受理的请求占用序号，原窗口仍有效。协作结算中若回调主动终止对局，服务端保留终局原因并停止派发后续提议和窗口。
-
-## 文本发言
-
-`spectator_chat` 和 `game_chat` 均通过 `game_request` 提交，频道和收件人由服务端决定。接入时按本人快照开放的入口发送。[发言资格与可见范围](RULES.md#发言资格与可见范围)
-
-```json
-{"op":"game_request","data":{"action":"spectator_chat","text":"大家好"}}
-{"op":"game_request","data":{"action":"game_chat","game_id":"0","window_id":"1","sequence":"3","text":"讨论本夜目标"}}
-{"op":"game_request","data":{"action":"game_chat","game_id":"0","window_id":"23","sequence":"9","decision_id":"5","text":"这次要同意吗？"}}
-```
-
-`spectator_chat` 仅接收 action、text，不携带局号、窗口或序号。`game_chat` 使用当前局号、窗口与可信服务端接收时间，并与技能、投票、结束发言等操作**共用每名玩家的递增 sequence**。校验失败的消息不消耗序号。文本和结束发言是两条独立命令，结束轮次用 `end_speech`。协作私聊须带对应邀请的 `decision_id`。
-
-文本必须为合法 UTF-8，不能只包含 ASCII 空白；允许换行和制表符，拒绝其他 ASCII 控制字符。每条解码后的消息最多 500 个 Unicode 码点和 2048 B UTF-8，超限返回 `message_too_large`。
-
-成功回执沿用 `ok/error`。局内聊天在结算后的公私事件批次中携带如下正文，另有该流的 seq。
-
-```json
-{"event":"chat","channel":"faction","room_id":"7","sender":"100","seat":0,"game_id":"0","window_id":"1","text":"讨论本夜目标"}
-```
-
-频道为 `spectator`、`game`、`faction`、`collaboration`。局内消息带 seat、game_id、window_id；进行中的旁观消息只附加 game_id，空闲旁观消息不带对局字段。64 位标识均为十进制字符串，不发送角色或收件人清单。局内消息通过校验后按发送时的受众排队，成功回执表示服务端已接受该消息。若编码或日志追加失败，房间从第一条待写事件继续重试，已接受的命令序号保持有效。闲时聊天实时发送。
-
-有效重连按游标补发属于原受众的消息。出局者首次获得旁观区权限时，可收到本局仍保留的最近 64 条旁观消息。历史截断见私有流的 `truncated` 字段。[事件、分页与恢复](../GAME_SYNC/PROTOCOL.md#事件分页与恢复)
-
-## 构建与测试
-
-在仓库根目录分别执行 Release 构建和测试。
-
-```powershell
-./src_backend/scripts/build-release.ps1
-./src_backend/scripts/test-release.ps1
-```
-
-默认套件在规则层逐个启动并推进全部 32 个内置模板，WebSocket 整局覆盖标准场、六人明牌场、动物梦境和云端探查。构建后在 `src_backend/` 下运行 `ctest --preset release-full` 可通过真实客户端验证全部 32 个模板。配置、回调故障与序号回绕在进程内验证。
-
-网络验收通过回环 WebSocket 注册、入座、读取各自快照并提交命令，覆盖胜利、再次开局和个人胜利目标。测试进程可推进游戏时钟，发牌仍使用所属 worker 的随机源。
-
-默认 CTest 套件会运行白猫到期与放逐猎人开枪、决斗打断发言后的计时、觉醒猎人无狼可巡等复现用例。在 `src_backend/` 下运行 `ctest --preset release -L pending_rule` 可单独验证待定裁定的现行表现。[结算回归测试](../../tests/adversarial_settlement_tests.cpp)
+[构建 Release](../../../README.md#build) 后，在 `src_backend/` 下运行 `ctest --preset release -L pending_rule` 可单独检查[待定裁定的现行表现](../../tests/adversarial_settlement_tests.cpp)。其他测试分组见[后端开发指南](../../DEVELOPMENT.md#测试)。
 
 ### 对照固定种子对局
 

@@ -7,8 +7,8 @@ const backend = new URL('../../src_backend/', import.meta.url);
 
 // Check what the browser renders against the published dictionary and deck tables.
 export async function checkGuide(page) {
-    const [protocol, basic, extended] = await Promise.all(
-        ['BACKEND_PROTOCOL.md', 'src/GAME_LOGIC/README.md', 'src/GAME_LOGIC/RULES.md']
+    const [protocol, rules] = await Promise.all(
+        ['BACKEND_PROTOCOL.md', 'src/GAME_LOGIC/RULES.md']
             .map(file => readFile(new URL(file, backend), 'utf8'))
     );
     const expectedRoles = new Map([...protocol.matchAll(/^\| `(\w+)` \| ([^|]+?) \| (好人|狼人|咒狐) \| ([^|]+?) \|/gm)]
@@ -17,10 +17,9 @@ export async function checkGuide(page) {
         .map(([, key, name, trigger]) => [key, { name, trigger }]));
     const expectedTemplates = new Map([...protocol.matchAll(/^\| `(\w+)` \| ([^|]+?) \| (\d+) \|\s*$/gm)]
         .map(([, key, name, players]) => [key, { name: name.replace(/^6人/, '六人'), players: Number(players) }]));
-    const deckLists = new Map([
-        ...[...basic.matchAll(/^\| `(\w+)`(?:（默认）)? \| \d+ \| ([^|]+?) \|/gm)].map(m => [m[1], m[2]]),
-        ...[...extended.matchAll(/^\| [^|`]+ \| `(\w+)` \| ([^|`]+?) \|\s*$/gm)].map(m => [m[1], m[2]]),
-    ]);
+    const deckLists = new Map([...rules.matchAll(/^\| [^|`]+ \| `(\w+)` \| ([^|`]+?) \|\s*$/gm)]
+        .map(([, key, deck]) => [key, deck]));
+    assert.deepEqual(new Set(deckLists.keys()), new Set(expectedTemplates.keys()));
 
     const cards = page.locator('.role-card');
     const portraitFiles = new Set(await readdir(new URL('../assets/roles/', import.meta.url)));
