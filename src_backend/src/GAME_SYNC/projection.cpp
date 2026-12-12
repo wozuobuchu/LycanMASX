@@ -82,8 +82,7 @@ namespace game_sync {
         if (const auto* badge = std::get_if<BadgeChanged>(&event))
             return {{"event", "badge_changed"}, {"window_id", std::to_string(badge->window)}, {"previous", badge->previous}, {"holder", badge->holder}, {"reason", badge->reason}};
         if (const auto* bonus = std::get_if<CrowVotesAdded>(&event))
-            return {{"event", "crow_votes_added"}, {"window_id", std::to_string(bonus->window)}, {"round", bonus->round},
-                    {"target", bonus->target}, {"extra_votes", bonus->extra_votes}};
+            return {{"event", "crow_votes_added"}, {"window_id", std::to_string(bonus->window)}, {"round", bonus->round}, {"target", bonus->target}, {"extra_votes", bonus->extra_votes}};
         const auto& vote = std::get<BallotsPublished>(event).vote;
         Json ballots = Json::array();
         for (const auto& rec : vote.votes)
@@ -107,16 +106,16 @@ namespace game_sync {
     }
     Json Projection::room(const Game& g) {
         const auto& p = g.state_.phase;
-        Json result{{"game_id", std::to_string(g.identity())}, {"window_id", std::to_string(g.window())}, {"phase", PHASES[static_cast<unsigned>(p.phase)]}, {"day", p.day}, {"night", p.night}, {"sheriff", g.state_.sheriff.holder}, {"badge_discarded", g.state_.sheriff.discarded}, {"candidates", g.sheriff_election_window() ? Json(g.candidates_) : Json::array()}, {"speaker", speech(p.phase) ? g.current_actor() : std::nullopt}, {"bear_roared", g.bear_roared_}};
-        if (p.phase == Phase::night_actions) result["night_step"] = STEPS[static_cast<unsigned>(g.night_steps_[g.night_index_])];
+        Json result{{"game_id", std::to_string(g.identity())}, {"window_id", std::to_string(g.window())}, {"phase", PHASES[static_cast<unsigned>(p.phase)]}, {"day", p.day}, {"night", p.night}, {"sheriff", g.state_.sheriff.holder}, {"badge_discarded", g.state_.sheriff.discarded}, {"candidates", g.sheriff_election_window() ? Json(g.election_.candidates) : Json::array()}, {"speaker", speech(p.phase) ? g.current_actor() : std::nullopt}, {"bear_roared", g.persistent_.bear_roared}};
+        if (p.phase == Phase::night_actions) result["night_step"] = STEPS[static_cast<unsigned>(g.night_steps()[g.night_.index])];
         result["speech"] = nullptr;
         result["vote"] = nullptr;
         if (speech(p.phase) && g.current_actor()) {
             const auto current = *g.current_actor();
             std::vector<SeatId> order{current};
             std::size_t index = 0;
-            if (g.state_.speaking) {
-                const auto& turn = *g.state_.speaking;
+            if (g.day_.speaking) {
+                const auto& turn = *g.day_.speaking;
                 index = turn.next_index;
                 order.assign(turn.order.seats.begin(), turn.order.seats.begin() + index + 1);
                 for (std::size_t i = index + 1; i < turn.order.count; ++i)
@@ -124,8 +123,8 @@ namespace game_sync {
             }
             result["speech"] = {{"order", order}, {"index", index}, {"current", current}, {"next", index + 1 < order.size() ? Json(order[index + 1]) : Json(nullptr)}};
         }
-        if (g.state_.voting && (p.phase == Phase::sheriff_vote || p.phase == Phase::exile_vote || p.phase == Phase::tie_vote || p.phase == Phase::tie_speech)) {
-            const auto& voting = *g.state_.voting;
+        if (g.day_.voting && (p.phase == Phase::sheriff_vote || p.phase == Phase::exile_vote || p.phase == Phase::tie_vote || p.phase == Phase::tie_speech)) {
+            const auto& voting = *g.day_.voting;
             auto candidates = p.phase == Phase::tie_speech ? Json(g.pk_candidates()) : seats(voting.candidates);
             result["vote"] = {{"kind", voting.kind == VoteKind::sheriff ? "sheriff" : "exile"}, {"round", p.phase == Phase::tie_speech ? 1 : voting.round}, {"candidates", std::move(candidates)}};
         }
@@ -139,19 +138,61 @@ namespace game_sync {
         if (g.state_.outcome) result["outcome"] = outcome(g);
         return result;
     }
-    Json Projection::skill_action(const Game& g, SeatId actor, const std::shared_ptr<SkillState>& instance) {
-        auto options = g.skill_options(actor, instance);
-        if (!options) return {};
-        Json result{{"action", "use_skill"}, {"skill_instance_id", std::to_string(instance->wire_id)}, {"skill", g.definition_.skills->at(instance->skill_id).key}, {"source", source(*instance)}, {"min_targets", options->minimum}, {"max_targets", options->maximum}, {"candidates", std::move(options->candidates)}};
-        if (instance->skill_id == SkillId::grant_skill)
-            for (auto id : MERCHANT_GIFTS)
-                result["selected_skills"].push_back(g.definition_.skills->at(id).key);
-        if (options->helper_count) {
-            result["helper_count"] = options->helper_count;
-            result["helpers"] = std::move(options->helpers);
+    namespace {
+        Json skill_action(const GameDefinition& definition, const SkillOffer& offer) {
+            const auto& instance = *offer.instance;
+            Json result{{"action", "use_skill"}, {"skill_instance_id", std::to_string(instance.wire_id)}, {"skill", definition.skills->at(instance.skill_id).key}, {"source", source(instance)}, {"min_targets", offer.minimum}, {"max_targets", offer.maximum}, {"candidates", offer.candidates}};
+            for (const auto id : offer.gifts)
+                result["selected_skills"].push_back(definition.skills->at(id).key);
+            if (offer.helper_count) {
+                result["helper_count"] = offer.helper_count;
+                result["helpers"] = offer.helpers;
+            }
+            return result;
         }
-        return result;
-    }
+
+        std::string_view choice_name(Choice choice) {
+            switch (choice) {
+                case Choice::accept:
+                    return "accept";
+                case Choice::reject:
+                    return "reject";
+                case Choice::clockwise:
+                    return "clockwise";
+                case Choice::counterclockwise:
+                    return "counterclockwise";
+                default:
+                    throw RuleFailure{FailureKind::invalid_state};
+            }
+        }
+
+        void encode_decisions(const GameDefinition& definition, const ActionMenu& menu, Json& out) {
+            auto& actions = out["actions"];
+            for (const auto& offer : menu.decisions) {
+                if (offer.chat) {
+                    actions.push_back({{"action", "game_chat"}, {"channel", "collaboration"}, {"decision_id", std::to_string(offer.id)}});
+                    out["chat"]["collaboration"] = "write";
+                }
+                if (offer.choices.empty()) continue;
+                Json action{{"action", "decision"}, {"decision_id", std::to_string(offer.id)}, {"min_targets", 0}, {"max_targets", 0}, {"candidates", Json::array()}};
+                for (auto choice : offer.choices)
+                    action["choices"].push_back(choice_name(choice));
+                if (offer.target) {
+                    action["target"] = *offer.target;
+                    action["helpers"] = seats(offer.helpers);
+                }
+                if (!offer.recipients.empty()) {
+                    action["min_targets"] = action["max_targets"] = 1;
+                    action["candidates"] = offer.recipients;
+                }
+                if (offer.skill) {
+                    action.update(skill_action(definition, *offer.skill));
+                    action["action"] = "decision";
+                }
+                actions.push_back(std::move(action));
+            }
+        }
+    } // namespace
     void Projection::player(const Game& g, SeatId actor, Json& out, KnowledgeCache* cache) {
         const auto& owner = g.player(actor);
         const auto phase = g.phase();
@@ -178,10 +219,10 @@ namespace game_sync {
             for (const auto& item : owner.knowledge)
                 knowledge.push_back(learned(item));
         }
-        if (g.status() == GameStatus::running && g.team_knife_settled_ && g.election_eligible(actor) &&
+        if (g.status() == GameStatus::running && g.night_.team_knife_settled && g.election_eligible(actor) &&
             g.skill_ready(actor, SkillId::alchemical_antidote, true))
-            out["team_attack_target"] = g.wolf_target_;
-        if (phase == Phase::night_actions && g.night_steps_[g.night_index_] == NightStep::witch) {
+            out["team_attack_target"] = g.night_.wolf_target;
+        if (phase == Phase::night_actions && g.night_steps()[g.night_.index] == NightStep::witch) {
             for (auto it = owner.knowledge.rbegin(); it != owner.knowledge.rend() && it->learned_in == g.window(); ++it)
                 if (const auto* wounds = std::get_if<WitchWounds>(&it->report)) {
                     out["rescue_targets"] = seats(wounds->targets);
@@ -190,35 +231,21 @@ namespace game_sync {
         }
         auto& skills = out["skills"] = Json::array();
         auto& actions = out["actions"];
-        const bool active = g.status() == GameStatus::running;
-        const bool separate = phase == Phase::death_skill || phase == Phase::before_exile || phase == Phase::after_vote || phase == Phase::alchemy;
-        bool optional_action = false;
-        bool mandatory_action = false;
-        Json offered;
         for (const auto& skill : owner.skills) {
             const auto& selections = skill->selections;
             skills.push_back({{"skill_instance_id", std::to_string(skill->wire_id)}, {"skill", g.definition_.skills->at(skill->skill_id).key}, {"source", source(*skill)}, {"remaining", skill->remaining_uses}, {"used_targets", seats(selections.used_targets)}, {"previous_targets", seats(selections.previous_targets)}, {"last_used_night", selections.last_selected_night}, {"enhanced", skill->enhanced}});
-            if (!active) continue;
-            auto action = skill_action(g, actor, skill);
-            if (action.is_null()) continue;
-            if (phase == Phase::night_actions) {
-                if (skill->skill_id == SkillId::dream || skill->skill_id == SkillId::choose_idol)
-                    mandatory_action = true;
-                else
-                    optional_action = true;
-            }
-            if (separate)
-                offered = std::move(action);
-            else
-                actions.push_back(std::move(action));
         }
-        // Alchemy offers live rescue choices; a prior rescue or departure can remove the knife.
-        if (phase == Phase::alchemy && g.choice_actor_ == actor)
-            out["rescue_targets"] = offered.is_null() ? Json::array() : offered.at("candidates");
-        if (!active) return;
+        if (g.status() != GameStatus::running) return;
+        const auto menu = ActionRules(g).menu(actor);
+        for (const auto& offer : menu.skills)
+            actions.push_back(skill_action(g.definition_, offer));
+        if (phase == Phase::alchemy && !menu.decisions.empty()) {
+            const auto& rescue = menu.decisions.front().skill;
+            out["rescue_targets"] = rescue ? Json(rescue->candidates) : Json::array();
+        }
         auto& submitted = out["submitted"] = Json::array();
         if (phase == Phase::night_actions) {
-            for (const auto& [seat, intent] : g.intents_) {
+            for (const auto& [seat, intent] : g.night_.intents) {
                 if (seat != actor || intent->window_id != g.window()) continue;
                 Json entry{{"action", "use_skill"}, {"skill", g.definition_.skills->at(intent->skill_id).key}, {"targets", seats(intent->selected_targets)}};
                 if (const auto instance = intent->skill.lock()) {
@@ -229,97 +256,58 @@ namespace game_sync {
                 if (intent->helpers.count) entry["helpers"] = seats(intent->helpers);
                 submitted.push_back(std::move(entry));
             }
-            if (g.passed_.contains(actor)) submitted.push_back({{"action", "pass"}, {"scope", "remaining"}});
+            if (g.window_.passed.contains(actor)) submitted.push_back({{"action", "pass"}, {"scope", "remaining"}});
         }
-        if (g.state_.voting && g.state_.voting->window_id == g.window() &&
+        if (g.day_.voting && g.day_.voting->window_id == g.window() &&
             (phase == Phase::sheriff_vote || phase == Phase::exile_vote || phase == Phase::tie_vote))
-            for (const auto& vote : g.state_.voting->votes)
+            for (const auto& vote : g.day_.voting->votes)
                 if (vote.voter == actor && vote.submission != VoteSubmission::pending)
                     submitted.push_back({{"action", "vote"}, {"target", vote.target}});
         if (phase == Phase::collaboration)
-            for (const auto& group : g.collaborations_) {
+            for (const auto& group : g.night_.collaborations) {
                 const auto answer = group.responses.find(actor);
                 if (answer != group.responses.end() && answer->second.choice != Choice::none)
                     submitted.push_back({{"action", "decision"}, {"decision_id", std::to_string(group.decision_id)}, {"choice", answer->second.choice == Choice::accept ? "accept" : "reject"}});
             }
-        if (optional_action && !mandatory_action)
+        if (menu.pass)
             actions.push_back({{"action", "pass"}, {"scope", "remaining"}});
-        if ((phase == Phase::night_actions || phase == Phase::collaboration) && owner.faction == WOLF_FACTION && g.alive(actor)) {
-            const bool voting = g.night_skill(SkillId::wolf_attack);
-            bool has_packmate = false;
-            for (const auto& [seat, id] : g.seats_) {
-                (void)id;
-                if (!g.living_packmates(actor, seat)) continue;
-                has_packmate = true;
-                if (!voting) break;
-                auto& votes = out["wolf_attack_votes"];
-                if (votes.is_null()) votes = Json::array();
-                const auto [first, last] = g.intents_.equal_range(seat);
-                bool voted = false;
-                for (auto it = first; it != last; ++it) {
-                    const auto& intent = *it->second;
-                    if (intent.window_id != g.window() || intent.skill_id != SkillId::wolf_attack) continue;
-                    votes.push_back({{"seat", seat}, {"target", intent.targets.seats[0]}});
-                    voted = true;
+        if (menu.faction_chat) {
+            if (g.night_skill(SkillId::wolf_attack)) {
+                for (const auto& [seat, id] : g.seats_) {
+                    (void)id;
+                    if (!g.living_packmates(actor, seat)) continue;
+                    auto& votes = out["wolf_attack_votes"];
+                    if (votes.is_null()) votes = Json::array();
+                    const auto [first, last] = g.night_.intents.equal_range(seat);
+                    bool voted = false;
+                    for (auto it = first; it != last; ++it) {
+                        const auto& intent = *it->second;
+                        if (intent.window_id != g.window() || intent.skill_id != SkillId::wolf_attack) continue;
+                        votes.push_back({{"seat", seat}, {"target", intent.targets.seats[0]}});
+                        voted = true;
+                    }
+                    if (!voted && g.window_.passed.contains(seat)) votes.push_back({{"seat", seat}, {"target", nullptr}});
                 }
-                if (!voted && g.passed_.contains(seat)) votes.push_back({{"seat", seat}, {"target", nullptr}});
             }
-            if (has_packmate) {
-                out["chat"]["faction"] = "write";
-                actions.push_back({{"action", "game_chat"}, {"channel", "faction"}});
-            }
+            out["chat"]["faction"] = "write";
+            actions.push_back({{"action", "game_chat"}, {"channel", "faction"}});
         }
-        if (speech(phase) && g.current_actor() == actor) {
-            actions.push_back({{"action", "end_speech"}});
+        if (menu.end_speech) actions.push_back({{"action", "end_speech"}});
+        if (menu.game_chat) {
             actions.push_back({{"action", "game_chat"}, {"channel", "game"}});
             out["chat"]["game"] = "write";
         }
-        if (phase == Phase::sheriff_signup && g.election_eligible(actor)) {
+        if (menu.candidacy == Candidacy::signup) {
             actions.push_back({{"action", "sheriff_candidacy"}, {"standing", {true, false}}});
-            if (g.signup_answers_.contains(actor))
-                submitted.push_back({{"action", "sheriff_candidacy"}, {"standing", g.candidates_.contains(actor)}});
-        } else if ((phase == Phase::sheriff_speech || (phase == Phase::tie_speech && g.vote_kind_ == VoteKind::sheriff)) && g.candidates_.contains(actor))
+            if (g.election_.signup_answers.contains(actor))
+                submitted.push_back({{"action", "sheriff_candidacy"}, {"standing", g.election_.candidates.contains(actor)}});
+        } else if (menu.candidacy == Candidacy::withdraw)
             actions.push_back({{"action", "sheriff_candidacy"}, {"standing", {false}}});
-        if (g.state_.voting && (phase == Phase::sheriff_vote || phase == Phase::exile_vote || phase == Phase::tie_vote))
-            for (const auto& vote : g.state_.voting->votes)
-                if (vote.voter == actor && vote.submission == VoteSubmission::pending && owner.can_vote && g.election_eligible(actor)) {
-                    auto candidates = seats(g.state_.voting->candidates);
-                    candidates.push_back(nullptr);
-                    actions.push_back({{"action", "vote"}, {"candidates", std::move(candidates)}});
-                }
-        for (const auto& d : g.state_.resolution.decisions) {
-            if (!d.actors.contains(actor)) continue;
-            Json action{{"action", "decision"}, {"decision_id", std::to_string(d.id)}, {"choices", {"reject"}}, {"min_targets", 0}, {"max_targets", 0}, {"candidates", Json::array()}};
-            if (phase == Phase::speech_order) action["choices"] = {"clockwise", "counterclockwise"};
-            if (phase == Phase::collaboration) {
-                const auto c = std::find_if(g.collaborations_.begin(), g.collaborations_.end(), [&](const auto& value) { return value.decision_id == d.id; });
-                if (c == g.collaborations_.end() || !g.alive(actor)) continue;
-                if (std::ranges::count_if(c->responses, [&](const auto& entry) { return g.alive(entry.first); }) > 1) {
-                    actions.push_back({{"action", "game_chat"}, {"channel", "collaboration"}, {"decision_id", std::to_string(d.id)}});
-                    out["chat"]["collaboration"] = "write";
-                }
-                if (c->responses.at(actor).choice != Choice::none) continue;
-                action["choices"].push_back("accept");
-                action["target"] = c->invocation->targets.seats[0];
-                action["helpers"] = seats(c->invocation->helpers);
-            }
-            if (phase == Phase::badge_transfer) {
-                auto candidates = g.living(true);
-                if (!candidates.empty()) {
-                    action["choices"].push_back("accept");
-                    action["min_targets"] = action["max_targets"] = 1;
-                    action["candidates"] = candidates;
-                }
-            }
-            if (separate && !offered.is_null()) {
-                action.update(offered);
-                action["action"] = "decision";
-                if (offered["skill"] == "patrol")
-                    action["choices"] = {"clockwise", "counterclockwise", "reject"};
-                else
-                    action["choices"].push_back("accept");
-            }
-            actions.push_back(std::move(action));
+        if (menu.ballot) {
+            auto candidates = seats(*menu.ballot);
+            candidates.push_back(nullptr);
+            actions.push_back({{"action", "vote"}, {"candidates", std::move(candidates)}});
         }
+        encode_decisions(g.definition_, menu, out);
     }
 } // namespace game_sync

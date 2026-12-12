@@ -16,7 +16,7 @@ namespace game_logic {
     } // namespace
     bool Game::wolf_attack_enabled(const PlayerState& actor) const noexcept {
         if (!living_wolf(actor)) return false;
-        if (actor.current_role == RoleId::raven_claw_wolf) return raven_unlocked_this_night_;
+        if (actor.current_role == RoleId::raven_claw_wolf) return night_.raven_unlocked;
         return !solitary_wolf(actor.current_role) || std::ranges::none_of(state_.players, [&](const auto& other) {
             return other.player_id != actor.player_id && living_wolf(other);
         });
@@ -38,33 +38,17 @@ namespace game_logic {
         if (skill->parameters->max_uses_per_window && used >= *skill->parameters->max_uses_per_window) return false;
         if (skill->disabled_from_night && state_.phase.night >= *skill->disabled_from_night) return false;
         if (skill->enabled_from_night && state_.phase.night < *skill->enabled_from_night) return false;
-        if (at_night && suppressed_.contains(actor)) return false;
+        if (at_night && night_.suppressed.contains(actor)) return false;
         const bool needs_team_knife = skill->skill_id == SkillId::wolf_attack ||
                                       (skill->skill_id == SkillId::awakened_attack && (skill->enhanced || (skill->origin == SkillOrigin::copied && skill->origin_role == RoleId::werewolf)));
         if (needs_team_knife && !wolf_attack_enabled(player(actor))) return false;
-        if (skill->skill_id == SkillId::charm && player(actor).current_role == RoleId::wolf_beauty && disrupted_wolves_.contains(actor)) return false;
+        if (skill->skill_id == SkillId::charm && player(actor).current_role == RoleId::wolf_beauty && night_.disrupted_wolves.contains(actor)) return false;
         return true;
     }
     bool Game::has_ability(SeatId actor, SkillId id) const {
         for (const auto& skill : player(actor).skills)
             if (skill && skill->skill_id == id && !skill->suppressed && skill->available_in_window(window())) return true;
         return false;
-    }
-    std::shared_ptr<SkillState> Game::select_skill(SeatId actor, const UseSkill& action, CommandError& error) const {
-        std::shared_ptr<SkillState> selected;
-        const std::weak_ptr<SkillState> empty;
-        const bool supplied = action.skill.owner_before(empty) || empty.owner_before(action.skill);
-        for (const auto& skill : player(actor).skills) {
-            if (!skill || skill->skill_id != action.skill_id) continue;
-            if (supplied && action.skill.lock() != skill) continue;
-            if (selected) {
-                error = CommandError::ambiguous_skill;
-                return {};
-            }
-            selected = skill;
-        }
-        error = selected ? CommandError::none : CommandError::skill_unavailable;
-        return selected;
     }
     std::shared_ptr<SkillState> Game::grant_skill(SeatId actor, SkillId id, SkillOrigin origin, std::optional<SeatId> source) {
         auto instance = std::make_shared<SkillState>();
@@ -104,7 +88,7 @@ namespace game_logic {
                 std::erase(others, seat);
                 if (!others.empty()) remember(others[std::uniform_int_distribution<std::size_t>{0, others.size() - 1}(random_)]);
             }
-            const bool before_first_fear = state_.phase.night == 1 && std::find(night_steps_.begin() + static_cast<std::ptrdiff_t>(night_index_), night_steps_.end(), NightStep::fear) != night_steps_.end();
+            const bool before_first_fear = state_.phase.night == 1 && std::find(night_steps().begin() + static_cast<std::ptrdiff_t>(night_.index), night_steps().end(), NightStep::fear) != night_steps().end();
             // Recognition uses the wolves present at the meeting; raven attacks use the night-opening count.
             if (!solitary_wolf(role) && (role != RoleId::raven_claw_wolf || wolves.size() <= MAX_WOLVES_FOR_RAVEN_CLAW) && !before_first_fear)
                 for (auto other : wolves) {
@@ -116,44 +100,24 @@ namespace game_logic {
     }
     void Game::prepare_night() {
         // Raven claws use the opening count even if a wolf leaves before the attack windows.
-        raven_unlocked_this_night_ = std::ranges::count_if(state_.players, living_wolf) <= MAX_WOLVES_FOR_RAVEN_CLAW;
-        crow_votes_.fill(0);
-        protections_.clear();
-        secret_bodies_.clear();
-        dawn_replacements_.clear();
-        collaborations_.clear();
-        suppressed_.clear();
-        disrupted_wolves_.clear();
-        amplified_.clear();
-        modifiers_.clear();
-        devoured_targets_.clear();
-        reflections_.clear();
-        exchanges_.clear();
-        mist_targets_ = {};
-        knife_immune_.clear();
-        wolf_pack_feared_ = false;
-        team_attack_weakened_ = false;
-        deferred_dawn_ = false;
-        prince_offered_ = false;
-        offered_instances_.clear();
-        completed_vote_.reset();
-        std::erase_if(links_, [&](const auto& link) { return link.expires_night < state_.phase.night; });
+        night_.raven_unlocked = std::ranges::count_if(state_.players, living_wolf) <= MAX_WOLVES_FOR_RAVEN_CLAW;
+        std::erase_if(persistent_.links, [&](const auto& link) { return link.expires_night < state_.phase.night; });
         for (const auto& [seat, identity] : seats_) {
             (void)identity;
             auto& actor = player(seat);
             if (actor.life != LifeState::eliminated) actor.death_skills_disabled = false;
             std::erase_if(actor.skills, [&](const auto& skill) { return skill->expires_after_night && *skill->expires_after_night < state_.phase.night; });
-            if (sealed_night_ == state_.phase.night && actor.faction == GOOD_FACTION) suppressed_.insert(seat);
+            if (persistent_.sealed_night == state_.phase.night && actor.faction == GOOD_FACTION) night_.suppressed.insert(seat);
         }
         update_wolf_knowledge();
         for (auto seat : living())
             if (has_ability(seat, SkillId::cursed_fox_survival)) invoke_passive(seat, SkillId::cursed_fox_survival, SkillTrigger::night_start, true);
         // A report becomes private knowledge as soon as it resolves. Wait for fear in decks that have it.
-        if (std::ranges::find(night_steps_, NightStep::fear) == night_steps_.end()) queue_exile_inspections();
+        if (std::ranges::find(night_steps(), NightStep::fear) == night_steps().end()) queue_exile_inspections();
         drain_skills();
     }
     void Game::queue_exile_inspections() {
-        if (!previous_exile_) return;
+        if (!persistent_.previous_exile) return;
         for (auto seat : living())
             invoke_passive(seat, SkillId::inspect_exiled_player, SkillTrigger::exile_report, true);
     }

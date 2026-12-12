@@ -74,7 +74,14 @@ add_library(lycanmasx_game_logic STATIC
     src/GAME_LOGIC/skills/skill_registry.cpp
     src/GAME_LOGIC/roles/role_definition.cpp
     src/GAME_LOGIC/templates/template_catalog.cpp
+    src/GAME_LOGIC/rules/action_rules.hpp
+    src/GAME_LOGIC/rules/action_rules.cpp
+    src/GAME_LOGIC/rules/skill_options.cpp
+    src/GAME_LOGIC/rules/skill_effects.cpp
+    src/GAME_LOGIC/rules/skill_queue.cpp
     src/GAME_LOGIC/rules/actions.cpp
+    src/GAME_LOGIC/rules/flow_step.hpp
+    src/GAME_LOGIC/rules/turn_state.hpp
     src/GAME_LOGIC/rules/flow.cpp
     src/GAME_LOGIC/rules/resolution.cpp
     src/GAME_LOGIC/rules/abilities.cpp
@@ -164,7 +171,7 @@ if(BUILD_TESTING)
     foreach(scenario IN ITEMS last_words_departure collaboration_departure passive_first_night night_charm_immunity disabled_exile_immunity pufferfish_wolf_attack)
         add_test(NAME game_settlement_${scenario} COMMAND adversarial_settlement_tests ${scenario})
     endforeach()
-    foreach(scenario IN ITEMS secret_body_departure personal_knife_after_weaken ineffective_duel abort_in_collaboration)
+    foreach(scenario IN ITEMS secret_body_departure personal_knife_after_weaken ineffective_duel abort_in_collaboration election_callback_order)
         add_test(NAME game_review_${scenario} COMMAND adversarial_settlement_tests ${scenario})
     endforeach()
     foreach(scenario IN ITEMS white_cat_exile_chain interrupted_speech_time patrol_without_wolves

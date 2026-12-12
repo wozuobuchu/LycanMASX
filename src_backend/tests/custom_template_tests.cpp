@@ -12,7 +12,7 @@ namespace {
         for (auto& [id, entry] : *registry) {
             entry.handler = [id](auto game, auto invocation, auto parameters) {
                 auto result = SkillCatalog::registry()->at(invocation->skill_id).handler(game, invocation, parameters);
-                if (result.state_changed && result.error == CommandError::none) dispatched.insert(id);
+                if (result != SkillResult::failed && result != SkillResult::ineffective) dispatched.insert(id);
                 return result;
             };
         }
@@ -585,7 +585,7 @@ namespace {
                 auto registry = std::make_shared<SkillRegistry>(*definition.skills);
                 registry->at(S::awakened_charm).handler = [&](auto, auto invocation, auto) {
                     selected = invocation;
-                    return CommandResult{CommandError::none, true};
+                    return SkillResult::applied;
                 };
                 registry->at(S::alchemical_antidote).handler = [&](auto game, auto invocation, auto parameters) {
                     check(static_cast<bool>(selected), "missing charm selection");

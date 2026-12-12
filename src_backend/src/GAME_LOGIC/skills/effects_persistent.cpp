@@ -1,5 +1,5 @@
-#include "builtin_skill_effects.hpp"
 #include "../game.hpp"
+#include "builtin_skill_effects.hpp"
 
 #include <algorithm>
 
@@ -8,16 +8,15 @@ namespace game_logic {
         // A night status retains its trigger budget after the borrowed ability returns.
         const auto instance = invocation.skill.lock();
         const auto original = instance->borrowed_from.lock();
-        links_.push_back({invocation.actor, invocation.targets, invocation.skill_id,
-                          original ? original : instance, state_.phase.night});
+        persistent_.links.push_back({invocation.actor, invocation.targets, invocation.skill_id, original ? original : instance, state_.phase.night});
     }
 
-    CommandResult BuiltinSkillEffects::set_substitute(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::set_substitute(Game& game, const SkillInvocation& invocation) {
         game.establish_link(invocation);
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::dream(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::dream(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto instance = invocation.skill.lock();
         const auto id = invocation.skill_id;
@@ -25,48 +24,48 @@ namespace game_logic {
         if (instance->last_used_night && *instance->last_used_night + 1 == game.state_.phase.night &&
             instance->previous_effect_targets.count && instance->previous_effect_targets.seats[0] == target)
             game.add_damage(actor, target, DeathCause::dream, id);
-        game.protections_.push_back({actor, target, id, false});
+        game.night_.protections.push_back({actor, target, id, false});
         game.establish_link(invocation);
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::crow_curse(Game& game, const SkillInvocation& invocation) {
-        ++game.crow_votes_.at(invocation.targets.seats[0]);
-        return {CommandError::none, true};
+    SkillResult BuiltinSkillEffects::crow_curse(Game& game, const SkillInvocation& invocation) {
+        ++game.day_.crow_votes.at(invocation.targets.seats[0]);
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::bind_players(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::bind_players(Game& game, const SkillInvocation& invocation) {
         game.establish_link(invocation);
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::mark_servant(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::mark_servant(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto target = invocation.targets.seats[0];
-        game.servants_.push_back({actor, target, static_cast<std::uint16_t>(game.state_.phase.night + 1)});
-        return {CommandError::none, true};
+        game.persistent_.servants.push_back({actor, target, static_cast<std::uint16_t>(game.state_.phase.night + 1)});
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::choose_idol(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::choose_idol(Game& game, const SkillInvocation& invocation) {
         auto& owner = game.player(invocation.actor);
         const auto target = invocation.targets.seats[0];
         owner.idol = target;
         owner.selected_idol = invocation.selected_targets.seats[0];
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::mimic(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::mimic(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         auto& owner = game.player(invocation.actor);
         const auto target = invocation.targets.seats[0];
         owner.observed_role = game.player(target).dealt_role;
         owner.copy_source = invocation.selected_targets.seats[0];
         game.learn(actor, invocation.window_id, InspectionReport{*owner.copy_source, game.player(target).dealt_role, {}});
-        game.pending_copies_[actor] = game.player(target).dealt_role;
-        return {CommandError::none, true};
+        game.night_.pending_copies[actor] = game.player(target).dealt_role;
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::give_skill(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::give_skill(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto id = invocation.skill_id;
         const auto target = invocation.targets.seats[0];
@@ -78,16 +77,16 @@ namespace game_logic {
             gift->anonymous_source = true;
             game.learn(target, invocation.window_id, SkillReceived{game.definition_.skills->at(gift->skill_id).key, gift->wire_id});
         }
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::borrow_skills(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::borrow_skills(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         auto& owner = game.player(invocation.actor);
         const auto id = invocation.skill_id;
         const auto target = invocation.targets.seats[0];
-        if (game.player(target).faction != GOOD_FACTION) return {CommandError::none, false};
-        game.devoured_targets_.emplace_back(actor, target);
+        if (game.player(target).faction != GOOD_FACTION) return SkillResult::ineffective;
+        game.night_.devoured_targets.emplace_back(actor, target);
         const auto originals = game.player(target).skills;
         bool contested = false;
         bool borrowed_any = false;
@@ -108,26 +107,26 @@ namespace game_logic {
             borrowed_any = true;
         }
         if (game.player(target).dealt_role == RoleId::light_count) game.add_damage(actor, actor, DeathCause::backlash, id);
-        return {CommandError::none, borrowed_any || !contested};
+        return borrowed_any || !contested ? SkillResult::applied : SkillResult::ineffective;
     }
 
-    CommandResult BuiltinSkillEffects::give_claw(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::give_claw(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto instance = invocation.skill.lock();
         const auto target = invocation.targets.seats[0];
-        if (game.player(target).faction != WOLF_FACTION) return {CommandError::none, false};
+        if (game.player(target).faction != WOLF_FACTION) return SkillResult::ineffective;
         const auto claws = game.companion_skill(actor, *instance, SkillId::awakened_shoot);
-        if (!game.instance_ready(actor, claws, true) || !claws->remaining_uses) return {CommandError::none, false};
+        if (!game.instance_ready(actor, claws, true) || !claws->remaining_uses) return SkillResult::ineffective;
         --*claws->remaining_uses;
         auto gift = game.grant_skill(target, SkillId::shoot, SkillOrigin::granted, actor);
         gift->remaining_uses = std::uint16_t{1};
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::protect_fox(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::protect_fox(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
-        game.knife_immune_.insert(actor);
-        return {CommandError::none, true};
+        game.night_.knife_immune.insert(actor);
+        return SkillResult::applied;
     }
 
     void Game::return_borrowed() {
@@ -180,7 +179,7 @@ namespace game_logic {
             skill->origin_role = role;
             skill->enhanced = (role == RoleId::guard || role == RoleId::pure_white_maiden || (role == RoleId::raven_claw_wolf && id == SkillId::awakened_attack));
         }
-        if (role == RoleId::cursed_fox) knife_immune_.insert(actor);
+        if (role == RoleId::cursed_fox) night_.knife_immune.insert(actor);
         if (role == RoleId::hidden_wolf)
             for (const auto& [seat, identity] : seats_) {
                 (void)identity;
@@ -189,9 +188,9 @@ namespace game_logic {
             }
     }
     void Game::finish_night_abilities() {
-        for (const auto& [actor, role] : pending_copies_)
+        for (const auto& [actor, role] : night_.pending_copies)
             if (player(actor).availability != Availability::removed) acquire_copy(actor, role);
-        pending_copies_.clear();
+        night_.pending_copies.clear();
         // Borrowed passive abilities remain installed through this night's damage calculation.
     }
 } // namespace game_logic

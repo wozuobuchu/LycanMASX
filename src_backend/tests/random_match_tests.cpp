@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <fstream>
 #include <random>
 
 namespace {
@@ -109,7 +110,21 @@ namespace {
         check(result.error == expected && !result.state_changed && before == m.self(seat) && public_before == m.room(), "rejection changed sequence, resources or state");
     }
 
-    bool play(std::string_view group, std::uint64_t seed, Json& configuration) {
+    // Optional deterministic transcript for comparisons on the same toolchain.
+    void trace_window(std::ofstream& trace, Match& match, std::size_t& cursor) {
+        if (!trace.is_open()) return;
+        Json row{{"room", match.room()}, {"commands", match.replay}};
+        if (auto deadline = Projection::deadline(*match.game)) row["deadline"] = deadline->time_since_epoch().count();
+        for (const auto& [seat, id] : match.seats)
+            row["seats"].push_back(match.self(seat));
+        const auto& events = Projection::pending_events(*match.game);
+        while (cursor < events.size())
+            row["events"].push_back(Projection::encode(events[cursor++]));
+        trace << row.dump() << '\n';
+    }
+
+    bool play(std::string_view group, std::uint64_t seed, Json& configuration, std::ofstream& trace, std::uint64_t windows) {
+        std::size_t cursor = 0;
         Random random(seed);
         Match m(random_definition(random, seed, configuration), seed);
         Json dealt = Json::object();
@@ -124,7 +139,8 @@ namespace {
         check(configuration.at("deck") == dealt, "deal differs from configured counts");
         std::set<SeatId> removed;
         const auto removal_step = 4 + pick(random, 9);
-        for (unsigned step = 0; step < MAX_WINDOWS && m.game->status() == GameStatus::running; ++step) {
+        for (std::uint64_t step = 0; step < windows && m.game->status() == GameStatus::running; ++step) {
+            trace_window(trace, m, cursor);
             const auto window = m.game->window();
             const auto view = m.room();
             const auto& players = view.at("participants");
@@ -193,6 +209,7 @@ namespace {
                 check(m.game->window() > window || m.game->status() != GameStatus::running, "deadline did not advance match");
             }
         }
+        trace_window(trace, m, cursor);
         if (m.game->status() == GameStatus::running) {
             const auto view = m.room();
             std::printf("capped seed=%llu window=%s phase=%s\n", static_cast<unsigned long long>(seed), view.at("window_id").get_ref<const std::string&>().c_str(), view.at("phase").get_ref<const std::string&>().c_str());
@@ -212,10 +229,11 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::uint64_t seed = DEFAULT_SEED, cases = DEFAULT_CASES;
+    std::uint64_t seed = DEFAULT_SEED, cases = DEFAULT_CASES, windows = MAX_WINDOWS;
     Json configuration;
+    std::ofstream trace;
     try {
-        check(argc >= 2 && argc % 2 == 0, "expected group [--seed N] [--cases N]");
+        check(argc >= 2 && argc % 2 == 0, "expected group [--seed N] [--cases N] [--windows N] [--trace path]");
         const std::string_view group = argv[1];
         check(group == "templates" || group == "actions" || group == "disruptions", "unknown group");
         for (int i = 2; i < argc; i += 2) {
@@ -224,15 +242,21 @@ int main(int argc, char** argv) {
                 seed = number(argv[i + 1]);
             else if (key == "--cases")
                 cases = number(argv[i + 1]);
-            else
+            else if (key == "--windows")
+                windows = number(argv[i + 1]);
+            else if (key == "--trace") {
+                trace.exceptions(std::ios::failbit | std::ios::badbit);
+                trace.open(argv[i + 1]);
+            } else
                 throw std::runtime_error("unknown option");
         }
-        check(cases > 0 && cases - 1 <= UINT64_MAX - seed && SkillCatalog::initialize(), "invalid range or registry unavailable");
+        check(windows > 0 && cases > 0 && cases - 1 <= UINT64_MAX - seed && SkillCatalog::initialize(), "invalid range or registry unavailable");
         std::uint64_t finished = 0;
         for (std::uint64_t i = 0; i < cases; ++i, ++seed) {
             configuration = Json::object();
-            finished += play(group, seed, configuration);
+            finished += play(group, seed, configuration, trace, windows);
         }
+        if (trace.is_open()) trace.close();
         std::printf("%s cases=%llu victory=%llu capped=%llu\n", argv[1], static_cast<unsigned long long>(cases), static_cast<unsigned long long>(finished), static_cast<unsigned long long>(cases - finished));
         return 0;
     } catch (const std::exception& e) {

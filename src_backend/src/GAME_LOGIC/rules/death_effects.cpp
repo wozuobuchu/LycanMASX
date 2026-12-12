@@ -10,7 +10,8 @@ namespace game_logic {
         if (preview) {
             if (!election_eligible(target) || preview->eliminated.contains(target) || preview->pending_night[target] ||
                 std::ranges::find(preview->spent, skill) != preview->spent.end()) return {};
-        } else if (!alive(target)) return {};
+        } else if (!alive(target))
+            return {};
         return skill;
     }
     std::shared_ptr<SkillState> Game::elimination_delay(const DeathSource& death, const DeathPreview* preview) const {
@@ -39,7 +40,7 @@ namespace game_logic {
         }
         if (auto delay = elimination_delay(death, preview)) return {false, delay, nullptr};
         if (!death.at_night)
-            for (const auto& link : links_)
+            for (const auto& link : persistent_.links)
                 if (link.actor == death.seat && link.skill == SkillId::awakened_charm && replacement_skill(link, preview))
                     return {false, {}, &link};
         return {};
@@ -80,7 +81,7 @@ namespace game_logic {
             for (auto& participant : state_.players)
                 if (participant.current_role == RoleId::wolf_beauty) participant.death_skills_disabled = true;
         }
-        for (auto& link : links_) {
+        for (auto& link : persistent_.links) {
             // Dreaming is an already resolved night status, including after a borrowed ability returns.
             if (link.skill == SkillId::dream && link.actor == death.seat && death.at_night && link.expires_night == state_.phase.night) {
                 death_batch_.follows.push_back({link.targets.seats[0], DeathCause::dream, true, state_.phase.night == 1, link.actor, link.skill});

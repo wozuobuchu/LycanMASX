@@ -9,7 +9,7 @@ namespace game_logic {
      * @param invocation Resolved targets, original choices, source instance and trigger context.
      * @return A changed result applies the rule's charge policy. An ineffective hit spends nothing.
      */
-    using BuiltinEffect = CommandResult(Game& game, const SkillInvocation& invocation);
+    using BuiltinEffect = SkillResult(Game& game, const SkillInvocation& invocation);
 
     /** @brief Entry points for the rules in builtin_skill_rules.hpp. */
     struct BuiltinSkillEffects {

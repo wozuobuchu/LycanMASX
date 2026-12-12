@@ -34,9 +34,24 @@ namespace game_logic {
         SeatTargets actors;
     };
 
+    enum class Continuation { day,
+                              night,
+                              resume_speech,
+                              exile };
+
+    // Keep the accepted invocation and its cost until any prerequisite passives finish.
+    struct SkillExecution {
+        std::shared_ptr<const SkillInvocation> invocation;
+        std::shared_ptr<SkillState> instance;
+        SkillResult result = SkillResult::ineffective;
+        std::uint16_t cost = 0;
+        bool dueled_wolf = false;
+    };
+
     /** @brief Working data for the current settlement only; processed invocations are not retained as logs. */
     struct ResolutionState {
         std::priority_queue<PendingSkill, std::vector<PendingSkill>, PendingSkillLater> pending_skills;
-        std::vector<PendingDecision> decisions;
+        SkillExecution immediate;
+        Continuation continuation = Continuation::day;
     };
 } // namespace game_logic

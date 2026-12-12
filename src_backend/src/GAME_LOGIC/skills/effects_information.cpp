@@ -1,5 +1,5 @@
-#include "builtin_skill_effects.hpp"
 #include "../game.hpp"
+#include "builtin_skill_effects.hpp"
 
 #include <algorithm>
 
@@ -10,7 +10,7 @@ namespace game_logic {
         events_.emplace_back(game_sync::Learned{owner.player_id, knowledge});
     }
 
-    CommandResult BuiltinSkillEffects::inspect(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::inspect(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto id = invocation.skill_id;
         const auto instance = invocation.skill.lock();
@@ -53,83 +53,83 @@ namespace game_logic {
             knowledge.contains_wolf = contains_wolf;
             game.learn(actor, invocation.window_id, knowledge);
         }
-        return {CommandError::none, true};
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::fear(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::fear(Game& game, const SkillInvocation& invocation) {
         const auto target = invocation.targets.seats[0];
-        game.suppressed_.insert(target);
-        if (game.player(target).faction == WOLF_FACTION) game.wolf_pack_feared_ = true;
-        return {CommandError::none, true};
+        game.night_.suppressed.insert(target);
+        if (game.player(target).faction == WOLF_FACTION) game.night_.wolf_pack_feared = true;
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::disrupt_wolves(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::disrupt_wolves(Game& game, const SkillInvocation& invocation) {
         const auto target = invocation.targets.seats[0];
-        if (game.player(target).faction == WOLF_FACTION) game.disrupted_wolves_.insert(target);
-        return {CommandError::none, true};
+        if (game.player(target).faction == WOLF_FACTION) game.night_.disrupted_wolves.insert(target);
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::report_exile(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::report_exile(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
-        if (game.previous_exile_) game.learn(actor, invocation.window_id, InspectionReport{*game.previous_exile_, {}, game.player(*game.previous_exile_).faction});
-        return {CommandError::none, true};
+        if (game.persistent_.previous_exile) game.learn(actor, invocation.window_id, InspectionReport{*game.persistent_.previous_exile, {}, game.player(*game.persistent_.previous_exile).faction});
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::seal_next_night(Game& game, const SkillInvocation&) {
-        game.sealed_night_ = static_cast<std::uint16_t>(game.state_.phase.night + 1);
-        return {CommandError::none, true};
+    SkillResult BuiltinSkillEffects::seal_next_night(Game& game, const SkillInvocation&) {
+        game.persistent_.sealed_night = static_cast<std::uint16_t>(game.state_.phase.night + 1);
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::set_reflection(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::set_reflection(Game& game, const SkillInvocation& invocation) {
         const auto instance = invocation.skill.lock();
         const auto target = invocation.targets.seats[0];
-        if (!game.reflections_.try_emplace(target, instance).second) return {CommandError::none, false};
-        return {CommandError::none, true};
+        if (!game.night_.reflections.try_emplace(target, instance).second) return SkillResult::ineffective;
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::exchange_targets(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::exchange_targets(Game& game, const SkillInvocation& invocation) {
         const auto& targets = invocation.targets;
         const auto target = invocation.targets.seats[0];
-        if (game.exchanged_seats_.contains(target) || game.exchanged_seats_.contains(targets.seats[1])) return {CommandError::none, false};
-        game.exchanged_seats_.insert(target);
-        game.exchanged_seats_.insert(targets.seats[1]);
-        game.exchanges_[target] = targets.seats[1];
-        game.exchanges_[targets.seats[1]] = target;
-        return {CommandError::none, true};
+        if (game.persistent_.exchanged_seats.contains(target) || game.persistent_.exchanged_seats.contains(targets.seats[1])) return SkillResult::ineffective;
+        game.persistent_.exchanged_seats.insert(target);
+        game.persistent_.exchanged_seats.insert(targets.seats[1]);
+        game.night_.exchanges[target] = targets.seats[1];
+        game.night_.exchanges[targets.seats[1]] = target;
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::restrict_team_attack(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::restrict_team_attack(Game& game, const SkillInvocation& invocation) {
         auto targets = invocation.targets;
-        if (game.mist_targets_.count) {
+        if (game.night_.mist_targets.count) {
             SeatTargets intersection;
             for (std::uint8_t i = 0; i < targets.count; ++i)
-                if (game.mist_targets_.contains(targets.seats[i])) intersection.seats[intersection.count++] = targets.seats[i];
-            if (!intersection.count) return {CommandError::none, false};
+                if (game.night_.mist_targets.contains(targets.seats[i])) intersection.seats[intersection.count++] = targets.seats[i];
+            if (!intersection.count) return SkillResult::ineffective;
             targets = intersection;
         }
-        game.mist_targets_ = targets;
-        return {CommandError::none, true};
+        game.night_.mist_targets = targets;
+        return SkillResult::applied;
     }
 
-    CommandResult BuiltinSkillEffects::mark_modifier(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::mark_modifier(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         const auto instance = invocation.skill.lock();
         const auto id = invocation.skill_id;
         const auto target = invocation.targets.seats[0];
-        game.modifiers_.push_back({actor, target, instance->origin_role, id});
-        return {CommandError::none, true};
+        game.night_.modifiers.push_back({actor, target, instance->origin_role, id});
+        return SkillResult::applied;
     }
 
     SeatId Game::exchanged_target(SeatId target) const {
-        const auto found = exchanges_.find(target);
-        return found == exchanges_.end() ? target : found->second;
+        const auto found = night_.exchanges.find(target);
+        return found == night_.exchanges.end() ? target : found->second;
     }
     SeatId Game::effect_target(SeatId actor, SeatId target, SkillId id) {
         target = exchanged_target(target);
         const bool reflectable = id == SkillId::inspect_alignment || id == SkillId::inspect_role || id == SkillId::inspect_pair ||
                                  id == SkillId::pure_white_inspection || id == SkillId::cooperative_poison || id == SkillId::poison || id == SkillId::protect || id == SkillId::grant_skill;
-        if (reflectable && player(actor).faction == GOOD_FACTION && reflections_.contains(target)) {
-            const auto instance = reflections_.at(target).lock();
+        if (reflectable && player(actor).faction == GOOD_FACTION && night_.reflections.contains(target)) {
+            const auto instance = night_.reflections.at(target).lock();
             if (!instance) return target;
             instance->disabled_from_night = static_cast<std::uint32_t>(state_.phase.night) + 1;
             return actor;
@@ -142,12 +142,12 @@ namespace game_logic {
             return has_ability(seat, SkillId::amplify) || has_ability(seat, SkillId::weaken);
         };
         // Wolf targets participate in clashes and can be weakened even if they hold a modifier.
-        for (auto& mark : modifiers_)
+        for (auto& mark : night_.modifiers)
             mark.cancelled = player(mark.target).faction != WOLF_FACTION && holds_modifier(mark.target);
         // Entries were appended in resolution order. Each competing use pairs at most once.
-        for (auto it = modifiers_.begin(); it != modifiers_.end(); ++it) {
+        for (auto it = night_.modifiers.begin(); it != night_.modifiers.end(); ++it) {
             if (it->cancelled) continue;
-            for (auto other = std::next(it); other != modifiers_.end(); ++other) {
+            for (auto other = std::next(it); other != night_.modifiers.end(); ++other) {
                 if (other->cancelled || it->origin_role == other->origin_role) continue;
                 const bool good = it->target == other->target && player(it->target).faction == GOOD_FACTION;
                 const bool wolves = player(it->target).faction == WOLF_FACTION && player(other->target).faction == WOLF_FACTION;
@@ -158,15 +158,15 @@ namespace game_logic {
                 break;
             }
         }
-        for (const auto& mark : modifiers_) {
+        for (const auto& mark : night_.modifiers) {
             if (mark.cancelled) continue;
             const auto target = mark.target;
             if (player(target).victory_group == VictoryGroup::villager) continue;
             if (mark.skill == SkillId::weaken) {
-                suppressed_.insert(target);
-                if (player(target).faction == WOLF_FACTION) team_attack_weakened_ = true;
+                night_.suppressed.insert(target);
+                if (player(target).faction == WOLF_FACTION) night_.team_attack_weakened = true;
             } else if (!holds_modifier(target)) {
-                amplified_.insert(target);
+                night_.amplified.insert(target);
                 if (player(target).faction == WOLF_FACTION) {
                     auto skill = grant_skill(target, SkillId::awakened_attack, SkillOrigin::granted, mark.caster);
                     skill->expires_after_night = state_.phase.night;
@@ -175,19 +175,19 @@ namespace game_logic {
         }
     }
 
-    CommandResult BuiltinSkillEffects::report_bear_neighbors(Game& game, const SkillInvocation& invocation) {
+    SkillResult BuiltinSkillEffects::report_bear_neighbors(Game& game, const SkillInvocation& invocation) {
         const auto actor = invocation.actor;
         bool found = false;
-        if (game.dawn_survivors_[actor])
+        if (game.night_.dawn_survivors[actor])
             for (const int direction : {-1, 1}) {
                 for (std::size_t distance = 1; distance < game.seats_.size(); ++distance) {
                     const auto next = static_cast<SeatId>((actor + (direction < 0 ? game.seats_.size() - distance : distance)) % game.seats_.size());
-                    if (!game.dawn_survivors_[next]) continue;
+                    if (!game.night_.dawn_survivors[next]) continue;
                     found = found || game.player(next).faction == WOLF_FACTION;
                     break;
                 }
             }
-        game.bear_roared_ = game.bear_roared_.value_or(false) || found;
-        return {CommandError::none, true};
+        game.persistent_.bear_roared = game.persistent_.bear_roared.value_or(false) || found;
+        return SkillResult::applied;
     }
 } // namespace game_logic

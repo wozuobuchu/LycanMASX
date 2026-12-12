@@ -344,7 +344,7 @@ namespace {
         unsigned calls = 0;
         registry->at(SkillId::duel).handler = [&calls](auto, auto, auto) {
             ++calls;
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
         definition.skills = std::move(registry);
         Match match(std::move(definition));
@@ -366,6 +366,53 @@ namespace {
               "an ineffective duel left settlement open after the last wolf departed");
     }
 
+    void election_callback_order() {
+        for (const bool stop_at_dawn : {false, true}) {
+            auto definition = *make_definition({TemplateId::six_player_open, 6});
+            definition.game_template.deck = {{RoleId::white_wolf_king, 1}, {RoleId::werewolf, 1}, {RoleId::bear, 1}, {RoleId::white_cat, 1}, {RoleId::villager, 2}};
+            definition.game_template.rules.sheriff_enabled = true;
+            derive_windows(definition.game_template, definition.roles);
+            auto registry = std::make_shared<SkillRegistry>(*definition.skills);
+            bool in_handler = false;
+            std::vector<SkillId> calls;
+            std::shared_ptr<SkillState> explosion;
+            for (auto id : {SkillId::self_destruct_attack, SkillId::detect_neighbor_wolf, SkillId::delay_elimination}) {
+                registry->at(id).handler = [&](auto game, auto action, auto parameters) {
+                    check(!in_handler, "nested skill callback");
+                    in_handler = true;
+                    calls.push_back(action->skill_id);
+                    if (action->skill_id == SkillId::self_destruct_attack) explosion = action->skill.lock();
+                    check(explosion && explosion->remaining_uses == 1, "explosion charged before its passives finished");
+                    const auto effect = SkillCatalog::registry()->at(action->skill_id).handler(game, action, parameters);
+                    if (stop_at_dawn && action->skill_id == SkillId::detect_neighbor_wolf) game->abort(EndReason::administrator_abort);
+                    in_handler = false;
+                    return effect;
+                };
+            }
+            definition.skills = std::move(registry);
+            Match match(std::move(definition));
+            const auto king = match.who("white_wolf_king");
+            const auto cat = match.who("white_cat");
+            match.until("sheriff_signup");
+            match.act(king, SheriffCandidacy{true});
+            match.act(cat, SheriffCandidacy{true});
+            match.until("sheriff_speech");
+            match.use(king, SkillId::self_destruct_attack, cat);
+            std::vector<SkillId> expected{SkillId::self_destruct_attack, SkillId::detect_neighbor_wolf};
+            if (!stop_at_dawn) expected.push_back(SkillId::delay_elimination);
+            check(calls == expected && !match.game->last_failure(), "unexpected callback order or internal failure");
+            check(explosion->remaining_uses == (stop_at_dawn ? 1 : 0), "incorrect explosion charge");
+            if (stop_at_dawn) {
+                check(match.game->status() == GameStatus::aborted && match.events("public_skill_used").empty() &&
+                          match.events("death").empty(), "an aborted dawn continued the explosion");
+            } else {
+                const auto events = match.events("public_skill_used");
+                check(events.size() == 2 && events[0].at("skill") == "self_destruct_attack" && events[1].at("skill") == "delay_elimination",
+                      "explosion and prevention announcements out of order");
+            }
+        }
+    }
+
     void abort_in_collaboration() {
         auto definition = *make_definition({TemplateId::six_player_open, 6});
         definition.game_template.deck = {{RoleId::awakened_witch, 2}, {RoleId::dark_knight, 1}, {RoleId::werewolf, 1}, {RoleId::villager, 2}};
@@ -374,7 +421,7 @@ namespace {
         auto registry = std::make_shared<SkillRegistry>(*definition.skills);
         registry->at(SkillId::retaliate).handler = [](auto game, auto, auto) {
             game->abort(EndReason::administrator_abort);
-            return CommandResult{CommandError::none, true};
+            return SkillResult::applied;
         };
         definition.skills = std::move(registry);
         Match match(std::move(definition));
@@ -458,6 +505,8 @@ int main(int argc, char** argv) {
             personal_knife_after_weaken();
         else if (scenario == "ineffective_duel")
             ineffective_duel();
+        else if (scenario == "election_callback_order")
+            election_callback_order();
         else if (scenario == "abort_in_collaboration")
             abort_in_collaboration();
         else if (scenario == "white_cat_exile_chain")

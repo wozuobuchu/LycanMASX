@@ -63,7 +63,7 @@ namespace {
         unsigned calls = 0;
         registry->at(SkillId::restart_vote).handler = [&calls](auto, auto, auto) {
             ++calls;
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
         definition.skills = std::move(registry);
         Match match(std::move(definition));
@@ -199,6 +199,24 @@ namespace {
         const auto& message = *result.message;
         const std::array expected{match.seats.at(seer), match.seats.at(guard)};
         check(message.recipient_count == expected.size() && std::is_permutation(expected.begin(), expected.end(), message.recipients.begin()), "the collaboration discussion did not reach exactly its two helpers");
+
+        auto route = message;
+        const ActionRules rules(*match.game);
+        const auto wolf = match.who("werewolf", 1);
+        check(rules.audience(wolf, {}, route) == CommandError::none && route.channel == ChatChannel::faction && !route.decision_id,
+              "switching to wolf chat retained the invitation");
+        check(route.recipient_count >= 2 && std::none_of(route.recipients.begin(), route.recipients.begin() + route.recipient_count,
+                                                        [&](PlayerId recipient) { return std::ranges::find(expected, recipient) != expected.end(); }),
+              "wolf chat retained helper recipients");
+        check(rules.audience(seer, id, route) == CommandError::none && route.recipient_count == expected.size() &&
+                  std::is_permutation(expected.begin(), expected.end(), route.recipients.begin()),
+              "switching back to helper chat retained wolf recipients");
+        check(rules.audience(witch, id, route) == CommandError::forbidden && route.recipient_count == 0 && !route.decision_id &&
+                  route.channel == ChatChannel::spectator && route.recipients == decltype(route.recipients){},
+              "denied chat retained a previous route");
+        check(route.sender == message.sender && route.text == message.text && route.seat == message.seat &&
+                  route.game_id == message.game_id && route.window_id == message.window_id,
+              "audience query changed the message payload");
     }
 
     void alchemist_information() {
@@ -259,7 +277,7 @@ namespace {
         unsigned calls = 0;
         registry->at(SkillId::self_destruct).handler = [&calls](auto, auto, auto) {
             ++calls;
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
         definition.skills = std::move(registry);
         Match match(std::move(definition));
@@ -280,7 +298,7 @@ namespace {
             unsigned calls = 0;
             registry->at(id).handler = [&](auto, auto, auto) {
                 ++calls;
-                return CommandResult{CommandError::none, false};
+                return SkillResult::ineffective;
             };
             definition.skills = std::move(registry);
             Match match(std::move(definition));

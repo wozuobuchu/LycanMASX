@@ -42,9 +42,50 @@ namespace game_logic {
         return CommandError::none;
     }
 
+    CommandError ActionRules::audience(SeatId actor, std::optional<DecisionId> invitation, ChatMessage& message) const {
+        // A reused delivery must never inherit recipients or an invitation from a previous query.
+        message.channel = ChatChannel::spectator;
+        message.decision_id.reset();
+        message.recipients = {};
+        message.recipient_count = 0;
+        std::array<PlayerId, MAX_PLAYERS> recipients{};
+        std::uint8_t count = 0;
+        const auto phase = g.state_.phase.phase;
+        if (invitation) {
+            if (phase != Phase::collaboration || !g.alive(actor)) return CommandError::forbidden;
+            const auto group = std::ranges::find(g.night_.collaborations, *invitation, &Collaboration::decision_id);
+            if (group == g.night_.collaborations.end() || !group->responses.contains(actor)) return CommandError::forbidden;
+            for (const auto& [helper, answer] : group->responses)
+                if (g.alive(helper)) recipients[count++] = g.seats_.at(helper);
+            if (count < 2) return CommandError::forbidden;
+            message.channel = ChatChannel::collaboration;
+        } else if (phase == Phase::night_actions || phase == Phase::collaboration) {
+            if (!g.alive(actor) || g.player(actor).faction != WOLF_FACTION) return CommandError::forbidden;
+            recipients[count++] = g.seats_.at(actor);
+            for (const auto& [seat, identity] : g.seats_)
+                if (g.living_packmates(actor, seat))
+                    recipients[count++] = identity;
+            // A solitary/one-way-informed wolf cannot announce itself to an unrecognizing team.
+            if (count == 1) return CommandError::forbidden;
+            message.channel = ChatChannel::faction;
+        } else {
+            if (!speaking(actor)) return CommandError::wrong_phase;
+            for (const auto& [seat, identity] : g.seats_) {
+                (void)seat;
+                recipients[count++] = identity;
+            }
+            message.channel = ChatChannel::game;
+        }
+        message.decision_id = invitation;
+        message.recipients = recipients;
+        message.recipient_count = count;
+        return CommandError::none;
+    }
+
     ChatResult Game::process_chat(const GameChatCommand& command) noexcept {
+        if (driving_) return {CommandError::wrong_phase, {}};
+        SeatId actor{};
         try {
-            SeatId actor{};
             const PlayerCommand envelope{command.game_id, command.window_id, command.actor, command.sequence, command.received_at, {}};
             const auto error = validate_command(envelope, actor);
             if (error != CommandError::none) return {error, {}};
@@ -55,40 +96,19 @@ namespace game_logic {
             message.seat = actor;
             message.game_id = state_.game_id;
             message.window_id = state_.phase.window_id;
-            const auto phase = state_.phase.phase;
-            if (command.decision_id) {
-                if (phase != Phase::collaboration || !alive(actor)) return {CommandError::forbidden, {}};
-                const auto group = std::ranges::find(collaborations_, *command.decision_id, &Collaboration::decision_id);
-                if (group == collaborations_.end() || !group->responses.contains(actor)) return {CommandError::forbidden, {}};
-                message.channel = ChatChannel::collaboration;
-                message.decision_id = command.decision_id;
-                for (const auto& [helper, answer] : group->responses)
-                    if (alive(helper)) message.recipients[message.recipient_count++] = seats_.at(helper);
-                if (message.recipient_count < 2) return {CommandError::forbidden, {}};
-            } else if (phase == Phase::night_actions || phase == Phase::collaboration) {
-                if (!alive(actor) || player(actor).faction != WOLF_FACTION) return {CommandError::forbidden, {}};
-                message.channel = ChatChannel::faction;
-                message.recipients[message.recipient_count++] = command.actor;
-                for (const auto& [seat, identity] : seats_)
-                    if (living_packmates(actor, seat))
-                        message.recipients[message.recipient_count++] = identity;
-                // A solitary/one-way-informed wolf cannot announce itself to an unrecognizing team.
-                if (message.recipient_count == 1) return {CommandError::forbidden, {}};
-            } else {
-                if ((phase != Phase::sheriff_speech && phase != Phase::day_speech && phase != Phase::tie_speech && phase != Phase::last_words) ||
-                    current_actor() != actor) return {CommandError::wrong_phase, {}};
-                message.channel = ChatChannel::game;
-                for (const auto& [seat, identity] : seats_) {
-                    (void)seat;
-                    message.recipients[message.recipient_count++] = identity;
-                }
-            }
+            const auto access = ActionRules(*this).audience(actor, command.decision_id, message);
+            if (access != CommandError::none) return {access, {}};
             message.text = command.text;
             // Chat shares the participant command sequence, but never changes a deadline or ends speech.
             now_ = std::max(now_, command.received_at);
             player(actor).last_command_sequence = command.sequence;
             return {CommandError::none, std::move(message)};
         } catch (...) {
+            // Chat can fail before publication without terminating the match.
+            step_ = FlowStep::command;
+            active_actor_ = actor;
+            active_skill_ = SkillId::invalid;
+            record_failure();
             return {CommandError::resource_error, {}};
         }
     }

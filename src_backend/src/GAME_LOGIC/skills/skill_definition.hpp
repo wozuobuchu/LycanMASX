@@ -14,17 +14,17 @@ namespace game_logic {
 
     /** @brief How a capability becomes eligible; passive triggers cannot be requested by clients. */
     enum class SkillTrigger : std::uint8_t {
-        active,             // Requested by an eligible player.
-        night_start,        // Triggered when night begins.
-        dawn,               // Triggered at dawn.
-        before_vote,        // Triggered before a vote is resolved.
-        after_vote,         // Triggered after a vote is resolved.
-        before_elimination, // Triggered before elimination is committed.
-        after_elimination,  // Triggered after elimination is committed.
+        active,                   // Requested by an eligible player.
+        night_start,              // Triggered when night begins.
+        dawn,                     // Triggered at dawn.
+        before_vote,              // Triggered before a vote is resolved.
+        after_vote,               // Triggered after a vote is resolved.
+        before_elimination,       // Triggered before elimination is committed.
+        after_elimination,        // Triggered after elimination is committed.
         investigated_or_poisoned, // The effective target was inspected or poisoned.
         exile_report,             // The previous exile is known and night-opening fear has resolved.
         self_destruction,         // The actor has committed an ordinary self-destruction.
-        SIZE                // Number of entries; not a valid value.
+        SIZE                      // Number of entries; not a valid value.
     };
 
     /** @brief Higher values resolve first within the same resolution stage. */
@@ -81,15 +81,29 @@ namespace game_logic {
         bool automatic_team_attack = false;
     };
 
+    // A callback may complete locally or request one of the interactive effects below.
+    // Only the owner loop can start a death batch or settle another callback.
+    enum class SkillResult : std::uint8_t {
+        failed,
+        ineffective,
+        applied,
+        explode,
+        carry_on_explosion,
+        duel,
+        shoot,
+        patrol,
+        retaliate_against_voters
+    };
+
     /**
      * @brief Skill callback with owning arguments that remain valid throughout the call.
      * @param game Match kept alive for execution on its owning worker.
      * @param invocation Immutable server-validated invocation, independent of queue storage.
      * @param parameters Immutable effective parameters after applying the role/skill override.
-     * @return Error and state-change outcome; failure must leave match state valid.
+     * @return Local outcome or a named effect to apply after the callback returns.
      * Empty callbacks or null arguments are unavailable; dispatch must validate them and handle exceptions.
      */
-    using SkillHandler = std::function<CommandResult(std::shared_ptr<Game> game, std::shared_ptr<const SkillInvocation> invocation, std::shared_ptr<const SkillParameters> parameters)>;
+    using SkillHandler = std::function<SkillResult(std::shared_ptr<Game> game, std::shared_ptr<const SkillInvocation> invocation, std::shared_ptr<const SkillParameters> parameters)>;
 
     /**
      * @brief Shared skill definition registered at program startup.

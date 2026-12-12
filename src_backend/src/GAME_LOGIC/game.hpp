@@ -11,7 +11,9 @@
 #include "game_state.hpp"
 #include "game_template.hpp"
 #include "room_seats.hpp"
-#include "rules/death_batch.hpp"
+#include "rules/action_rules.hpp"
+#include "rules/flow_step.hpp"
+#include "rules/turn_state.hpp"
 #include "skills/skill_schedule.hpp"
 #include "templates/template_catalog.hpp"
 
@@ -74,145 +76,69 @@ namespace game_logic {
          * @param seat Seat in the frozen match roster. @return True after an announced elimination and the seat's final choice or speech. */
         bool finished_elimination(SeatId seat) const;
 
+        /** @brief Inspect a local engine failure on the owner worker. @return A copy, or empty for normal play and rejected commands. */
+        std::optional<GameFailure> last_failure() const noexcept { return failure_; }
+
     private:
+        friend class ActionRules;
         friend struct BuiltinSkillEffects;
         friend struct game_sync::Projection;
+
+        bool driving_ = false;
+        FlowStep step_ = FlowStep::initialize;
+        std::optional<GameFailure> failure_;
+        std::optional<SeatId> active_actor_;
+        SkillId active_skill_ = SkillId::invalid;
+        void record_failure(std::source_location site = std::source_location::current()) noexcept;
+        void abort_failure(std::source_location site = std::source_location::current()) noexcept;
         Game(GameDefinition definition, SeatMap seats, std::uint64_t random_seed);
         CommandError validate_command(const PlayerCommand& command, SeatId& seat) const;
 
-        DeathBatch death_batch_;
-        enum class Continuation { day,
-                                  night,
-                                  resume_speech,
-                                  exile };
-
         const GameDefinition definition_;
         const SeatMap seats_;
+        const auto& night_steps() const noexcept { return definition_.game_template.rules.night_windows; }
         GameState state_;
         std::deque<game_sync::RuleEvent> events_;
         std::mt19937_64 random_;
         TimePoint now_{};
-        TimePoint window_started_{};
+        WindowState window_;
+        NightState night_;
+        DayState day_;
+        ElectionState election_;
+        PersistentEffects persistent_;
+        ResolutionState resolution_;
+        DeathBatch death_batch_;
+
         DecisionId next_decision_ = 0;
         std::uint64_t next_death_ = 0;
-        std::vector<NightStep> night_steps_;
-        std::map<WindowId, NightStep> night_windows_;
-        std::size_t night_index_ = 0;
-        std::multimap<SeatId, std::shared_ptr<const SkillInvocation>> intents_;
-        // A pass declines the remaining instances; an already submitted instance may need a new target.
-        std::map<SeatId, std::set<std::uint64_t>> passed_;
-        std::optional<SeatId> wolf_target_;
-        std::optional<SeatId> selected_wolf_target_;
-        bool raven_unlocked_this_night_ = false;
-        std::set<SeatId> candidates_;
-        std::set<SeatId> registered_;
-        SeatTargets signup_answers_;
-        bool team_knife_settled_ = false;
-        bool dawn_committed_ = false;
-        bool election_pending_ = false;
-        bool resolving_exile_ = false;
-        std::uint8_t election_explosions_ = 0;
-        VoteKind vote_kind_ = VoteKind::exile;
-        std::optional<SeatId> choice_actor_;
-        Continuation continuation_ = Continuation::day;
-
-        struct Protection {
-            SeatId actor{};
-            SeatId target{};
-            SkillId skill = SkillId::invalid;
-            bool enhanced = false;
-        };
-        struct SecretBody {
-            SeatId actor{};
-            SeatId target{};
-            std::shared_ptr<SkillState> body;
-            std::shared_ptr<SkillState> immunity;
-        };
-        struct NightProtection {
-            bool immune = false;
-            bool dreaming = false;
-            bool stops_knife = false;
-            bool stops_poison = false;
-            constexpr bool prevents(DeathCause cause, bool bypass) const noexcept {
-                if (bypass || cause == DeathCause::servant || cause == DeathCause::delayed) return false;
-                return immune || (dreaming && cause != DeathCause::dream) ||
-                       (stops_knife && cause == DeathCause::wolf_attack) || (stops_poison && cause == DeathCause::poison);
-            }
-        };
-        struct DawnReplacement {
-            SeatId actor{};
-            SeatId target{};
-            std::shared_ptr<SkillState> skill;
-            DeathSource reserved_death;
-        };
-        struct Link {
-            SeatId actor{};
-            SeatTargets targets;
-            SkillId skill = SkillId::invalid;
-            std::shared_ptr<SkillState> instance;
-            std::uint16_t expires_night = 0;
-        };
-        struct Servant {
-            SeatId actor{};
-            SeatId target{};
-            std::uint16_t due_night = 0;
-        };
-        struct Collaboration {
-            struct Response {
-                SeatId selected_seat;
-                Choice choice = Choice::none;
-            };
-            std::shared_ptr<const SkillInvocation> invocation;
-            std::map<SeatId, Response> responses; // Keyed by the player who actually receives the invitation.
-            DecisionId decision_id{};
-        };
-        // Night inputs stay available across an independent departure batch until the night closes.
-        std::vector<DeathSource> night_attacks_;
-        std::vector<Protection> protections_;
-        std::vector<SecretBody> secret_bodies_;
-        std::array<NightProtection, MAX_PLAYERS> dawn_protections_{};
-        std::vector<DawnReplacement> dawn_replacements_;
-        std::vector<Link> links_;
-        std::vector<Servant> servants_;
-        std::vector<Collaboration> collaborations_;
         std::uint64_t next_skill_instance_ = 1;
         std::array<std::uint64_t, MAX_PLAYERS> issued_skills_{};
-        std::set<SeatId> suppressed_;
-        std::set<SeatId> disrupted_wolves_;
-        std::set<SeatId> amplified_;
-        std::set<SeatId> knife_immune_;
-        struct Modifier {
-            SeatId caster, target;
-            RoleId origin_role;
-            SkillId skill;
-            bool cancelled = false;
-        };
-        std::vector<Modifier> modifiers_;
-        std::vector<std::pair<SeatId, SeatId>> devoured_targets_;
-        std::map<SeatId, std::weak_ptr<SkillState>> reflections_;
-        std::map<SeatId, SeatId> exchanges_;
-        std::set<SeatId> exchanged_seats_;
-        SeatId exchanged_target(SeatId target) const;
-        std::map<SeatId, RoleId> pending_copies_;
-        SeatTargets mist_targets_;
-        std::array<unsigned, MAX_PLAYERS> crow_votes_{};
-        bool wolf_pack_feared_ = false;
-        bool team_attack_weakened_ = false;
-        std::uint16_t sealed_night_ = 0;
-        std::optional<SeatId> previous_exile_;
-        std::array<bool, MAX_PLAYERS> dawn_survivors_{};
-        std::optional<bool> bear_roared_;
-        bool deferred_dawn_ = false;
-        bool resume_after_alchemy_ = false;
-        bool prince_offered_ = false;
-        std::optional<VoteState> completed_vote_;
-        // The live VoteState retains the PK candidates and round throughout a duel.
-        Phase suspended_phase_ = Phase::day_speech;
-        std::optional<SpeechState> suspended_speech_;
-        std::shared_ptr<SkillState> choice_skill_;
         std::array<int, static_cast<std::size_t>(VictoryGroup::SIZE)> initial_counts_{};
 
-        std::shared_ptr<SkillState> select_skill(SeatId actor, const UseSkill& action, CommandError& error) const;
+        // Follow these steps in the order of the dispatch switch in rules/flow.cpp.
+        void run_until_waiting(FlowStep first);
+        FlowStep normalize_departures();
+        FlowStep close_window();
+        FlowStep begin_night();
+        FlowStep close_night_step();
+        FlowStep finish_collaborations();
+        FlowStep resolve_night();
+        FlowStep begin_election();
+        FlowStep finish_election();
+        FlowStep begin_day();
+        FlowStep begin_day_speech();
+        FlowStep next_speech();
+        FlowStep finish_vote();
+        FlowStep end_day();
+        FlowStep resolve_skill();
+        FlowStep apply_follow_up_effect();
+        FlowStep finish_skill();
+        FlowStep finish_alchemy();
+        FlowStep finish_choice();
+        FlowStep resolve_deaths();
+        FlowStep resume_speech();
+
+        SeatId exchanged_target(SeatId target) const;
         bool action_at_night(SeatId actor) const;
         bool instance_ready(SeatId actor, const std::shared_ptr<SkillState>& skill, bool at_night, std::optional<WindowId> use_window = {}) const;
         bool owns_skill(SeatId actor, const std::shared_ptr<SkillState>& skill) const;
@@ -263,12 +189,8 @@ namespace game_logic {
         SeatTargets antidote_targets() const noexcept;
         bool can_self_attack(SeatId actor) const;
         bool offer_alchemy();
-        void finish_alchemy();
         bool offer_vote_skills(Phase phase);
-        std::set<std::uint64_t> offered_instances_;
         void open_collaboration();
-        void finish_collaborations();
-        CommandResult answer_collaboration(SeatId actor, const DecisionResponse& answer);
         void expire_day_delays();
         void death_links(const DeathSource& death);
         void enqueue_death_choices(const DeathSource& death);
@@ -284,7 +206,6 @@ namespace game_logic {
         std::shared_ptr<const SkillParameters> parameter_handle(SeatId seat, SkillId skill_id) const;
         bool alive(SeatId seat) const;
         void assign_skill_ids(SeatId owner, SkillState& skill);
-        TargetPolicy target_policy(SeatId actor, const SkillState& instance) const;
         bool valid_skill_target(SkillId skill, SeatId seat) const;
         bool election_eligible(SeatId seat) const;
         bool sheriff_election_window() const noexcept;
@@ -298,20 +219,11 @@ namespace game_logic {
         void announce_skill(const SkillInvocation& invocation, SeatTargets public_targets = {});
         void open_window(Phase phase, Duration timeout, std::optional<SeatId> speaker = {});
         void learn(SeatId owner, WindowId window_id, PrivateReport report);
-        void begin_night();
-        void close_night_step();
-        void resolve_night();
-        void begin_election();
-        void finish_election();
         void change_badge(std::optional<SeatId> holder, std::string_view reason);
-        void begin_day();
-        void begin_day_speech(Choice direction);
-        void begin_speeches(std::vector<SeatId> order, Phase phase);
+        FlowStep open_speeches(std::vector<SeatId> order, Phase phase);
         bool eligible_speaker(SeatId seat, Phase phase) const;
-        void next_speech();
         std::vector<SeatId> pk_candidates() const;
-        void begin_vote(VoteKind kind, std::vector<SeatId> candidates, std::uint16_t round);
-        void finish_vote();
+        FlowStep open_vote(VoteKind kind, std::vector<SeatId> candidates, std::uint16_t round);
         void begin_batch();
         std::optional<DeathSource> pending_lethal_source(SeatId seat) const;
         bool awaits_earlier_death(SeatId seat, std::uint64_t order, bool include_idols = true) const noexcept;
@@ -320,39 +232,21 @@ namespace game_logic {
         void announce_elimination(SeatId seat);
         void eliminate(DeathSource death, bool links_settled = false);
         void drain_linked_deaths();
-        void continue_resolution();
-        void resume_speech();
         void judge_batch();
         void finish(GameOutcome outcome) noexcept;
-        void open_choice(Phase phase, SeatId actor);
-        void finish_choice();
-        void end_day();
+        void open_choice(Phase phase, SeatId actor, std::shared_ptr<SkillState> skill = {});
         void queue_skill(std::shared_ptr<const SkillInvocation> invocation);
         void drain_skills();
-        struct SkillOptions {
-            std::uint8_t minimum{};
-            std::uint8_t maximum{};
-            std::vector<SeatId> candidates;
-            std::uint8_t helper_count{};
-            std::vector<SeatId> helpers;
-        };
-        std::optional<SkillOptions> skill_options(SeatId actor, const std::shared_ptr<SkillState>& instance) const;
-        CommandError pass_error(SeatId actor) const;
-        bool has_concealed_night_targets() const noexcept;
-        bool selection_allowed_by_history(SeatId actor, const SkillState& instance, SeatId selected) const;
-        bool shares_merchant_targets(SeatId actor, const SkillState& instance) const;
         bool team_target_allowed(SeatId effective) const;
         bool team_attack_allowed() const;
-        CommandError validate_skill(SeatId actor, const UseSkill& action, bool preview = false) const;
-        CommandResult use_skill(SeatId actor, const UseSkill& action);
-        CommandResult apply_action(SeatId actor, const PlayerAction& action);
-        void timeout_window();
-        bool awaiting_input() const;
-        void settle_completed_windows();
-        // Delay the announcement until initialization and passive effects establish an actionable window.
-        std::optional<game_sync::WindowOpened> opening_;
-        std::size_t opening_event_index_ = 0;
-        void normalize_departures();
+        struct ActionProgress {
+            FlowStep next = FlowStep::wait_for_input;
+            bool wolf_vote_changed = false;
+        };
+        ActionProgress use_skill(SeatId actor, const UseSkill& action, const std::shared_ptr<SkillState>& instance);
+        ActionProgress apply_action(SeatId actor, const ValidatedAction& validated);
+        void dispatch_skill(SkillExecution& execution);
+        void charge_skill(const SkillExecution& execution);
         std::optional<SeatId> current_actor() const noexcept;
     };
 } // namespace game_logic

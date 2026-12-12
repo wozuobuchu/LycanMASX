@@ -16,9 +16,9 @@ namespace game_logic {
                 constexpr std::size_t OBSERVATIONS = 16000;
                 for (std::size_t i = 0; i < OBSERVATIONS; ++i) {
                     auto observed = SkillCatalog::registry()->at(action->skill_id).handler(game, action, parameters);
-                    if (observed.error != CommandError::none) return observed;
+                    if (observed == SkillResult::failed) return observed;
                 }
-                return CommandResult{CommandError::none, true};
+                return SkillResult::applied;
             };
             result->skills = std::move(registry);
             return result;

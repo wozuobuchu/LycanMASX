@@ -36,7 +36,7 @@ namespace {
         require(validate_definition(definition) == CommandError::invalid_template, "invalid skill charge accepted");
         definition = *make_definition(key(TemplateId::six_player_open));
         registry = std::make_shared<SkillRegistry>(*definition.skills);
-        registry->at(SkillId::inspect_alignment).handler = [](auto, auto, auto) -> CommandResult { throw std::runtime_error("callback failure"); };
+        registry->at(SkillId::inspect_alignment).handler = [](auto, auto, auto) -> SkillResult { throw std::runtime_error("callback failure"); };
         definition.skills = registry;
         SeatMap seats;
         for (SeatId i = 0; i < 6; ++i)
@@ -61,11 +61,14 @@ namespace {
 
         definition = *make_definition(key(TemplateId::cursed_fox_crow));
         registry = std::make_shared<SkillRegistry>(*definition.skills);
+        const auto failure = game->last_failure();
+        require(failure && failure->kind == FailureKind::skill_callback && failure->skill == SkillId::inspect_alignment && failure->game_id == 200 && failure->phase == Phase::night_actions && failure->actor && failure->location.line(), "lost callback failure context");
+
         bool opening_passive_ran = false;
         registry->at(SkillId::cursed_fox_survival).handler = [&](auto opening_game, auto, auto) {
             opening_passive_ran = true;
             opening_game->abort(EndReason::resource_failure);
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
         definition.skills = registry;
         for (SeatId seat = 0; seat < definition.game_template.player_count; ++seat)
@@ -73,10 +76,83 @@ namespace {
         const auto aborted = Game::create(definition, seats, 201, 45, TimePoint{}, error);
         require(opening_passive_ran && !aborted && error == CommandError::resource_error, "creation published a match aborted by its opening passive");
     }
+    void failure_boundaries() {
+        SeatMap seats;
+        for (SeatId i = 0; i < 6; ++i)
+            seats[i] = FIRST_PLAYER + i;
+        for (auto kind : {FailureKind::allocation, FailureKind::progression, FailureKind::skill_callback}) {
+            auto definition = *make_definition(key(TemplateId::six_player_open));
+            auto registry = std::make_shared<SkillRegistry>(*definition.skills);
+            registry->at(SkillId::inspect_alignment).handler = [kind](auto game, auto, auto) {
+                if (kind == FailureKind::progression) game->advance_time(TimePoint::max());
+                return SkillResult::failed;
+            };
+            definition.skills = std::move(registry);
+            CommandError error{};
+            auto game = Game::create(definition, seats, 207, 45, TimePoint{}, error, LockedCard{0, RoleId::seer});
+            require(game && error == CommandError::none, "diagnostic setup failed");
+            const auto now = Projection::deadline(*game).value();
+            game->advance_time(now);
+            const auto window = game->window();
+            const PlayerCommand invalid{207, window, FIRST_PLAYER, 1, now, EndSpeech{}};
+            require(game->process_command(invalid).error == CommandError::wrong_phase && !game->last_failure(), "ordinary rejection recorded as fault");
+            const PlayerCommand inspect{207, window, FIRST_PLAYER, 1, now, UseSkill{{}, SkillId::inspect_alignment, SeatTargets{{1}, 1}}};
+            if (kind == FailureKind::allocation) allocation_test::fail_next_allocation();
+            const auto result = game->process_command(inspect);
+            const auto fault = game->last_failure();
+            require(result.error == CommandError::resource_error && game->status() == GameStatus::aborted && fault &&
+                        fault->kind == kind && fault->actor == 0 && fault->game_id == 207 && fault->window == window &&
+                        fault->phase == Phase::night_actions && fault->location.line() != 0, "fault lost its original context");
+            require(fault->step == (kind == FailureKind::allocation ? FlowStep::command : FlowStep::close_night_step), "wrong failure step");
+            require(!Projection::deadline(*game) && Projection::outcome(*game).at("reason") == "resource_failure", "fault changed termination contract");
+        }
+    }
+
+    void election_progress() {
+        auto definition = *make_definition(key(TemplateId::six_player_open));
+        definition.game_template.rules.sheriff_enabled = true;
+        SeatMap seats;
+        for (SeatId s = 0; s < 6; ++s)
+            seats[s] = FIRST_PLAYER + s;
+        CommandError error{};
+        auto game = Game::create(definition, seats, 555, 33, TimePoint{}, error);
+        require(game && error == CommandError::none, "election creation failed");
+        TimePoint now{};
+        for (int i = 0; i < 20 && game->phase() != Phase::sheriff_signup; ++i) {
+            now = Projection::deadline(*game).value();
+            game->advance_time(now);
+        }
+        require(game->phase() == Phase::sheriff_signup, "expected signup");
+        const auto signup = game->window();
+        std::uint64_t sequence = 0;
+        const auto answer = [&](SeatId seat, bool standing) {
+            const auto result = game->process_command({555, game->window(), seats.at(seat), ++sequence, now, SheriffCandidacy{standing}});
+            require(result.error == CommandError::none, "candidacy rejected");
+        };
+        const ActionRules rules(*game);
+        require(rules.needs_response(0), "signup did not wait for first response");
+        answer(0, false);
+        require(!rules.needs_response(0) && rules.menu(0).candidacy == Candidacy::signup, "signup correction blocked the window");
+        answer(0, true);
+        for (SeatId seat = 1; seat < 5; ++seat)
+            answer(seat, seat == 1);
+        require(game->window() == signup, "repeated answer counted as another voter");
+        game->set_availability(seats.at(5), Availability::disconnected);
+        require(game->window() == signup, "temporary disconnect waived a response");
+        game->set_availability(seats.at(5), Availability::present);
+        answer(5, false);
+        require(game->phase() == Phase::sheriff_speech && game->window() > signup, "answered seats blocked signup");
+        answer(1, false);
+        const auto view = Projection::room(*game);
+        require(!game->last_failure(), "normal election reported an internal fault");
+        require(game->phase() == Phase::speech_order && view.at("sheriff") == 0, "withdrawal did not elect remaining candidate");
+    }
+
     void round_limit(bool final_vote) {
         const auto definition = *make_definition(key(TemplateId::six_player_open));
         SeatMap seats;
-        for (SeatId i = 0; i < 6; ++i) seats[i] = FIRST_PLAYER + i;
+        for (SeatId i = 0; i < 6; ++i)
+            seats[i] = FIRST_PLAYER + i;
         CommandError error{};
         auto game = Game::create(definition, seats, 200, 45, TimePoint{}, error);
         require(game && error == CommandError::none, "round limit game creation failed");
@@ -89,7 +165,8 @@ namespace {
         require(!wolves.empty(), "missing wolves");
         if (final_vote) {
             std::vector<PlayerId> leaving;
-            for (std::size_t i = 1; i < wolves.size(); ++i) leaving.push_back(seats.at(wolves[i]));
+            for (std::size_t i = 1; i < wolves.size(); ++i)
+                leaving.push_back(seats.at(wolves[i]));
             game->remove_members(leaving, TimePoint{});
         }
         bool final_day = false;
@@ -382,6 +459,8 @@ int main() {
     try {
         require(SkillCatalog::initialize(), "skill registry startup");
         callbacks();
+        failure_boundaries();
+        election_progress();
         victory_group_validation();
         definition_errors();
         round_limit(false);

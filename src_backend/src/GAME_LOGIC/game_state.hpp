@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "game_types.hpp"
-#include "rules/resolution_state.hpp"
+#include "skills/skill_definition.hpp"
 
 namespace game_logic {
     /** @brief Election type, independent of tie rounds or restarted voting windows. */
@@ -206,13 +206,12 @@ namespace game_logic {
         bool discarded = false;
     };
 
-    /** @brief Active phase timing; no deadline means no timer has been established. */
+    /** @brief Public phase and counters preserved across window resets. */
     struct PhaseState {
         Phase phase = Phase::preparation;
         WindowId window_id{};
         std::uint16_t day = 0;
         std::uint16_t night = 0;
-        std::optional<TimePoint> deadline;
     };
 
     /** @brief Terminal result supports multiple winning factions and individual winners. */
@@ -230,9 +229,6 @@ namespace game_logic {
         PhaseState phase;
         std::vector<PlayerState> players;
         SheriffState sheriff;
-        std::optional<VoteState> voting;
-        std::optional<SpeechState> speaking;
-        ResolutionState resolution;
         std::optional<GameOutcome> outcome;
     };
 } // namespace game_logic

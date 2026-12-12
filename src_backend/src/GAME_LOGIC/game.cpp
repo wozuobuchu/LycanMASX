@@ -24,7 +24,7 @@ namespace game_logic {
         auto& ordinal = issued_skills_.at(owner);
         constexpr auto LIMIT = std::numeric_limits<std::uint64_t>::max();
         if (next_skill_instance_ == LIMIT || ordinal > (LIMIT - 1 - owner) / MAX_PLAYERS)
-            throw std::overflow_error("skill identities exhausted");
+            throw RuleFailure{FailureKind::progression};
         // Each seat owns its residue class, including after a loan expires.
         skill.wire_id = 1 + owner + ordinal++ * MAX_PLAYERS;
         skill.instance_id = next_skill_instance_++;
@@ -36,6 +36,7 @@ namespace game_logic {
     std::shared_ptr<Game> Game::create(GameDefinition definition, SeatMap seats, GameId game_id, std::uint64_t random_seed, TimePoint now, CommandError& error, std::optional<LockedCard> locked_card) noexcept {
         error = validate_definition(definition);
         if (error != CommandError::none) return {};
+        std::shared_ptr<Game> game;
         try {
             if (seats.size() != definition.game_template.player_count) {
                 error = CommandError::not_ready;
@@ -58,7 +59,7 @@ namespace game_logic {
             }
             for (auto& entry : definition.game_template.skill_overrides)
                 entry.parameters = std::make_shared<const SkillParameters>(*entry.parameters);
-            auto game = std::shared_ptr<Game>(new Game(std::move(definition), std::move(seats), random_seed));
+            game = std::shared_ptr<Game>(new Game(std::move(definition), std::move(seats), random_seed));
             game->now_ = now;
             game->state_.game_id = game_id;
             std::vector<RoleId> deck;
@@ -100,17 +101,15 @@ namespace game_logic {
                     game->player(seat).skills.push_back(std::move(instance));
                 }
             }
-            game->night_steps_ = game->definition_.game_template.rules.night_windows;
             for (const auto& participant : game->state_.players)
                 ++game->initial_counts_[static_cast<std::size_t>(participant.victory_group)];
-            if (game->night_steps_.empty()) {
+            if (game->night_steps().empty()) {
                 error = CommandError::invalid_template;
                 return {};
             }
-            game->election_pending_ = game->definition_.game_template.rules.sheriff_enabled;
+            game->election_.pending = game->definition_.game_template.rules.sheriff_enabled;
             game->state_.status = GameStatus::running;
-            game->begin_night();
-            game->settle_completed_windows();
+            game->run_until_waiting(FlowStep::begin_night);
             if (game->status() == GameStatus::aborted) {
                 error = CommandError::resource_error;
                 return {};
@@ -118,6 +117,7 @@ namespace game_logic {
             error = CommandError::none;
             return game;
         } catch (...) {
+            if (game) game->abort_failure();
             error = CommandError::resource_error;
             return {};
         }
@@ -166,14 +166,14 @@ namespace game_logic {
                player(first).known_wolves.contains(second) && player(second).known_wolves.contains(first);
     }
     bool Game::election_eligible(SeatId seat) const {
-        return seats_.contains(seat) && player(seat).in_play() && (dawn_committed_ || !player(seat).death_announced);
+        return seats_.contains(seat) && player(seat).in_play() && (night_.dawn_committed || !player(seat).death_announced);
     }
     bool Game::skill_ready(SeatId seat, SkillId id, bool at_night) const {
         return static_cast<bool>(ready_skill(seat, id, at_night));
     }
     bool Game::night_skill(SkillId id) const noexcept {
-        if (state_.phase.phase != Phase::night_actions || night_index_ >= night_steps_.size()) return false;
-        return matches_step(id, night_steps_[night_index_]);
+        if (state_.phase.phase != Phase::night_actions || night_.index >= night_steps().size()) return false;
+        return matches_step(id, night_steps()[night_.index]);
     }
     std::vector<SeatId> Game::living(bool voting) const {
         std::vector<SeatId> result;
@@ -186,7 +186,7 @@ namespace game_logic {
     Duration Game::duration(Phase phase) const {
         for (const auto& policy : definition_.game_template.rules.phases)
             if (policy.phase == phase) return policy.duration;
-        throw std::logic_error("missing phase policy");
+        throw RuleFailure{FailureKind::configuration};
     }
     void Game::reveal(SeatId seat) {
         auto& owner = player(seat);
@@ -195,18 +195,17 @@ namespace game_logic {
         events_.emplace_back(game_sync::CardRevealed{seat, owner.current_role});
     }
     void Game::open_window(Phase phase, Duration timeout, std::optional<SeatId> speaker) {
-        if (state_.phase.window_id == std::numeric_limits<WindowId>::max() || now_ > TimePoint::max() - timeout) throw std::overflow_error("window exhausted");
+        if (state_.phase.window_id == std::numeric_limits<WindowId>::max() || now_ > TimePoint::max() - timeout) throw RuleFailure{FailureKind::progression};
+        window_ = {};
         ++state_.phase.window_id;
         state_.phase.phase = phase;
-        state_.phase.deadline = now_ + timeout;
-        opening_ = game_sync::WindowOpened{window(), phase, state_.phase.day, state_.phase.night, speaker};
-        opening_event_index_ = events_.size();
-        window_started_ = now_;
-        choice_actor_.reset();
-        state_.resolution.decisions.clear();
+        window_.deadline = now_ + timeout;
+        window_.opening = game_sync::WindowOpened{window(), phase, state_.phase.day, state_.phase.night, speaker};
+        window_.opening_event_index = events_.size();
+        window_.started = now_;
         if (phase == Phase::night_actions) {
-            const auto step = night_steps_[night_index_];
-            night_windows_.emplace(state_.phase.window_id, step);
+            const auto step = night_steps()[night_.index];
+            night_.windows.emplace(state_.phase.window_id, step);
             if (step == NightStep::witch)
                 for (const auto& [seat, identity] : seats_) {
                     (void)identity;
@@ -216,9 +215,9 @@ namespace game_logic {
         }
     }
     std::optional<SeatId> Game::current_actor() const noexcept {
-        if (choice_actor_) return choice_actor_;
-        if (state_.speaking && state_.speaking->next_index < state_.speaking->order.count)
-            return state_.speaking->order.seats[state_.speaking->next_index];
+        if (window_.choice_actor) return window_.choice_actor;
+        if (day_.speaking && day_.speaking->next_index < day_.speaking->order.count)
+            return day_.speaking->order.seats[day_.speaking->next_index];
         return {};
     }
 
@@ -230,42 +229,48 @@ namespace game_logic {
         seat = *found;
         const auto& actor = player(seat);
         if (actor.availability != Availability::present) return CommandError::not_participant;
-        if (command.window_id != state_.phase.window_id || command.received_at < window_started_) return CommandError::stale_window;
-        if (state_.phase.deadline && command.received_at >= *state_.phase.deadline) return CommandError::deadline_passed;
+        if (command.window_id != state_.phase.window_id || command.received_at < window_.started) return CommandError::stale_window;
+        if (window_.deadline && command.received_at >= *window_.deadline) return CommandError::deadline_passed;
         if (actor.last_command_sequence && command.sequence <= *actor.last_command_sequence) return CommandError::duplicate_action;
         return CommandError::none;
     }
 
     CommandResult Game::process_command(const PlayerCommand& command, std::optional<TimePoint> processed_at) noexcept {
+        SeatId seat{};
+        ValidatedAction validated;
         try {
-            SeatId seat{};
+            if (driving_) throw RuleFailure{FailureKind::progression};
             const auto validation = validate_command(command, seat);
             if (validation != CommandError::none) return {validation, false};
-            auto& actor = player(seat);
+            const auto error = ActionRules(*this).validate(seat, command.action, validated);
+            if (error != CommandError::none) return {error, false};
             now_ = std::max(now_, processed_at.value_or(command.received_at));
-            auto result = apply_action(seat, command.action);
-            if (result.error == CommandError::none) {
-                actor.last_command_sequence = command.sequence;
-                settle_completed_windows();
-            }
+            const auto progress = apply_action(seat, validated);
+            player(seat).last_command_sequence = command.sequence;
+            run_until_waiting(progress.next);
             if (state_.status == GameStatus::aborted && state_.outcome->reason == EndReason::resource_failure) return {CommandError::resource_error, true};
-            return result;
+            return {CommandError::none, true, progress.wolf_vote_changed};
         } catch (...) {
-            abort(EndReason::resource_failure);
+            if (!driving_) {
+                step_ = FlowStep::command;
+                active_actor_ = seat;
+                active_skill_ = validated.instance ? validated.instance->skill_id : SkillId::invalid;
+            }
+            abort_failure();
             return {CommandError::resource_error, true};
         }
     }
 
     void Game::advance_time(TimePoint now) noexcept {
         try {
+            if (driving_) throw RuleFailure{FailureKind::progression};
             if (now < now_) return;
             now_ = now;
-            if (state_.status == GameStatus::running && state_.phase.deadline && now >= *state_.phase.deadline) {
-                timeout_window();
-                settle_completed_windows();
+            if (state_.status == GameStatus::running && window_.deadline && now >= *window_.deadline) {
+                run_until_waiting(FlowStep::close_window);
             }
         } catch (...) {
-            abort(EndReason::resource_failure);
+            abort_failure();
         }
     }
     void Game::set_availability(PlayerId id, Availability availability) noexcept {
@@ -273,20 +278,42 @@ namespace game_logic {
         const auto seat = seat_of(id);
         if (seat && player(*seat).availability != Availability::removed) player(*seat).availability = availability;
     }
+    // Called only from a catch block. The failure record itself cannot allocate.
+    void Game::record_failure(std::source_location site) noexcept {
+        auto kind = FailureKind::invalid_state;
+        try {
+            throw;
+        } catch (const RuleFailure& failure) {
+            kind = failure.kind;
+            site = failure.location;
+        } catch (const std::bad_alloc&) {
+            kind = FailureKind::allocation;
+        } catch (...) {
+            // Unclassified internal exceptions still retain the active step and command.
+        }
+        failure_ = GameFailure{identity(), window(), phase(), step_, kind, site, active_actor_, active_skill_};
+    }
+
+    void Game::abort_failure(std::source_location site) noexcept {
+        record_failure(site);
+        driving_ = false;
+        abort(EndReason::resource_failure);
+    }
+
     void Game::abort(EndReason reason) noexcept {
         if (state_.status != GameStatus::running) return;
         state_.status = GameStatus::aborted;
         state_.phase.phase = Phase::finished;
-        state_.phase.deadline.reset();
+        window_.deadline.reset();
         state_.outcome.emplace();
         state_.outcome->reason = (reason == EndReason::victory || reason == EndReason::round_limit_draw || reason == EndReason::SIZE) ? EndReason::administrator_abort : reason;
-        state_.voting.reset();
-        state_.speaking.reset();
-        choice_actor_.reset();
-        state_.resolution.decisions.clear();
-        while (!state_.resolution.pending_skills.empty())
-            state_.resolution.pending_skills.pop();
-        intents_.clear();
+        day_.voting.reset();
+        day_.speaking.reset();
+        window_.choice_actor.reset();
+        window_.decisions.clear();
+        while (!resolution_.pending_skills.empty())
+            resolution_.pending_skills.pop();
+        night_.intents.clear();
         death_batch_.clear();
         // The owner publishes the terminal reason after the settlement completes.
     }
