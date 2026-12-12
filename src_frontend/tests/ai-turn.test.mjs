@@ -3,11 +3,13 @@ import test from 'node:test';
 import {roleGuide} from '../src/data/role-abilities.ts';
 import {skills} from '../src/data/skills.ts';
 import {EventEmitter} from 'node:events';
-import {finishBoard,watchRoom} from './hosted-room.mjs';
+import {finishBoard,watchRoom,mockMove,summarizeModelDecisions} from './hosted-room.mjs';
 import {verifyElection} from './election-evidence.mjs';
+import {canDispatch, requestPurpose} from '../src/ai/budget.ts';
+import {advanceBatch, executeBatch, startBatch} from '../src/ai/batch.ts';
 import {decide} from '../src/ai/model.ts';
 import {refreshMoveDeadlines,requestMove} from '../src/ai/scheduler.ts';
-import {actionsFor,decisionBasis,evidenceWaters,historyAtDecision,moveArgs,observation,recallPage,relevantChat} from '../src/ai/turn.ts';
+import {actionsFor,automaticMove,decisionBasis,evidenceWaters,historyAtDecision,moveArgs,observation,recallPage,relevantChat} from '../src/ai/turn.ts';
 import {campaignEvidence,Recordings} from '../src/storage/recordings.ts';
 
 function player(actions=[]){
@@ -19,7 +21,57 @@ function player(actions=[]){
 const inspect=(p,rows=[],query='',previous={})=>JSON.parse(observation(p,actionsFor(p),rows,false,20000,query,'',previous));
 const decision=id=>({action:'decision',decision_id:id,choices:['accept','reject'],candidates:[3],min_targets:1,max_targets:1});
 const chat=id=>({action:'game_chat',channel:'collaboration',decision_id:id});
-const move={targets:[3],helpers:[],choice:'accept',text:'同意'};
+const ballotCall={id:'ballot',index:0,tool:'vote',args:{target:3}};
+
+test('live report counts each failed model round once and keeps accepted steps in mixed batches',()=>{
+    const entry={provider:'deepseek',model:'offline',queuedMs:1,elapsedMs:3};
+    const accepted={state:'success',detail:'已受理'};
+    const invalid={...ballotCall,error:'invalid target'};
+    const models=summarizeModelDecisions([
+        {...entry,result:{ok:true,calls:[ballotCall,invalid,invalid]},steps:[accepted,{state:'failed'},{state:'skipped'}]},
+        {...entry,result:{ok:true,calls:[invalid]},steps:[{state:'skipped'}]},
+        {...entry,result:{ok:false}},
+        {...entry,result:{ok:true,calls:[ballotCall]},steps:[{state:'failed',detail:'invalid_target'}]},
+        {...entry,result:{ok:true,calls:[ballotCall]},steps:[accepted]},
+        {...entry,kind:'automatic',steps:[accepted]},
+    ]);
+    assert.equal(models.deepseek.failed,4);
+    assert.equal(models.deepseek.accepted,2);
+});
+
+test('automatic turns resolve remaining obligations using current permissions and legal targets',()=>{
+    const p=player(), board=p.room.current_game;
+    const use=(phase,actions)=>{
+        board.phase=phase;p.self.actions=actions;
+        return automaticMove(p,actionsFor(p));
+    };
+    const withdraw={action:'sheriff_candidacy',standing:[false]}, end={action:'end_speech'};
+    assert.deepEqual(use('sheriff_signup',[{...withdraw,standing:[true,false]}]).args,{standing:false});
+    for(const phase of ['sheriff_speech','tie_speech','last_words','day_speech']){
+        assert.equal(use(phase,[withdraw,end]).action,end);
+        assert.equal(use(phase,[withdraw]),undefined);
+    }
+    for(const phase of ['sheriff_vote','exile_vote','tie_vote'])
+        assert.deepEqual(use(phase,[{action:'vote',candidates:[3,null]}]).args,{target:null});
+    const pass={action:'pass'}, skill={action:'use_skill',skill_instance_id:'61',min_targets:1,max_targets:1,candidates:[2,3]};
+    assert.equal(use('night_actions',[{...skill,skill:'wolf_attack'},pass]).action,pass);
+    for(const name of ['dream','choose_idol']){
+        const required={...skill,skill:name};
+        assert.ok(required.candidates.includes(use('night_actions',[required]).args.targets[0]));
+        p.self.actions=[{...required,candidates:[1]}];
+        assert.equal(automaticMove(p,[required])?.args.targets[0],undefined);
+        assert.deepEqual(automaticMove(p,actionsFor(p)).args,{targets:[1]});
+    }
+    const invites=[decision('21'),decision('22')];
+    for(const id of ['21','22']){
+        const reply=use('collaboration',invites);
+        assert.equal(reply.action.decision_id,id);
+        assert.deepEqual(reply.args,{choice:'reject',targets:[]});
+        invites.shift();
+    }
+    assert.deepEqual(use('speech_order',[{...decision('9'),min_targets:0,choices:['clockwise','counterclockwise']}]).args,{choice:'clockwise',targets:[]});
+    assert.equal(use('sheriff_speech',[chat('21'),{...skill,skill:'self_destruct'}]),undefined);
+});
 
 test('seat recall pages independent streams, labels observable windows and preserves election boundaries',()=>{
     const p=player(), board=p.room.current_game;
@@ -73,20 +125,22 @@ test('snapshot lookup reports an archive gap and returns the seat’s in-memory 
     assert.deepEqual(lookup.frames,[frames[0]]);
 });
 
-function mockDecisionRequest(t) {
+function mockDecisionRequest(t, onRequest) {
     let delivered;
     t.mock.method(globalThis,'fetch',async (_url,init)=>{
         const body=JSON.parse(init.body);
-        delivered=JSON.parse(body.messages.find(m=>m.role==='user').content);
-        const move={option:0,targets:[],helpers:[],choice:'',text:'我的发言。'};
+        onRequest?.(body);
+        const {content}=body.messages.find(m=>m.role==='user');
+        delivered=JSON.parse(Array.isArray(content) ? content[0].text : content);
+        const move=mockMove(delivered);
         return Response.json({id:'mock',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
-            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:'choose_move',arguments:JSON.stringify(move)}}]}}]});
+            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:move.tool,arguments:JSON.stringify(move.args)}}]}}]});
     });
-    return async (p,rows=[],gap=false,query='')=>{
-        const options=actionsFor(p);
-        const result=await decide({provider:'deepseek',model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
-            observation:observation(p,options,rows,gap,20000,query,''),optionCount:options.length});
-        assert.equal(result.ok,true);
+    return async (p,rows=[],gap=false,query='',{provider='deepseek',localActions=[],notes=[]}={})=>{
+        const options=[...actionsFor(p),...localActions];
+        const result=await decide({provider,model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
+            observation:observation(p,options,rows,gap,20000,query,'',{},notes)});
+        assert.equal(result.ok,true,result.detail);
         return delivered;
     };
 }
@@ -112,7 +166,7 @@ test('every seat receives the configured election explosion rule from the match 
     assert.match((await request(p)).electionRule,/未启用警长/);
 });
 
-test('ordinary wolf explosions call for exposure and an interruption, while a targeted explosion can remove a key role', async t => {
+test('ordinary wolf explosions need a concrete benefit, while a hidden wolf can choose a targeted explosion', async t => {
     const request = mockDecisionRequest(t);
     const ordinary = {action:'use_skill', skill:'self_destruct', skill_instance_id:'3', candidates:[]};
     const carry = {action:'use_skill', skill:'self_destruct_attack', skill_instance_id:'19', candidates:[1,3]};
@@ -123,15 +177,65 @@ test('ordinary wolf explosions call for exposure and an interruption, while a ta
         if (role === 'white_wolf_king') p.self.actions = [ordinary,carry];
         const view = await request(p);
         const reminder = view.options.find(a => a.skill === ordinary.skill).task;
-        assert.match(reminder, /发言.*票型.*发言顺序/);
-        assert.match(reminder, /通常保留自爆.*已经暴露.*而且.*后面的好人发言.*才考虑自爆打断/);
-        assert.match(reminder, /仅仅被质疑.*后面已经无人发言.*继续行动或等待/);
+        assert.match(reminder, /默认保留普通自爆.*具体证据.*狼队/);
+        assert.match(reminder, /身份已暴露.*立即打断.*归票/);
+        assert.match(reminder, /一般质疑.*单爆吞徽.*继续正常行动/);
         if (role === 'white_wolf_king') {
             const option = view.options.find(a => a.skill === carry.skill);
             assert.deepEqual(option.candidates, carry.candidates);
-            assert.match(option.task, /关键神职.*主动自爆带人/);
-            assert.doesNotMatch(option.task, /已经暴露/);
+            assert.match(option.task, /关键目标.*身份仍隐藏.*自爆带人.*targets/);
         }
+    }
+});
+
+test('first-day wolf prompts give the speaker a handoff and a listening wolf a wait action', async t => {
+    let wire;
+    const request=mockDecisionRequest(t,body=>wire=body);
+    const ordinary={action:'use_skill',skill:'self_destruct',skill_instance_id:'22'};
+    const handoff={action:'end_speech'}, speak={action:'game_chat',channel:'game'};
+    const withdraw={action:'sheriff_candidacy',standing:[false]};
+    const p=player([ordinary,handoff,withdraw]), board=p.room.current_game;
+    Object.assign(p.self.current_game,{seat:5,role:'werewolf',faction:2});
+    Object.assign(board,{phase:'sheriff_speech',speaker:5,speech:{current:5,order:[5,8,3,4],index:0,next:8}});
+    Object.assign(board.configuration.rules,{sheriff:true,sheriff_badge_explosion:'single'});
+    const statement=seat=>({stream:'public',event:{event:'chat',seq:'1',window_id:'8',channel:'game',seat,text:'我是预言家。'}});
+
+    const notes=[{id:1,text:'暂不自爆，保留打断权。'}];
+    const spoken=await request(p,[statement(5)],false,'',{provider:'qwen',notes});
+    assert.match(spoken.task,/直接调用 end_speak/);
+    assert.doesNotMatch(spoken.task,/调用 speak 和 end_speak/);
+    assert.deepEqual(spoken.notes,notes);
+    assert.match(wire.tools.find(t=>t.function.name==='use_skill_22').function.description,/没有新证据，维持原决定/);
+
+    p.self.actions=[ordinary,withdraw];
+    p.self.current_game.seat=1;
+    const listener=await request(p,[statement(3)],false,'',{provider:'xiaomi',localActions:[{action:'wait'}]});
+    assert.match(listener.task,/5 号发言.*旁听.*wait/);
+    const system=wire.messages.find(m=>m.role==='system').content;
+    assert.match(system,/同一回复中，recall、append_note、update_note、speak、faction_chat、collaboration_chat_\* 和 wait 可重复调用/);
+    assert.match(system,/不同工具可同批混用，前端会自动排序执行/);
+    assert.doesNotMatch(wire.messages.find(m=>m.role==='system').content+listener.task,/end_speak/);
+    assert.ok(wire.tools.some(t=>t.function.name==='wait'));
+    assert.match(wire.tools.find(t=>t.function.name==='use_skill_22').function.description,/有人跳预言家.*继续正常行动/);
+
+    p.self.current_game.seat=5;
+    p.self.actions=[ordinary,speak,handoff,withdraw];
+    p.self.chat.game='write';
+    assert.match((await request(p)).task,/同一回复中调用 speak 和 end_speak.*退水或技能也可同批/);
+
+    // The first speaker has not said anything between the listener's note and its follow-up.
+    Object.assign(board,{phase:'day_speech',night:1,speaker:9,speech:{current:9,order:[9,5],index:0,next:5}});
+    board.configuration.rules.sheriff=false;
+    p.self.actions=[ordinary];
+    p.self.chat={};
+    for (const notebook of [[],notes]) {
+        const view=await request(p,[],false,'',{provider:'qwen',localActions:[{action:'wait'}],notes:notebook});
+        assert.deepEqual(view.notes,notebook);
+        assert.match(view.task,/9 号发言.*旁听.*wait/);
+        assert.deepEqual(wire.tools.map(t=>t.function.name),['use_skill_22','wait']);
+        const skill=wire.tools[0].function.description;
+        assert.match(skill,/首日.*没人公开发言.*没有具体威胁.*旁听.*wait.*正常发言并交棒/);
+        assert.match(skill,/笔记.*猜想.*工具再次出现.*不算新证据/);
     }
 });
 
@@ -160,6 +264,49 @@ test('wolf tactics in a model request match the public deck, badge rule and curr
     p.self.current_game.faction = 1;
     const good = await request(p);
     assert.doesNotMatch(JSON.stringify(good), /wolfTactics|悍跳|冲锋|倒钩|夜里已有分工/);
+});
+
+test('wolf last words protect private plans while faction chat and public quotes remain available',async t=>{
+    let wire;
+    const request=mockDecisionRequest(t,body=>wire=body);
+    const faction={action:'game_chat',channel:'faction'}, speak={action:'game_chat',channel:'game'};
+    const wolf=player([faction]), board=wolf.room.current_game;
+    Object.assign(wolf.self.current_game,{seat:5,role:'werewolf',dealt_role:'werewolf',faction:2,known_wolves:[4,6]});
+    wolf.room.window_id='3';
+    Object.assign(board,{phase:'night_actions',window_id:'3',night_step:'wolves',night:1,day:0});
+    wolf.self.chat={faction:'write'};
+    const night={stream:'private',event:{event:'chat',seq:'1',window_id:'3',channel:'faction',seat:6,text:'今晚刀0号，我明天悍跳。'}};
+    await request(wolf,[night],false,'',{provider:'qwen'});
+    const description=name=>wire.tools.find(t=>t.function.name===name).function.description;
+    assert.match(description('faction_chat'),/互认队友夜聊.*刀口.*分工/);
+    assert.doesNotMatch(description('faction_chat'),/仍须保密/);
+
+    const reveal={stream:'public',event:{event:'card_revealed',seq:'8',seat:5,role:'werewolf'}};
+    const notes=[{id:1,text:'同伴4、6号，首刀0号，6号准备悍跳。'}];
+    wolf.room.window_id='8';
+    Object.assign(board,{phase:'last_words',window_id:'8',night_step:null,day:1,speaker:5,speech:{current:5,order:[5],index:0,next:null}});
+    board.participants.push({seat:5,alive:false,role:'werewolf'});
+    wolf.self.actions=[speak,{action:'end_speech'}];
+    wolf.self.chat={game:'write'};
+    const last=await request(wolf,[night,reveal],false,'',{provider:'qwen',notes});
+    assert.deepEqual(last.notes,notes);
+    assert.deepEqual(last.private.known_wolves,[4,6]);
+    assert.equal(last.history.find(h=>h.source==='private').recent[0].text,night.event.text);
+    const speech=description('speak');
+    assert.match(speech,/遗言.*自爆、翻牌或出局.*帮狼队取胜/);
+    assert.match(speech,/承认自己已公开的身份.*队友身份、未公开的刀口、夜聊和分工仍须保密/);
+    assert.match(speech,/公开发言和票型.*反踩.*诈唬.*引用或质疑.*公开说过的话/);
+    assert.doesNotMatch(speech,/有意暴露狼身份时才披露/);
+
+    const good=player([speak]);
+    good.self.chat={game:'write'};
+    good.room.window_id='15';
+    Object.assign(good.room.current_game,{phase:'day_speech',window_id:'15',day:2,speaker:2,speech:{current:2,order:[2,4],index:0,next:4}});
+    const claim={stream:'public',event:{event:'chat',seq:'11',window_id:'8',channel:'game',seat:5,text:'我怀疑4号。'}};
+    const goodView=await request(good,[reveal,claim]);
+    assert.equal(goodView.history.find(h=>h.source==='public').recent.at(-1).text,claim.event.text);
+    assert.match(wire.messages.find(m=>m.role==='system').content,/引用他人发言时，说清座号/);
+    assert.doesNotMatch(description('speak'),/帮狼队取胜|仍须保密/);
 });
 
 test('crow prompt separates private curse selections from public anonymous bonus votes',async t=>{
@@ -369,8 +516,9 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     });
     const end=performance.now()+5000;
     let calibrated=end;
-    const launch=(label,deadline,speechMode)=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'shared-clock',reasoningEffort:'low',optionCount:1,speechMode},
-        deadline,controller.signal,()=>label,()=>{});
+    const observed=new Map();
+    const launch=(label,deadline)=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'shared-clock',reasoningEffort:'low'},
+        deadline,controller.signal,remaining=>{observed.set(label,remaining);return label;},()=>{});
     const stale=launch('旧窗口',()=>calibrated);
     launch('同桌一',()=>end);
     launch('同桌二',()=>end);
@@ -382,29 +530,108 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     await Promise.resolve();
     assert.equal(started.get('旧窗口').stopped,true,'the expired Worker must release its credential slot');
     assert.ok(started.has('等候投票'),'the queued ballot must start while it can still be submitted');
-    started.get('等候投票').onmessage({data:{ok:true,move}});
+    started.get('等候投票').onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await stale).reason,'timeout');
     assert.equal((await ballot).ok,true);
-    for(const [available,budget] of [[180000,60000],[16000,8000],[9000,9000]]){
+    for(const [available,budget] of [[180000,60000],[16000,16000],[9000,9000]]){
         const end=performance.now()+available;
-        const primary=launch('发言',()=>end,'primary');
+        const primary=launch('发言',()=>end);
+        assert.equal(observed.get('发言'),available);
         assert.equal(started.get('发言').timeoutMs,budget);
         t.mock.timers.tick(budget);
         assert.equal((await primary).reason,'timeout');
         assert.equal(started.get('发言').stopped,true);
         if(available>budget){
-            const recovery=launch('补发',()=>end,'recovery');
+            const recovery=launch('补发',()=>end);
             assert.equal(started.get('补发').timeoutMs,Math.min(60000,available-budget));
-            started.get('补发').onmessage({data:{ok:true,move}});
+            started.get('补发').onmessage({data:{ok:true,calls:[ballotCall]}});
             assert.equal((await recovery).ok,true);
         }
     }
 });
 
+test('each dispatch purpose uses the same clock, failure and per-window limits',()=>{
+    assert.equal(requestPurpose(0,0,false,false),'first');
+    assert.equal(requestPurpose(1,0,false,false),'followup');
+    assert.equal(requestPurpose(2,0,true,false),'reserved');
+    assert.equal(requestPurpose(0,1,true,false),'correction');
+    assert.equal(requestPurpose(2,1,true,false),'reserved');
+    assert.equal(requestPurpose(2,1,false,false),'correction');
+    assert.equal(requestPurpose(1,0,true,true),'replacement');
+    for(const purpose of ['first','followup','reserved','correction','replacement']){
+        const at=(count,failures,time)=>canDispatch({purpose,count,failures},time);
+        assert.equal(at(9,2,8001),true);
+        assert.equal(at(9,2,8000),['first','reserved'].includes(purpose));
+        assert.equal(at(9,2,0),false);
+        assert.equal(at(10,0,60000),false);
+        assert.equal(at(0,3,60000),false);
+    }
+});
+
+test('the eight-second cutoff cancels unpaid retries and preserves an already dispatched reply',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});
+    t.mock.method(performance,'now',()=>Date.now());
+    const original=Object.getOwnPropertyDescriptor(globalThis,'Worker'), workers=[];
+    class ModelWorker {
+        constructor(){workers.push(this);}
+        postMessage(message){
+            if(message.dispatch && !this.hold)this.sent=true;
+            if(message.checkDispatch && this.hold)this.onmessage({data:{dispatchExpired:true}});
+        }
+        terminate(){this.stopped=true;}
+    }
+    Object.defineProperty(globalThis,'Worker',{configurable:true,value:ModelWorker});
+    const controller=new AbortController();
+    t.after(()=>{
+        controller.abort();
+        if(original)Object.defineProperty(globalThis,'Worker',original);else delete globalThis.Worker;
+    });
+    const start=(remaining,onStart=()=>true)=> {
+        const end=performance.now()+remaining;
+        return requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'clock',reasoningEffort:'off'},
+            ()=>end,controller.signal,()=>'retry',onStart,{count:1,failures:1,purpose:'correction'});
+    };
+    assert.equal(await start(8000),null);
+    assert.equal(workers.length,0);
+    const paid=start(8001), importing=start(8001), third=start(8001), queued=start(8001);
+    assert.equal(workers.length,3);
+    workers[0].onmessage({data:{ready:true}});
+    workers[0].onmessage({data:{dispatched:true}});
+    t.mock.timers.tick(1);
+    workers[1].onmessage({data:{ready:true}});
+    assert.deepEqual(await Promise.all([importing,third,queued]),[null,null,null]);
+    assert.deepEqual(workers.map(w=>!!w.sent),[true,false,false]);
+    t.mock.timers.tick(100);
+    assert.equal(workers[0].stopped,undefined);
+    workers[0].onmessage({data:{ok:true,calls:[ballotCall]}});
+    assert.equal((await paid).ok,true);
+    let count=9;
+    const held=start(8001,()=>{count++;return ()=>count--;});
+    const worker=workers.at(-1);
+    worker.hold=true;
+    worker.onmessage({data:{ready:true}});
+    assert.equal(count,10);
+    t.mock.timers.tick(1);
+    assert.equal(await held,null);
+    assert.equal(count,9);
+    assert.equal(worker.sent,undefined);
+    // Fetch may already be running when a disconnect beats the Worker's confirmation to the page.
+    const disconnect=new AbortController(), end=performance.now()+12000;
+    const lostAck=requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'disconnect',reasoningEffort:'off'},
+        ()=>end,disconnect.signal,()=>'last slot',()=>{count++;return ()=>count--;},{count,failures:0,purpose:'followup'});
+    const inFlight=workers.at(-1);
+    inFlight.onmessage({data:{ready:true}});
+    assert.equal(inFlight.sent,true);
+    disconnect.abort();
+    assert.equal((await lostAck).ok,false);
+    assert.equal(count,10);
+    assert.equal(canDispatch({count,failures:0,purpose:'followup'},12000),false);
+});
+
 test('overlapping 429s preserve the longest cooldown for that credential while another seat can start',async t=>{
     const descriptor=Object.getOwnPropertyDescriptor(globalThis,'Worker'), waiting=[];
     class ModelWorker {
-        postMessage(request){assert.equal(request.observation, '本席投票 '+request.timeoutMs);waiting.push(this);}
+        postMessage(request){if(request.dispatch)return; assert.equal(request.observation, '本席投票 '+request.timeoutMs); waiting.push(this);this.onmessage({data:{ready:true}});}
         terminate(){}
     }
     Object.defineProperty(globalThis,'Worker',{configurable:true,value:ModelWorker});
@@ -412,7 +639,7 @@ test('overlapping 429s preserve the longest cooldown for that credential while a
     const controller=new AbortController();
     t.after(()=>controller.abort());
     const end=performance.now()+2000;
-    const launch=(key,deadline=()=>end,onStart=()=>{})=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:key,reasoningEffort:'off',optionCount:1},
+    const launch=(key,deadline=()=>end,onStart=()=>{})=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:key,reasoningEffort:'off'},
         deadline,controller.signal,remainingMs=>'本席投票 '+remainingMs,onStart);
     const long=launch('mock-shared'), short=launch('mock-shared');
     assert.equal(waiting.length,2);
@@ -427,14 +654,14 @@ test('overlapping 429s preserve the longest cooldown for that credential while a
     const next=launch('mock-shared',undefined,started.resolve), other=launch('mock-other');
     deadline=performance.now();
     assert.equal(waiting.length,3);
-    waiting[2].onmessage({data:{ok:true,move}});
+    waiting[2].onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await other).ok,true);
-    assert.equal((await expired).reason,'timeout');
+    assert.deepEqual(await expired,{ok:false,reason:'timeout',detail:'排队超时'});
     assert.equal(waiting.length,3,'a queued job cannot spend a request during the longer cooldown');
     await started.promise;
     assert.equal((await shortened).reason,'timeout','a clock calibration can expire a queued call');
     assert.equal(waiting.length,4);
-    waiting[3].onmessage({data:{ok:true,move}});
+    waiting[3].onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await next).ok,true,'a still-valid queued ballot gets its first real attempt after cooldown');
 });
 
@@ -499,14 +726,15 @@ test('independent invitations, faction changes and PK withdrawals use only the l
     const e={event:'chat',sender:'77',channel:'collaboration',decision_id:'31',seq:'8',text:'只给这个组'};
     const original=decisionBasis(p,[]);assert.ok(relevantChat(p,e));assert.notEqual(decisionBasis(p,[{stream:'private',event:e}]),original);
     p.self.actions=[second,chat('32')];
-    assert.equal(moveArgs(p,first,move),null);assert.equal(moveArgs(p,chat('31'),move),null);
-    assert.deepEqual(moveArgs(p,second,move),{choice:'accept',targets:[3]});assert.equal(relevantChat(p,e),false);
+    const reply={choice:'accept',targets:[3]}, message={text:'同意'};
+    assert.equal(moveArgs(p,first,reply),null);assert.equal(moveArgs(p,chat('31'),message),null);
+    assert.deepEqual(moveArgs(p,second,reply),reply);assert.equal(relevantChat(p,e),false);
     const hand=p.self.current_game;
     hand.role='wolf_king';hand.faction=2;hand.known_wolves=[3];hand.mutual_wolves=[];
     const wolfChat={action:'game_chat',channel:'faction'};
     assert.ok(inspect(p).objective.includes('神职'));assert.ok(!actionsFor(p).some(a=>a.channel==='faction'));
-    p.self.actions.push(wolfChat);p.self.chat.faction='write';assert.deepEqual(moveArgs(p,wolfChat,move),{text:'同意'});
-    p.self.chat={game:'write'};assert.equal(moveArgs(p,wolfChat,move),null);
+    p.self.actions.push(wolfChat);p.self.chat.faction='write';assert.deepEqual(moveArgs(p,wolfChat,message),message);
+    p.self.chat={game:'write'};assert.equal(moveArgs(p,wolfChat,message),null);
     hand.role='lonely_maiden';hand.faction=1;hand.idol=null;
     assert.ok(inspect(p).objective.includes('随好人阵营获胜'));
     hand.idol=0;assert.equal(inspect(p).objective,'个人胜负跟随崇拜对象');
@@ -518,10 +746,10 @@ test('independent invitations, faction changes and PK withdrawals use only the l
         assert.deepEqual(leave.standing,[false]);assert.doesNotMatch(leave.task,/true/);
         assert.match(leave.task,/正式退水/);assert.match(leave.task,/没有选票/);
         assert.match(end.task,/保留候选资格/);
-        assert.equal(moveArgs(p,withdraw,{...move,choice:'true'}),null);
-        assert.deepEqual(moveArgs(p,withdraw,{...move,choice:'false'}),{standing:false});
+        assert.equal(moveArgs(p,withdraw,{standing:true}),null);
+        assert.deepEqual(moveArgs(p,withdraw,{standing:false}),{standing:false});
     }
-    p.room.current_game.vote.kind='exile';p.self.actions=[];assert.equal(moveArgs(p,withdraw,{...move,choice:'false'}),null);
+    p.room.current_game.vote.kind='exile';p.self.actions=[];assert.equal(moveArgs(p,withdraw,{standing:false}),null);
 });
 
 test('public changes and seat references use the full visible table and independent stream sequences',()=>{
@@ -630,4 +858,64 @@ test('the fixture gives each newly observed game window its own time to act',asy
         settled=true;
     }};
     assert.equal(await finishBoard(host,server,{lastActivity:0}),'victory');
+});
+
+test('serialized and online batches consume the same receipts before moving to the next window or permission',()=>{
+    const calls=['end_speak','sheriff_candidacy','speak','append_note'].map((tool,index)=>({tool,index,id:'call_'+index,batchId:'reply',args:{}}));
+    const offered=calls.map(c=>({action:c.tool}));
+    const permissions={live:offered,notesReady:true,passCompleted:false};
+    const start=startBatch('11',calls,offered,{privateSeq:'31',waitBasis:'31'});
+    const run=(reload,cross)=>{
+        let progress=start, receipt, next;
+        const executed=[];
+        do {
+            if(reload)progress=JSON.parse(JSON.stringify(progress));
+            const window=cross && receipt?.sequence==='41'?'12':'11';
+            next=advanceBatch(progress,{window,permissions},receipt);
+            progress=next.progress;
+            if(next.effect==='execute'){
+                assert.equal(advanceBatch(progress,{window,permissions,replayPending:true}).effect,'wait');
+                executed.push(next.call.index);
+                receipt={state:'success',detail:'ok',sequence:next.call.tool==='speak'?'41':undefined};
+            }
+        } while(next.effect!=='done');
+        return {steps:progress.completed.map(s=>[s.index,s.state,s.sequence]),executed};
+    };
+    for(const cross of [true,false])assert.deepEqual(run(true,cross),run(false,cross));
+    assert.deepEqual(run(true,true).executed,[3,2]);
+    assert.deepEqual(run(true,true).steps.map(s=>s[1]),['success','success','skipped','skipped']);
+    assert.deepEqual(run(true,false).executed,[3,2,1,0]);
+    const vote={action:'vote'}, call={tool:'vote',batchId:'reply',index:0,id:'vote',args:{target:3}};
+    const ballot=startBatch('11',[call],[vote]);
+    const change=advanceBatch(ballot,{window:'11',permissions:{...permissions,live:[]}});
+    assert.equal(change.effect,'apply');
+    assert.equal(change.receipt.state,'failed');
+    assert.equal(advanceBatch(ballot,{window:'11',permissions:{...permissions,live:[vote]}}).effect,'execute');
+});
+
+test('a sorted batch stops on its first failure and the window budget counts model requests',async()=>{
+    const calls=['end_speak','use_skill_2','speak','recall','append_note','reply_5','pass','wait'].map((tool,index)=>
+        ({tool,index,id:String(index),args:{},error:tool==='reply_5' ? 'choice 未提供，应填写 accept 或 reject' : undefined}));
+    const submitted=[];
+    const run=(calls,execute)=>{
+        const live=calls.map(c=>({action:c.tool}));
+        return executeBatch(startBatch('1',calls,live),()=>({window:'1',permissions:{live,notesReady:true,passCompleted:false}}),execute,()=>{},async()=>{});
+    };
+    const steps=await run(calls,async c=>{
+        submitted.push(c.tool);
+        return c.tool==='use_skill_2' ? {state:'failed',detail:'invalid_target'} : {state:'success',detail:'已完成'};
+    });
+    assert.deepEqual(submitted,['recall','append_note','speak','use_skill_2']);
+    assert.deepEqual(steps.map(s=>s.index),[3,4,2,1,5,6,7,0]);
+    assert.deepEqual(steps.map(s=>s.state),['success','success','success','failed','skipped','skipped','skipped','skipped']);
+    assert.equal(steps[3].detail,'invalid_target');
+    assert.match(steps[4].detail,/前项未成功，未执行.*choice 未提供，应填写 accept 或 reject/);
+    for (const waitOffered of [true,false]) {
+        const batch=['end_speak','wait','speak'].map((tool,index)=>({tool,index,id:String(index),args:{},
+            error:tool==='wait' && !waitOffered ? '未提供此工具' : undefined}));
+        const ordered=await run(batch,async()=>({state:'success',detail:'已完成'}));
+        assert.deepEqual(ordered.map(s=>[s.tool,s.state]),[
+            ['speak','success'],['wait',waitOffered ? 'success' : 'failed'],['end_speak',waitOffered ? 'success' : 'skipped'],
+        ]);
+    }
 });

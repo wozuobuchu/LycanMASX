@@ -19,7 +19,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     await page.goto(origin);
     const results = await page.evaluate(async url => {
         const { GameClient } = await import('/modules/protocol/client.ts');
-        const { Recordings, LIVE_EVENTS_PER_STREAM } = await import('/modules/storage/recordings.ts');
+        const { Recordings, remainingNoteBatches, LIVE_EVENTS_PER_STREAM } = await import('/modules/storage/recordings.ts');
         const settings = {timeout: 3000, retries: 0};
         async function until(predicate) {
             for (let i = 0; i < 300; i++) {
@@ -56,7 +56,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                         return task;
                     };
                 }
-                await p.connect({display_name:'玩家' + seat, avatar:seat === 0 ? 255 : 0});
+                await p.connect({display_name:'玩家' + seat, avatar:[255, 0, 246][seat] ?? 0});
                 await join(p);
                 await cmd(p, {action:'sit', seat});
                 await cmd(p, {action:'ready'});
@@ -110,6 +110,8 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 (await archive.history(game, stream)).length !== events.length + 1) throw new Error('Incorrect per-stream recording tail across rollover');
             const savedFrames = await old.snapshots(game, stream);
             const frame=savedFrames.find(f=>f.room.running), window=frame.room.window_id;
+            if (frame.room.current_game.participants.find(member => member.user_id === players[2].credentials.user_id)?.avatar !== 246)
+                throw new Error('MiMo avatar lost from the recorded game roster');
             for(const [version,bear] of [['10',false],['11',false],['12',true]]){
                 await fresh.snapshot({self:{...frame.self,version},room:{...frame.room,version,current_game:{...frame.room.current_game,bear_roared:bear}}});
             }
@@ -118,15 +120,38 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             if(evidence.length!==1 || evidence[0].bearRoared!==false || evidence[0].version!=='10' ||
                 (await fresh.windowEvidence({...cut,self:{...cut.self,private_stream_id:newStream}},window)).length)
                 throw new Error('Snapshot recall crossed the decision version or private stream');
-            const note={window:'8',action:'vote',targets:[2],choice:'',stance:'根据 public#10 改投 2 号',publicSeq:'10',privateSeq:'1'};
-            await old.decision(game,stream,{outcome:'已受理',note});
-            await old.decision(game,stream,{promptVersion:13,input:JSON.stringify({private:{skills:[{skill:'protect',source:{origin:'granted',seat:3}}]}}),
-                note:{...note,stance:'3 号送我守护'}});
-            for (let n=0; n<40; ++n) await old.decision(game,stream,{outcome:'等待'});
-            const restoredNotes=await old.recentChoices(game,stream);
-            if (restoredNotes.length!==1 || restoredNotes[0].stance !== note.stance ||
-                (await old.recentChoices(game,newStream)).length || (await fresh.recentChoices(game,stream)).length)
-                throw new Error('Private AI stance crossed a stream or registration boundary');
+            const original=await old.writeNote(game,stream,'8',0,'根据公开发言改投 2 号');
+            const updated=await old.writeNote(game,stream,'8',original.version,'改投 3 号',original.notes[0].id);
+            for (const [window,version,text,id] of [['8',2,'窗内第三次'],['9',1,'旧版本'],['9',2,'无效编号',99],
+                ['9',2,'  '],['9',2,'🐺'.repeat(201)]]) {
+                let rejected=false;
+                try { await old.writeNote(game,stream,window,version,text,id); } catch { rejected=true; }
+                if (!rejected) throw new Error('Invalid note write was accepted');
+            }
+            const restoredBook=await old.notebook(game,stream);
+            if (restoredBook.version!==updated.version || restoredBook.notes[0].text!=='改投 3 号' ||
+                (await old.notebook(game,newStream)).notes.length || (await fresh.notebook(game,stream)).notes.length)
+                throw new Error('Private notebook crossed a stream or registration boundary');
+            let full=restoredBook;
+            for(let i=1; i<16; i++) full=await old.writeNote(game,stream,String(9+i),full.version,'🐺'.repeat(200));
+            let overflow=false;
+            try { await old.writeNote(game,stream,'30',full.version,'第十七条'); } catch { overflow=true; }
+            full=await old.writeNote(game,stream,'30',full.version,'已满时仍可修改',1,undefined,{index:0});
+            if (!overflow || full.notes.length!==16 || remainingNoteBatches(full,'30')!==1)
+                throw new Error('Notebook capacity changed a stable ID');
+            const saveStep=(batchId,index,version,text)=>old.writeNote(game,stream,'30',version,text,1,undefined,{batchId,index});
+            for (let index=0;index<3;index++) full=await saveStep('second',index,full.version,'批内更新 '+index);
+            const replay=await saveStep('second',0,full.version-3,'旧步骤');
+            if (replay.version!==full.version || replay.notes[0].text!=='批内更新 2' || remainingNoteBatches(replay,'30')!==0)
+                throw new Error('Standalone and receipted writes must share two batches and deduplicate replayed steps');
+            const {batches,...legacyBook}=replay;
+            if (batches.length!==2 || remainingNoteBatches({...legacyBook,writes:3},'30')!==1 ||
+                remainingNoteBatches({...legacyBook,writes:4},'30')!==0)
+                throw new Error('Legacy writes with the same batch ID must share a slot, and unreceipted writes need their own slot');
+            let exhausted=false;
+            try { await saveStep('third',0,full.version,'超额写入'); } catch (e) { exhausted=e.message.includes('两批'); }
+            if (!exhausted || remainingNoteBatches(await old.notebook(game,stream),'31')!==2)
+                throw new Error('Note batch ceiling or window reset failed');
             const bad = new GameClient(url, settings);
             await bad.connect('录像故障');
             await join(bad);

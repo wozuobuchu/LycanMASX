@@ -281,7 +281,22 @@ test('request timers are per send, detached from pushes and retry budget', async
     await work;
     assert.equal(progress.at(-1), false);
     assert.deepEqual(pushes, ['authenticated', 'chat']);
+    let identity;
+    const write=c.send('game_request',{},(active,request)=>{if(active)identity=request;});
+    const retired=c.retiredReceipt(identity,'game A');
+    const oldWrite=socket.last;
+    await assert.rejects(write,/timeout/);
+    work=send('game_request');
+    emit({ok:true,...oldWrite});
+    assert.deepEqual(await retired,{ok:true,...oldWrite});
+    assert.equal(progress.at(-1),true);
+    emit({ok:true,...socket.last});await work;
+
+    const interrupted=c.send('game_request',{},(active,request)=>{if(active)identity=request;});
+    const disconnected=c.retiredReceipt(identity,'game A');
     work = send('list_rooms'); c.close();
     await assert.rejects(work, /cancelled/);
+    await assert.rejects(interrupted,/cancelled/);
+    assert.equal(await disconnected,undefined);
     assert.equal(progress.at(-1), false);
 });

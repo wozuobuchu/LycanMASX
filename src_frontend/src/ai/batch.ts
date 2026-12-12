@@ -1,0 +1,107 @@
+import type { ToolCall } from './providers.ts';
+import { isId, type Action, type Fields } from '../protocol/messages.ts';
+import type { ProtocolCheck } from '../protocol/actions.ts';
+import { toolName, type RecallCursor } from './turn.ts';
+
+function priority(tool: string) {
+    if (tool === 'append_note' || tool === 'update_note' || tool === 'recall') return 0;
+    if (tool === 'speak' || tool === 'faction_chat' || tool.startsWith('collaboration_chat_')) return 1;
+    if (tool === 'pass') return 3;
+    if (tool === 'wait') return 4;
+    if (tool === 'end_speak') return 5;
+    return 2;
+}
+
+type WireEvidence = {commandId?:string; sequence?:string; protocolCheck?:ProtocolCheck & {replays:number}};
+export type StepResult = WireEvidence & {state:'success'|'failed'|'unconfirmed'|'speech_ended'|'skipped'|'note_interrupted';
+    detail:string; nextAction?:string; value?:unknown; lateReceipt?:{previous:string; state:'accepted'|'failed'; code?:string}};
+export type BatchStep = Pick<ToolCall,'id'|'index'|'batchId'|'tool'|'args'> & StepResult;
+
+export function stopsBatch(step: StepResult) {
+    return step.state !== 'success' && step.state !== 'note_interrupted';
+}
+
+export type ConfirmedAction = WireEvidence & {action:Action; args:Fields};
+export type BatchEvidence = {version?:string; privateSeq:string; waitBasis:string};
+export type PendingBatch = {
+    completed:BatchStep[]; remaining:ToolCall[]; confirmed?:ConfirmedAction; evidence?:BatchEvidence; priorFailures?:number;
+    window?:string; offered?:Action[]; phase?:'ready'|'wire'|'note'|'recall';
+    noteVersion?:number; recall?:{query:string; cursor?:RecallCursor; public:string; private:string; version:string};
+    automatic?:{reason:string; label:string};
+};
+
+export function skippedStep(call: ToolCall, reason: string): BatchStep {
+    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.error ? reason+'。'+call.error : reason};
+}
+
+export function startBatch(window:string, calls:ToolCall[], offered:Action[], evidence?:BatchEvidence): PendingBatch {
+    return {window,offered,evidence,phase:'ready',completed:[],remaining:[...calls].sort((a,b) => priority(a.tool)-priority(b.tool))};
+}
+
+type Permissions = {live:Action[]; notesReady:boolean; signup?:{standing?:unknown}; passCompleted:boolean};
+type BatchContext = {window:string | null; replayPending?:boolean; closed?:boolean; permissions:Permissions};
+type Advance = {progress:PendingBatch} & ({effect:'done'} | {effect:'wait'} | {effect:'apply'; receipt:StepResult} | {effect:'execute'; call:ToolCall; action:Action});
+
+function permitted(call:ToolCall, offered:Action[], permissions:Permissions): Action | StepResult {
+    const original = offered.find(a => toolName(a) === call.tool);
+    if (!original) return {state:'failed',detail:'未提供此工具'};
+    if (call.tool === 'wait' || call.tool === 'recall') return original;
+    if (call.tool === 'append_note' || call.tool === 'update_note')
+        return permissions.notesReady ? original : {state:'note_interrupted',detail:'笔记版本尚未核对，跳过本项笔记'};
+    if (original.action === 'sheriff_candidacy' && permissions.signup) {
+        const standing = permissions.signup.standing;
+        if (standing === call.args.standing) return {state:'success',detail:'相同报名选择已确认，无需重复提交'};
+        return {state:'skipped',detail:standing === true ? '已保留上警选择' : standing === false ? '已保留不上警选择' : '已保留原报名选择'};
+    }
+    const live = permissions.live.find(a => toolName(a) === call.tool);
+    if (live) return live;
+    if (original.action === 'pass' && permissions.passCompleted && !permissions.live.some(a => a.action === 'use_skill'))
+        return {state:'success',detail:'已无剩余技能，无需提交放弃'};
+    return {state:'failed',detail:'该行动已完成、达到频控或权限已变更'};
+}
+
+/** Apply one receipt before considering the current window. Neither replay nor sorting can change step identity. */
+export function advanceBatch(progress:PendingBatch, context:BatchContext, receipt?:StepResult): Advance {
+    const [head,...rest] = progress.remaining;
+    if (head && receipt) {
+        const {confirmed,noteVersion,recall,...batch} = progress;
+        progress = {...batch,phase:'ready',completed:[...batch.completed,{...head,...receipt}],remaining:rest};
+    }
+    const next = progress.remaining[0];
+    if (!next) return {effect:'done',progress};
+    const blocker = progress.completed.find(stopsBatch);
+    // The board can prove speech consumed its sequence even when its text was never recovered.
+    // Only the immediately following handoff is independent of that missing receipt.
+    const check = blocker?.protocolCheck;
+    const handoff = next.tool === 'end_speak' && blocker === progress.completed.at(-1) &&
+        blocker?.tool === 'speak' && blocker.state === 'unconfirmed' && isId(blocker.sequence) &&
+        check?.window === progress.window && isId(check?.lastSequence) && BigInt(check.lastSequence) >= BigInt(blocker.sequence);
+    const reason = context.window !== progress.window ? '原行动窗口已结束' :
+        blocker && !handoff ? '前项未成功，未执行' : context.closed ? '原行动窗口已结束或席位已变更' : undefined;
+    if (reason) return {effect:'done',progress:{...progress,remaining:[],
+        completed:[...progress.completed,...progress.remaining.map(call => skippedStep(call,reason))]}};
+    if (context.replayPending) return {effect:'wait',progress};
+    if (next.error) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error}};
+    const action = permitted(next,progress.offered ?? [],context.permissions);
+    if ('state' in action) return {effect:'apply',progress,receipt:action};
+    return {effect:'execute',call:next,progress,action};
+}
+
+/** Interpret effects outside the transition. Rehosting supplies the same receipt a live command would return. */
+export async function executeBatch(progress:PendingBatch, context:() => BatchContext,
+    execute:(call:ToolCall, progress:PendingBatch, action:Action) => Promise<StepResult>, checkpoint:(progress:PendingBatch) => void,
+    wait:() => Promise<void>, receipt?:StepResult) {
+    for (;;) {
+        const next = advanceBatch(progress,context(),receipt);
+        progress = next.progress;
+        checkpoint(progress);
+        if (next.effect === 'done') return progress.completed;
+        receipt = undefined;
+        if (next.effect === 'apply') receipt = next.receipt;
+        else if (next.effect === 'wait') await wait();
+        else {
+            try { receipt = await execute(next.call,progress,next.action); }
+            catch { receipt = {state:'failed',detail:'无法完成此项行动'}; }
+        }
+    }
+}

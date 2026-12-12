@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
+import { providers } from '../src/ai/providers.ts';
 import { button, enter, forwardSocket, player } from './room-browser.mjs';
 import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab } from './hosted-room.mjs';
 
@@ -27,7 +28,9 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     await editor.close();
     await button(host,'关闭侧栏').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
-    for(let n=1;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
+    await addProfile(host,1,'qwen','offline-qwen');
+    await addProfile(host,2,'xiaomi','offline-xiaomi');
+    for(let n=3;n<=6;n++)await addProfile(host,n,'deepseek','offline-batch');
     await tab(host,'房间调度').click();
     await host.getByRole('checkbox',{name:'全选'}).check();
     await button(host,'拉入当前房间').click();
@@ -48,7 +51,11 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
         await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
     }
     assert.equal(await first.getByRole('status').innerText(),'4 号席 已准备');
-    assert.equal(await first.locator('.description small').textContent(),'deepseek-flash 思考 关');
+    assert.equal(await first.locator('.description small').textContent(),'qwen3.8-flash 思考 关');
+    const tableSeat = host.locator('.seat-body').filter({has:host.getByText('AI-1',{exact:true})});
+    assert.match(await tableSeat.locator('.animal use').getAttribute('href'),/#qwen$/);
+    const xiaomiSeat = host.locator('.seat-body').filter({has:host.getByText('AI-2',{exact:true})});
+    assert.match(await xiaomiSeat.locator('.animal use').getAttribute('href'),/#xiaomi$/);
     await botRow(host,6).getByText('没有可用空席').waitFor();
     const summary = host.getByLabel('调度概况');
     await summary.locator('.metric').filter({hasText:'已准备 AI'}).getByText('5',{exact:true}).waitFor();
@@ -250,32 +257,49 @@ test('one browser hosts five isolated AI identities through the management drawe
     const inputs=[], accepted=[];
     let firstDeal=true;
     const firstDealMarker='首局的判断依据';
+    const seats=['deepseek','openai','qwen','xiaomi','deepseek'];
+    const endpoints=new Map(Object.entries(providers).map(([id,p])=>[p.endpoint,id]));
+    const decisions=new Set();
     let activeVotes=0, maxVotes=0;
     context.on('page',page=>page.on('websocket',socket=>{
         const sent=new Map();
         socket.on('framesent',({payload})=>{const m=JSON.parse(payload);if(m.data?.action) sent.set(m.request_id,m.data);});
         socket.on('framereceived',({payload})=>{const m=JSON.parse(payload);if(m.ok && sent.has(m.request_id)) accepted.push(sent.get(m.request_id));});
     }));
-    await context.route('https://api.deepseek.com/chat/completions',async route=>{
+    await context.route(url=>endpoints.has(url.href),async route=>{
+        const provider=endpoints.get(route.request().url());
         const payload=route.request().postDataJSON();
         let name='echo', args={value:'lycan-ready'};
-        if (payload.tools[0].function.name==='choose_move') {
-            const view=JSON.parse(payload.messages.find(m=>m.role==='user').content);
+        if ((payload.tools[0].function ?? payload.tools[0]).name!=='echo') {
+            const content=(payload.messages ?? payload.input).find(m=>m.role==='user').content;
+            const view=JSON.parse(typeof content==='string'?content:content.map(part=>part.text).join(''));
+            assert.equal(provider,seats[view.private.seat-1]);
+            decisions.add(provider);
             inputs.push(view);
-            name='choose_move'; args=mockMove(view);
-            if(firstDeal) args.text=firstDealMarker+args.text;
-            if(view.options[args.option].action==='vote'){
+            const call=mockMove(view);
+            name=call.tool; args=call.args;
+            const marker=firstDealMarker + view.private.seat;
+            if(firstDeal && !view.notes.length && view.options.some(a=>a.tool==='append_note')){
+                name='append_note'; args={text:marker};
+            } else if(firstDeal && view.notes[0]?.text===marker && view.options.some(a=>a.tool==='update_note')){
+                name='update_note'; args={note_id:view.notes[0].id,text:marker+'已修正'};
+            }
+            if(name==='vote'){
                 maxVotes=Math.max(maxVotes,++activeVotes);
                 await new Promise(r=>setTimeout(r,140));activeVotes--;
             }
         }
-        await route.fulfill({json:{id:'test',model:payload.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
-            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}}).catch(()=>{});
+        const fn={name,arguments:JSON.stringify(args)};
+        const json=provider==='openai' ? {id:'resp_test',object:'response',status:'completed',created_at:1,model:payload.model,
+            output:[{type:'function_call',id:'fc_one',call_id:'one',...fn}],usage:{input_tokens:8,output_tokens:6,total_tokens:14}} :
+            {id:'test',model:payload.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
+                message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:fn}]}}]};
+        await route.fulfill({json}).catch(()=>{});
     });
     const host=await hostedRoom(context,origin,server);
     const uid=await host.evaluate(()=>sessionStorage.getItem('lycan:user:'+sessionStorage.getItem('lycan:server')));
     for(let i=1;i<=5;i++){
-        await addSeat(host,i,'deepseek','mock-deepseek',{remember:i===1});
+        await addSeat(host,i,seats[i-1],'mock-'+seats[i-1],{remember:i===1});
         if(i===1){
             const identity=()=>host.evaluate(()=>Object.entries(sessionStorage).find(([key])=>key.startsWith('["lycan:bot",'))?.[1]);
             const before=JSON.parse(await identity());
@@ -316,6 +340,7 @@ test('one browser hosts five isolated AI identities through the management drawe
     }
     assert.equal(await host.locator('[data-outcome]').getAttribute('data-outcome'),'victory');
     assert.equal(new Set(inputs.map(v=>v.private.seat)).size,5);
+    assert.deepEqual(decisions,new Set(seats));
     assert.ok(maxVotes>=2,'overlapping model ballots');
     assert.ok(accepted.some(a=>a.action==='game_chat') && accepted.some(a=>a.action==='use_skill') && accepted.some(a=>a.action==='vote'));
     for(const view of inputs){
@@ -325,9 +350,11 @@ test('one browser hosts five isolated AI identities through the management drawe
             if(entry.kind==='skill_choice') assert.ok(view.private.skills.some(s=>s.skill_instance_id===entry.skill_instance_id && s.skill===entry.skill));
             else assert.ok(view.private.role==='seer' && 'faction' in entry);
         }
-        assert.ok(!JSON.stringify(view).includes('mock-deepseek'));
+        assert.ok(seats.every(provider=>!JSON.stringify(view).includes('mock-'+provider)));
     }
-    assert.ok(inputs.some(v=>v.priorChoices.some(note=>note.stance.includes(firstDealMarker))));
+    assert.ok(inputs.some(v=>v.notes.some(note=>note.text.endsWith('已修正'))));
+    assert.ok(inputs.every(v=>v.notes.every(note=>note.text.startsWith(firstDealMarker+v.private.seat))));
+    assert.ok(accepted.every(a=>!JSON.stringify(a).includes(firstDealMarker)));
     const previousGame=await host.locator('.live-table').getAttribute('data-game');
     await button(host,'准备').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
@@ -342,6 +369,6 @@ test('one browser hosts five isolated AI identities through the management drawe
     for(let i=0;i<150 && inputs.length===previousInputs;i++)await new Promise(r=>setTimeout(r,80));
     const nextInputs=inputs.slice(previousInputs);
     assert.ok(nextInputs.length);
-    assert.deepEqual(nextInputs[0].priorChoices,[]);
+    assert.deepEqual(nextInputs[0].notes,[]);
     assert.ok(nextInputs.every(v=>!JSON.stringify(v).includes(firstDealMarker)));
 });

@@ -473,7 +473,10 @@ test('public deck shows every card and the active rules to players and spectator
         assert.deepEqual([...names].sort(),['狼人','狼人','狼人','狼人','平民','平民','平民','平民','预言家','女巫','猎人','愚者'].sort());
         assert.deepEqual(names.slice(names.indexOf('狼人'),names.indexOf('狼人')+4),Array(4).fill('狼人'));
         await cards(page).filter({hasText:'狼人'}).first().locator('img').evaluate(img=>img.decode());
-        assert.ok(await cards(page).filter({hasText:'愚者'}).locator('use[href="#fool"]').isVisible());
+        const fool = cards(page).filter({hasText:'愚者'}).locator('.role-art img');
+        await fool.evaluate(img=>img.decode());
+        assert.match(await fool.getAttribute('src'), /\/fool[-.]/);
+        assert.ok(await fool.isVisible());
         assert.deepEqual(await rules(page).allTextContents(), standardRules);
         const seer = button(dialog(page),'预言家 第1张');
         if (page === guest) {

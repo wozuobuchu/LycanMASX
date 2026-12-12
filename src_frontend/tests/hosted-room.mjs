@@ -69,12 +69,12 @@ export function mockMove(view) {
     const seat = view.private.seat;
     const first = a => options.find(a);
     const faction = first(a=>a.channel==='faction');
-    const speech = first(a=>a.channel==='game');
+    const speech = first(a=>a.tool==='speak');
     const chat = view.history.flatMap(s=>s.recent);
     const own = chat.filter(e=>e.event==='chat' && e.seat===seat && e.window_id===view.clock.window);
     const other = chat.filter(e=>e.event==='chat' && e.seat!==seat);
     const propose = faction && view.clock.step==='wolves' && !own.some(e=>e.channel==='faction');
-    const choice = (propose && faction) || speech || first(a=>a.action==='end_speech') ||
+    const choice = (propose && faction) || (view.batchesRemaining?.speak === 2 && speech) || first(a=>a.action==='end_speech') ||
         first(a=>a.action==='decision') || first(a=>a.action==='vote') || first(a=>a.action==='sheriff_candidacy' && view.clock.phase==='sheriff_signup') ||
         first(a=>a.action==='use_skill' && !['self_destruct','self_destruct_attack','duel'].includes(a.skill)) ||
         first(a=>a.action==='pass') || first(a=>a.action==='wait') || options[0];
@@ -82,24 +82,33 @@ export function mockMove(view) {
     let text = '', value = '';
     let selected = [];
     if (choice.channel==='faction') text = other.some(e=>e.channel==='faction') ? '收到狼队建议，考虑另一个刀口。' : '狼队提议先看 2 号的发言。';
-    if (choice.channel==='game') text = '我是 '+seat+' 号。'+ (other.filter(e=>e.channel==='game').at(-1)?.text ?? '我想听后续发言。').slice(0,70);
+    if (choice.tool === 'speak') text = '我是 '+seat+' 号。'+ (other.filter(e=>e.channel==='game').at(-1)?.text ?? '我想听后续发言。').slice(0,70);
     if (choice.action==='vote') selected = targets.slice(0,1);
     if (choice.action==='sheriff_candidacy') value=String(choice.standing.includes(true) && seat<=3);
     if (choice.action==='use_skill' || choice.action==='decision') {
         value = choice.choices?.[0] ?? choice.selected_skills?.[0] ?? '';
         selected = value === 'reject' ? [] : targets.slice(0,choice.min_targets ?? 0);
     }
-    return {option:choice.option,targets:selected,helpers:(choice.helpers ?? []).slice(0,choice.helper_count ?? 0),choice:value,text};
+    const args = {};
+    if (text) args.text = text;
+    if (choice.action === 'vote') args.target = selected[0] ?? null;
+    if (choice.action === 'sheriff_candidacy') args.standing = choice.standing.length === 1 ? choice.standing[0] : value === 'true';
+    if (choice.choices) args.choice = value;
+    if (choice.selected_skills) args.selected_skill = value;
+    if (choice.max_targets) args.targets = selected;
+    if (choice.helper_count) args.helpers = choice.helpers.slice(0,choice.helper_count);
+    return {tool:choice.tool,args};
 }
 
 export async function mockDecisions(context, choose) {
     await context.route('https://api.deepseek.com/chat/completions',async route=>{
         const body=route.request().postDataJSON();
         const view=JSON.parse(body.messages.find(m=>m.role==='user').content);
-        const args=await choose(view,route);
-        if (!args) return;
-        await route.fulfill({json:{id:'offline',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
-            message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:'choose_move',arguments:JSON.stringify(args)}}]}}]}}).catch(()=>{});
+        const call=await choose(view,route);
+        if (!call) return;
+        const calls=[call].flat().map((step,i)=>({id:'call_'+i,type:'function',function:{name:step.tool,arguments:JSON.stringify(step.args)}}));
+        await route.fulfill({json:{id:'offline',model:body.model,created:1,choices:[{index:0,finish_reason:calls.length?'tool_calls':'stop',
+            message:calls.length?{role:'assistant',content:null,tool_calls:calls}:{role:'assistant',content:'继续旁听。'}}]}}).catch(()=>{});
     });
 }
 
@@ -158,6 +167,43 @@ export function watchRoom(context) {
         });
     }));
     return trace;
+}
+
+export function summarizeModelDecisions(entries) {
+    const models={};
+    for(const e of entries){
+        if(!e.result)continue;
+        const m=models[e.provider]??={model:e.model,accepted:0,failed:0,inputTokens:0,outputTokens:0,queueMs:0,inferenceMs:0,cost:null};
+        m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
+        if(!e.result.ok || e.result.calls?.some(call=>call.error) || e.steps?.some(step=>step.state==='failed'))m.failed++;
+        m.inputTokens+=e.result.inputTokens??0;m.outputTokens+=e.result.outputTokens??0;
+        m.queueMs+=e.queuedMs;m.inferenceMs+=Math.max(0,e.elapsedMs-e.queuedMs);
+    }
+    return models;
+}
+
+export function recordedDecisionMetrics(host) {
+    return host.evaluate(async()=>{
+        const db=await new Promise((ok,fail)=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
+        let entries;
+        try {
+            entries=await new Promise((ok,fail)=>{const r=db.transaction('decisions').objectStore('decisions').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
+        } finally { db.close(); }
+        const bySeat={};
+        for(const e of entries){
+            const seat=e.seat ?? JSON.parse(e.input).private.seat;
+            const m=bySeat[seat]??={tasks:0,automatic:0,accepted:0,expired:0,invalid:0,invalidCalls:0,timedOut:0};
+            if(e.kind==='automatic'){m.automatic+=e.steps.filter(step=>step.state==='success').length;continue;}
+            m.tasks++;
+            m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
+            if(e.outcome==='已过期')m.expired++;
+            const invalidCalls=e.result?.calls?.filter(call=>call.error).length ?? 0;
+            if(invalidCalls)m.invalid++;
+            m.invalidCalls+=invalidCalls;
+            if(e.outcome==='请求超时' || e.outcome==='排队超时')m.timedOut++;
+        }
+        return bySeat;
+    });
 }
 
 export async function finishBoard(host,server,trace,hold=()=>false) {

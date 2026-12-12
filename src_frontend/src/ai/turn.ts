@@ -1,7 +1,6 @@
 import { actionKey, allowed, chatText } from '../protocol/actions.ts';
 import { compareSeq, identifiesMerchantDonor, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
-import type { campaignEvidence, HistoryEntry, PriorChoice, Recordings } from '../storage/recordings.ts';
-import type { Move } from './providers.ts';
+import type { campaignEvidence, HistoryEntry, Note, Recordings } from '../storage/recordings.ts';
 import { roles, type RoleId } from '../data/roles.ts';
 import { roleGuide, victoryObjective } from '../data/role-abilities.ts';
 import { nativeSkills } from '../data/role-skills.ts';
@@ -25,28 +24,67 @@ export function actionsFor(pair: Pair): Action[] {
     if (!pair.room.running || !pair.self.current_game) return [];
     return pair.self.actions.filter(a => playActions.has(a.action) && (a.action !== 'game_chat' || pair.self.chat[a.channel ?? ''] === 'write'));
 }
-export function moveArgs(pair: Pair, action: Action, move: Move): Fields | null {
+export function toolName(a: Action): string {
+    switch (a.action) {
+        case 'game_chat':
+            if (a.channel === 'game') return 'speak';
+            if (a.channel === 'faction') return 'faction_chat';
+            return 'collaboration_chat_' + a.decision_id;
+        case 'end_speech': return 'end_speak';
+        case 'use_skill': return 'use_skill_' + a.skill_instance_id;
+        case 'decision': return 'reply_' + a.decision_id;
+        default: return a.action;
+    }
+}
+
+export function moveArgs(pair: Pair, action: Action, input: Fields): Fields | null {
     let args: Fields;
     switch (action.action) {
-        case 'vote':
-            if (move.targets.length > 1) return null;
-            args = {target: move.targets[0] ?? null}; break;
+        case 'vote': args = {target:input.target}; break;
         case 'use_skill':
-            args = {targets: move.targets};
-            if (action.selected_skills) args.selected_skill = move.choice;
-            if (action.helper_count) args.helpers = move.helpers;
+            args = {targets:input.targets ?? []};
+            if (action.selected_skills) args.selected_skill = input.selected_skill;
+            if (action.helper_count) args.helpers = input.helpers;
             break;
-        case 'sheriff_candidacy':
-            if (!['true','false'].includes(move.choice)) return null;
-            args = {standing: move.choice === 'true'}; break;
-        case 'decision': args = {choice: move.choice, targets: move.targets}; break;
+        case 'sheriff_candidacy': args = {standing:input.standing}; break;
+        case 'decision': args = {choice:input.choice, targets:input.targets ?? []}; break;
         case 'game_chat':
-            if (!chatText(move.text)) return null;
-            args = {text: move.text}; break;
+            if (!chatText(input.text)) return null;
+            args = {text:input.text}; break;
         case 'end_speech': case 'pass': args = {}; break;
         default: return null;
     }
     return allowed(pair, action, args) ? args : null;
+}
+
+/** Choose one remaining server action when this seat must finish without another inference. */
+export function automaticMove(pair: Pair, menu: Action[]) {
+    const phase = pair.room.current_game!.phase;
+    for (const action of menu) {
+        let input: Fields;
+        let label: string;
+        switch (action.action) {
+            case 'end_speech': input = {}; label = '直接交棒'; break;
+            case 'pass': input = {}; label = '放弃剩余技能'; break;
+            case 'vote': input = {target:null}; label = '弃权'; break;
+            case 'sheriff_candidacy':
+                if (phase !== 'sheriff_signup') continue;
+                input = {standing:false}; label = '不竞选'; break;
+            case 'decision':
+                input = {choice:phase === 'speech_order' ? 'clockwise' : 'reject',targets:[]};
+                label = phase === 'speech_order' ? '选择顺时针' : '拒绝决策 '+action.decision_id; break;
+            case 'use_skill': {
+                if (phase !== 'night_actions' || (action.skill !== 'dream' && action.skill !== 'choose_idol')) continue;
+                const candidates = action.candidates?.filter(seat => seat !== null);
+                if (!candidates?.length) continue;
+                const target = candidates[Math.floor(Math.random()*candidates.length)];
+                input = {targets:[target]}; label = skills[action.skill].name+'选择 '+target+' 号'; break;
+            }
+            default: continue;
+        }
+        const args = moveArgs(pair,action,input);
+        if (args) return {action,args,label};
+    }
 }
 
 type Memory = {source: HistoryEntry['stream']; event: Fields};
@@ -263,17 +301,30 @@ export function decisionBasis(pair: Pair, rows: HistoryEntry[]) {
 }
 
 const tasks: Record<string,string> = {
-    vote:'从 candidates 选一席放入 targets，允许 null 时可用空数组弃权',
+    vote:'target 从 candidates 选一席，允许 null 时可用 null 弃权',
     game_chat:'text 会原样送给频道里的玩家。建议用自己的话先说判断或提议，再从本局选一条关键依据，讲清它为什么支持你的看法。线索不足时，可以直接追问影响判断的疑点。省去寒暄和逐席复盘。',
-    end_speech:'交回发言权', pass:'放弃本窗剩余技能', use_skill:'按实例的候选、数量和协助者选座',
+    end_speech:'直接交棒。',
+    append_note:'追加一条仅自己可见的笔记。', update_note:'用新正文替换指定编号的笔记。',
+    pass:'放弃本窗剩余技能', use_skill:'按实例的候选、数量和协助者选座',
     decision:'用 choice 答复本项邀请或裁定，按需选 targets',
-    sheriff_candidacy:'choice 填 "true" 上警或 "false" 不上警／退水，曾上警者退水后仍无警选票',
-    wait:'本次保持沉默或保留机会', recall:'text 可填 3号、窗口2、关键词、public#12、private#12 或「警选」。有更早记录时填「更早」翻页，也可换查询。窗口可查熊咆哮与狼队刀票。警选记录仅说明本席看到的候选名单变化。',
+    sheriff_candidacy:'报名时只表态一次，standing 填 true 上警或 false 不上警。警上发言及警选 PK 期间可填 false 退水，退水后仍无警选票。',
+    wait:'本批完成后等待新消息或新的行动机会。', recall:'query 可填 3号、窗口2、关键词、public#12、private#12 或「警选」。有更早记录时填「更早」翻页，也可换查询。窗口可查熊咆哮与狼队刀票。警选记录仅说明本席看到的候选名单变化。',
 };
+function speechTask(actions: Action[], speaker: Board['speaker'], seat: number) {
+    if (speaker == null) return '';
+    if (speaker !== seat) return actions.some(a => a.action === 'wait')
+        ? `现在是 ${speaker} 号发言。旁听时默认调用 wait 继续听，出现值得立即行动的新证据再作决定。` : '';
+    if (!actions.some(a => a.action === 'end_speech')) return '';
+    if (actions.some(a => a.action === 'game_chat' && a.channel === 'game'))
+        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒最后执行。';
+    return '本席现在可以交棒。发言已结束、也没有新的行动理由时，直接调用 end_speak。';
+}
+
 export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[], gap: boolean, remaining: number,
-    recall: string, feedback: string, previous: Waters = {}, discussion = false, priorChoices: PriorChoice[] = [],
+    recall: string, feedback: unknown, previous: Waters = {}, notes: Note[] = [],
     recalledSnapshots?: Awaited<ReturnType<Recordings['windowEvidence']>>,
-    page = recall ? recallPage(rows,recall,undefined,recalledSnapshots,pair.room.current_game!.participants) : undefined) {
+    page = recall ? recallPage(rows,recall,undefined,recalledSnapshots,pair.room.current_game!.participants) : undefined, noteStatus = '就绪',
+    batchesRemaining?: Record<string,number | null>) {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
     const isWolf = hand.faction === 2;
@@ -302,42 +353,46 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
         };
     }) : [];
     return JSON.stringify({
-        task:discussion ? '现在有时间先和互认狼队友交流。首先发言时提出一个候选刀口和依据，收到队友提议时回应具体内容，也可以提出不同目标。wait 表示跳过讨论，之后独立投刀。' :
+        task:speechTask(actions,board.speaker,hand.seat) +
             '根据自己收到的报告和各席说过的原话寻找矛盾，判断是否修正上次立场。邀请按 decision_id 分别答复。上警后可以争取警徽、回应质疑，听到新证据也可正式退水。',
         evidenceGuide:'deckGuide 是本局公开牌组的角色和原生技能说明，具体座位身份要从本席可见的证据判断。public 与 private 的 seq 编号仅用于本人回查。chat 是具名玩家主张。私有知识中，skill_received 表示你已收到匿名赠予的一次性技能，可用「受赠」、技能名或窗口回查。skill_choice 记录你提交的技能和原选座号，实际效果可能受换位、反射或保护影响。witch_wounds 是当时获知的刀口，空数组表示空刀。cooperative_poison_result 是协作是否获批。查验记录中的座号是原先选的目标。',
         objective, roleRule:roleGuide[role]?.summary, referencePlay:roleGuide[role]?.play, configuration: board.configuration,
         wolfTactics:isWolf ? wolfTactics(board.configuration) : undefined,
         deckGuide:deckGuide(board.configuration.deck), roster,
         electionRule: board.configuration.rules.sheriff ? electionExplosionRule(board.configuration.rules.sheriff_badge_explosion) : '本局未启用警长，没有警徽可吞。',
-        discussionTargets:discussion ? actionsFor(pair).find(a=>a.skill==='wolf_attack')?.candidates : undefined,
         clock:{day:board.day,night:board.night,phase:board.phase,step:board.night_step,window:board.window_id,remainingMs:Math.max(0,Math.round(remaining))},
         public:publicTable(board),
         private:{...fields(hand,handFields),skills:ownSkills,knowledge:hand.knowledge?.map(anonymousGift),submitted:hand.submitted?.map(anonymousGift)},
-        chat:pair.self.chat, history, historyGap:gap, priorChoices,
+        chat:pair.self.chat, history, historyGap:gap, notes, noteStatus, batchesRemaining,
         observedWindowGuide:'死亡与翻牌的 observed_window 是公开播报前最近一次连续可见的开窗；null 表示归属未知。警选的 added、removed 是本席观察到的名单差异，离开名单的原因可能未知。',
         recalled:page?.entries, recalledSnapshots:page?.snapshots ?? recalledSnapshots,
         recallPage:page ? {query:recall,hasEarlier:!!page.next,nextBefore:page.next} : undefined, feedback:feedback || undefined,
-        options:actions.map((a,option) => {
+        options:actions.map(a => {
             let task = tasks[a.action];
             if (mayWithdraw && a.action === 'sheriff_candidacy')
-                task = 'choice 只能填 "false"，提交后正式退水。本次警选中，曾上警的候选人始终没有选票。公开表示支持谁只是一条发言。';
+                task = 'standing 只能填 false，提交后正式退水。本次警选中，曾上警的候选人始终没有选票。公开表示支持谁只是一条发言。';
             if (mayWithdraw && a.action === 'end_speech')
                 task = '结束本轮发言并保留候选资格。若决定退水，请选择 sheriff_candidacy。';
-            if (a.action === 'game_chat' && a.channel === 'game' && board.speech?.current === hand.seat) {
+            if ((a.action === 'game_chat' && a.channel === 'game') && board.speech?.current === hand.seat) {
                 task += speechProgress(board,board.speech,all,gap);
             }
             if (isWolf && a.channel === 'faction')
                 task += '和互认队友夜聊时可以只谈刀口，也可以商量白天谁负责哪种战术。收到提议后可以认领分工或提出调整。';
             if (isWolf && a.channel === 'game')
-                task += '全桌都听得到。考虑伪装和争取信任。若夜里已有分工，就用你对外声称的身份发言，用公开线索解释立场。只有你有意暴露狼身份时才披露夜聊、队友或未公布的刀口。';
+                task += '全桌都听得到。考虑伪装和争取信任。若夜里已有分工，就按你对外声称的身份发言。' +
+                    '即使你已自爆、翻牌或出局，遗言仍要帮狼队取胜。可以承认自己已公开的身份，队友身份、未公开的刀口、夜聊和分工仍须保密。' +
+                    '可以用公开发言和票型为某席辩护、质疑或反踩，也可以诈唬。可以引用或质疑别人公开说过的话，别用狼队私下的信息替它作证。';
             if (isWolf && a.action === 'use_skill') {
                 if (a.skill === 'wolf_attack') task += '。结合队友实际发言和已投目标选择刀口。';
                 if (a.skill === 'self_destruct')
-                    task += '。通常保留自爆。结合你听到的发言、可见票型和公开发言顺序判断。只有当你的狼身份已经暴露，而且继续让后面的好人发言会对狼队不利时，才考虑自爆打断。仅仅被质疑，或后面已经无人发言时，继续行动或等待。';
+                    task = '默认保留普通自爆。首日还没人公开发言、也没有具体威胁时，旁听就选 wait，轮到自己就正常发言并交棒。' +
+                        '刚写的笔记、自己的猜想和工具再次出现都不算新证据。若刚决定保留自爆且没有新证据，维持原决定。' +
+                        '只有发言、票型等具体证据能说明现在打断能为狼队换来什么，才考虑自爆。例如你的身份已暴露，立即打断能阻止后位好人归票放逐狼队友。' +
+                        '刚上警、有人跳预言家、受到一般质疑或房规允许单爆吞徽，单凭这些都应继续正常行动。';
                 if (a.skill === 'self_destruct_attack')
-                    task += '。若从发言和票型判断某席是值得带走的关键神职，可以主动自爆带人，在候选中指定该席。';
+                    task = '若发言、票型或本席掌握的信息指向值得带走的关键目标，可以在身份仍隐藏时主动自爆带人。在两种自爆中选择本项，用 targets 指定该席。';
             }
-            return {option,...anonymousGift(a),task,key:actionKey(a)};
+            return {tool:toolName(a),...anonymousGift(a),task,key:actionKey(a)};
         }),
     });
 }

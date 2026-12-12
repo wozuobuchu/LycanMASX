@@ -8,12 +8,18 @@ importers:
 
   .:
     dependencies:
+      '@ai-sdk/alibaba':
+        specifier: ^2.0.92
+        version: 2.0.92(zod@4.6.7)
       '@ai-sdk/deepseek':
         specifier: ^3.0.88
         version: 3.0.88(zod@4.6.7)
       '@ai-sdk/openai':
         specifier: ^4.0.121
         version: 4.0.121(zod@4.6.7)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.93
+        version: 3.0.93(zod@4.6.7)
       ai:
         specifier: ^7.0.177
         version: 7.0.177(zod@4.6.7)
@@ -45,6 +51,12 @@ importers:
 
 packages:
 
+  '@ai-sdk/alibaba@2.0.92':
+    resolution: {integrity: sha512-sWGi0DcLB8qzfKxEV9RY8oHjkwl+fT6AHrLhKLua3NNEkV+2wQTIYnsFnJsF0pCCEt/YvgYZr6HXxii/som42A==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
   '@ai-sdk/deepseek@3.0.88':
     resolution: {integrity: sha512-7yzQcfCjgB5rFCTj9yAORPtdPyFpDCwGUq/70j8aDGIfD1FFkJjfQ+yjT+uu74zSovZ6ITFpXC9uG0IRBgtCfA==}
     engines: {node: '>=22'}
@@ -53,6 +65,12 @@ packages:
 
   '@ai-sdk/gateway@4.0.150':
     resolution: {integrity: sha512-39jDj4UIN2M5kI/wW0IVMsD1PpjmZHSMFUU/yZSQerE4mg0Oo9AKPOSwn6Vu0MJ31aK+Mi9rUiUgl88Q2lkorg==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/openai-compatible@3.0.93':
+    resolution: {integrity: sha512-6/eIx/Y0/4xt6ncUovieFp5HFa0+LW1hy8TcgJQonBJ+5qZpdK5zqdBZ6RRoQ8cSSpuQC6X5kYhzDKrom9Q7+g==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -730,6 +748,12 @@ packages:
 
 snapshots:
 
+  '@ai-sdk/alibaba@2.0.92(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.39
+      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
+      zod: 4.6.7
+
   '@ai-sdk/deepseek@3.0.88(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.39
@@ -741,6 +765,12 @@ snapshots:
       '@ai-sdk/provider': 4.0.39
       '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
       '@vercel/oidc': 3.2.0
+      zod: 4.6.7
+
+  '@ai-sdk/openai-compatible@3.0.93(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.39
+      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
       zod: 4.6.7
 
   '@ai-sdk/openai@4.0.121(zod@4.6.7)':

@@ -2,7 +2,7 @@ import { GameClient } from '../protocol/client';
 import { deploymentSettings, type Progress } from '../protocol/connection';
 import { compareSeq, GameError, isId, type Credentials, type Registration, type Fields, type Pair, type Reply } from '../protocol/messages';
 import { saveIdentity, storedIdentity } from '../protocol/servers';
-import { ActionQueue, type State } from '../protocol/actions.ts';
+import { ActionQueue, isInvalidated, type LateReceipt, type State } from '../protocol/actions.ts';
 import { appendEvidence, LIVE_EVENTS_PER_STREAM, snapshotEvidence, type EvidenceFrame, type HistoryEntry } from '../storage/recordings.ts';
 import type { Action, Batch, Cursor, Participant } from '../protocol/messages.ts';
 import { roomResult, type RoomWrite } from '../protocol/room-result';
@@ -58,7 +58,7 @@ export class Session {
     private waitingForBoard = $state(false);
     historyPending = $derived(this.readingHistory || this.waitingForBoard);
     queue?: ActionQueue;
-    actionStatus = $state.raw<{key:string; state:State; code?:string} | null>(null);
+    actionStatus = $state.raw<{key:string; state:State; code?:string; sequence?:string; lateReceipt?:LateReceipt} | null>(null);
     private logScope = '';
     private memoryCursor?: Cursor;
     private management?: {write:RoomWrite; key:string; verify:boolean};
@@ -210,11 +210,16 @@ export class Session {
         });
         const identityForRetry = () => storedIdentity(endpoint, this.profile);
         this.client = client;
-        this.queue = new ActionQueue(client,(key,state,code) => {
+        this.queue = new ActionQueue(client,(key,state,code,sequence,lateReceipt) => {
             if (this.client !== client) return;
             if (state !== 'queued') this.sending[key] = state === 'sending';
-            this.actionStatus = {key,state,code};
-        }, () => this.history);
+            const status = this.actionStatus = {key,state,code,sequence,lateReceipt};
+            void lateReceipt?.then(receipt => {
+                // A late reply settles the old write. A reopened action still needs a new selection.
+                if (receipt && this.client === client && this.actionStatus === status && !isInvalidated(state))
+                    this.actionStatus = {key,sequence,...receipt};
+            });
+        }, () => this.history, !!this.profile);
         try {
             await client.connect(identity ?? name!, active => { if (this.client === client) this.sending.login = active; });
             if (generation !== this.generation || client !== this.client) return;

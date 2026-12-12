@@ -16,6 +16,7 @@ export const modelAvatars = [
     { id: 243, key: 'gemini', name: 'Gemini' },
     { id: 244, key: 'qwen', name: 'Qwen' },
     { id: 245, key: 'mistral', name: 'Mistral' },
+    { id: 246, key: 'xiaomi', name: '小米 MiMo' },
 ] as const;
 
 export const avatarsById = new Map([...publicAvatars, ...modelAvatars].map(option => [option.id, option]));

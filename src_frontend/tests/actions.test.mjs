@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ActionQueue, allowed, chatText } from '../src/protocol/actions.ts';
+import { Connection } from '../src/protocol/connection.ts';
 import { GameError } from '../src/protocol/messages.ts';
 import { roomResult } from '../src/protocol/room-result.ts';
 
@@ -19,7 +20,9 @@ test('seat queue serializes chat and ballot, reconciles before a bounded retry, 
         refreshPair:async()=>{refreshes++;return pair;}
     };
     const queue=new ActionQueue(c,(key,state,code)=>states.push([key,state,code]));
-    await Promise.all([queue.submit(vote,{target:0}),queue.submit(chat,{text:'同一序列'})]);
+    const human=queue.submit(vote,{target:0}),ai=queue.submitTracked(chat,{text:'同一序列'},{batchId:'chat',index:0});
+    assert.deepEqual(await Promise.all([human,ai.finished]),[true,true]);
+    assert.deepEqual([ai.receipt().window,ai.receipt().step,ai.receipt().state],['1',{batchId:'chat',index:0},'accepted']);
     assert.deepEqual(calls.map(d=>[d.action,d.sequence]),[['vote','0'],['vote','0'],['game_chat','1']]);
     assert.equal(refreshes,1);
     assert.equal(states.at(-1)[1],'accepted');
@@ -50,6 +53,39 @@ test('action fields and Unicode chat limits use only current private choices', (
     assert.equal(chatText('🐺',500,3),false);
 });
 
+test('two invitations keep their sequences when the first receipt precedes its board', async () => {
+    for (const [loseRefresh,retries] of [[false,1],[true,1],[true,0]]) {
+        const invitations=['20','21'].map(decision_id=>({action:'decision',decision_id,choices:['reject']}));
+        const hand={last_sequence:'4',submitted:[]};
+        const pair={room:{room_id:'1',game_id:'1',window_id:'2',version:'9',running:true},
+            self:{private_stream_id:'3',current_game:hand,actions:invitations}};
+        const writes=[],updates=[];
+        let refreshes=0;
+        const queue=new ActionQueue({feed:{pair},settings:{retries},request:async(_op,{data})=>{
+            writes.push(data);
+            if(writes.length===2)throw new GameError('busy');
+        },refreshPair:async()=>{
+            hand.last_sequence='5';hand.submitted=[{action:'decision',decision_id:'20',choice:'reject'}];
+            pair.self.actions=[invitations[1]];
+            if(++refreshes===1 && loseRefresh)throw new GameError('timeout');
+            return pair;
+        }},(...update)=>updates.push(update));
+        const reject=action=>queue.submit(action,{choice:'reject',targets:[]});
+        assert.equal(await reject(invitations[0]),true);
+        assert.equal(await reject(invitations[1]),!loseRefresh);
+        if(loseRefresh){
+            assert.equal(queue.hasPending,true);
+            pair.room.version='10';queue.reconcileObserved(pair);
+            await new Promise(setImmediate);
+        }
+        assert.equal(queue.hasPending,false);
+        assert.deepEqual(writes.slice(0,2).map(w=>[w.decision_id,w.sequence]),[['20','5'],['21','6']]);
+        assert.equal(writes.length,2+retries);
+        if(retries)assert.deepEqual(writes[1],writes[2]);
+        else assert.deepEqual(updates.at(-1).slice(1,3),['failed','retry_exhausted']);
+    }
+});
+
 test('a replacement ballot and an older identical observer message cannot confirm a lost request', async () => {
     const vote={action:'vote',candidates:[0,1,null]}, chat={action:'spectator_chat'};
     const pair={room:{room_id:'2',game_id:'3',window_id:'9',running:true},self:{user_id:'8',private_stream_id:'5',
@@ -70,6 +106,361 @@ test('a replacement ballot and an older identical observer message cannot confir
         assert.equal(updates.at(-1)[0],expected);
     }
     assert.equal(writes,3);
+});
+
+test('restoring an older hosted signup respects the standing already confirmed by the server', async t => {
+    const saved=new Map();
+    const descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+        getItem:key=>saved.get(key) ?? null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key),
+    }});
+    t.after(()=>{
+        if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);
+        else delete globalThis.sessionStorage;
+    });
+    const action={action:'sheriff_candidacy',standing:[true,false]};
+    const key=JSON.stringify(['lycan:pending','ws://local','legacy','1']);
+    for(const hosted of [true,false]) for(const standing of [false,true,undefined]){
+        const submitted=standing===undefined ? [] : [{action:action.action,standing}];
+        const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true,current_game:{phase:'sheriff_signup'}},
+            self:{private_stream_id:'4',actions:[action],current_game:{last_sequence:'5',submitted}}};
+        const intent={id:'previous',key:action.action,action,args:{standing:!standing},room:'1',game:'2',window:'3',
+            running:true,stream:'4',sequence:'6',before:'5',attempts:0};
+        saved.set(key,JSON.stringify(intent));
+        const writes=[],states=[];
+        const queue=new ActionQueue({endpoint:'ws://local',credentials:{user_id:'1',recordingKey:'legacy'},
+            feed:{pair},settings:{retries:1},request:async(_op,{data})=>writes.push(data)},(_key,state)=>states.push(state),undefined,hosted);
+        queue.restore(pair);
+        await new Promise(setImmediate);
+        const shouldReplay=!hosted || !submitted.length;
+        assert.deepEqual(writes.map(w=>[w.standing,w.sequence]),shouldReplay ? [[!standing,'6']] : []);
+        assert.equal(queue.acceptedInWindow(pair,action.action),shouldReplay);
+        assert.equal(states.at(-1),shouldReplay ? 'accepted' : 'signup_closed');
+        assert.equal(queue.hasPending,false);
+        assert.equal(saved.has(key),false);
+    }
+});
+
+test('a rehosted speaker carries the echoed sequence into its handoff and the next restore',async t=>{
+    const saved=new Map(), descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+        getItem:key=>saved.get(key) ?? null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key),
+    }});
+    t.after(()=>{if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);else delete globalThis.sessionStorage;});
+    const speech={action:'game_chat',channel:'game'}, handoff={action:'end_speech'};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true,public_seq:'4'},self:{user_id:'5',private_stream_id:'6',
+        chat:{game:'write'},actions:[speech,handoff],current_game:{last_sequence:'7',submitted:[]}}};
+    const text='发言结束', writes=[];
+    const rows=[{stream:'public',event:{event:'chat',channel:'game',sender:'5',window_id:'3',seq:'5',text}}];
+    const client={endpoint:'ws://local',credentials:{user_id:'5',recordingKey:'speaker'},feed:{pair},
+        request:async(_op,{data})=>{writes.push(data);return {ok:true};}};
+    const key=JSON.stringify(['lycan:pending','ws://local','speaker','5']);
+    saved.set(key,JSON.stringify({id:'previous',key:'game_chat/game',action:speech,args:{text},room:'1',game:'2',window:'3',
+        running:true,stream:'6',sequence:'8',before:'7',water:'4',attempts:0}));
+    const queue=()=>new ActionQueue(client,()=>{},()=>rows,true);
+    const restored=queue();
+    restored.restore(pair,true);
+    await new Promise(setImmediate);
+    assert.equal(restored.takeRestoredWrite(pair).state,'accepted');
+    assert.equal(await restored.submit(handoff,{}),true);
+    assert.equal(saved.has(key),false);
+    pair.room.window_id='4';
+    assert.equal(await queue().submit(speech,{text:'新窗口'}),true);
+    pair.room.game_id='9';pair.self.current_game.last_sequence=null;
+    assert.equal(await queue().submit(speech,{text:'新对局'}),true);
+    assert.deepEqual(writes.map(w=>w.sequence),['9','10','0']);
+    const ref={batchId:'batch-a',index:1};
+    const tracked=queue().submitTracked(handoff,{},ref);
+    assert.equal(await tracked.finished,true);
+    const afterReceipt=queue();
+    afterReceipt.restore(pair,true);
+    const settled=afterReceipt.takeRestoredWrite(pair);
+    assert.deepEqual([settled.step,settled.id,settled.sequence,settled.state],[ref,tracked.receipt().id,'1','accepted']);
+    assert.equal(writes.length,4,'restoring a settled command must not send it again');
+});
+
+test('a pending ballot releases its departed target and keeps the late receipt separate from the new ballot',async()=>{
+    const vote={action:'vote',candidates:[2,3,null]}, hand={last_sequence:'7',submitted:[]};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},self:{private_stream_id:'5',actions:[vote],current_game:hand}};
+    const receipts=[],writes=[],updates=[], replacement=Promise.withResolvers();
+    const client={feed:{pair},settings:{retries:1},refreshPair:async()=>pair,
+        connection:{retiredReceipt:(_id,_game,late)=>{
+            const reply=Promise.withResolvers();
+            receipts.push({reply,late});
+            return reply.promise;
+        }},
+        request:async(_op,{data},progress)=>{
+            writes.push(data);progress(true,{connection_id:'1',request_id:String(writes.length)});
+            if(writes.length===1)throw new GameError('timeout');
+            if(writes.length===2){
+                receipts[1].reply.resolve({ok:false,error:'invalid_target'});
+                throw new GameError('invalid_target',{ok:false});
+            }
+            return replacement.promise;
+        }};
+    const queue=new ActionQueue(client,(...update)=>updates.push(update),undefined,true);
+    const original=queue.submitTracked(vote,{target:2},{batchId:'batch',index:1});
+    assert.equal(await original.finished,false);
+    queue.reconcileObserved(pair);
+    assert.ok(queue.hasPending);
+    pair.self.actions=[{...vote,candidates:[3,null]}];
+    queue.reconcileObserved(pair);
+    assert.equal(queue.hasPending,false);
+    assert.equal(updates.at(-1)[1],'vote_reopened');
+    assert.equal(queue.takeReopenedAction(pair),true);
+    const late=original.receipt().lateReceipt, corrected=queue.submitTracked(pair.self.actions[0],{target:3},{batchId:'batch',index:0});
+    await new Promise(setImmediate);
+    const rejected={ok:false,error:'invalid_target'};
+    receipts[0].reply.resolve(rejected);
+    await receipts[0].late(rejected);
+    assert.deepEqual(await late,{state:'failed',code:'invalid_target'});
+    assert.ok(queue.hasPending);
+    receipts[2].reply.resolve({ok:true});replacement.resolve({ok:true});
+    assert.equal(await corrected.finished,true);
+    assert.equal(corrected.receipt().lateReceipt,undefined,'a definitive receipt cannot amend the outcome of later batch steps');
+    assert.deepEqual([original.receipt().step.index,original.receipt().sequence,corrected.receipt().step.index,corrected.receipt().sequence],[1,'8',0,'9']);
+    assert.notEqual(corrected.receipt().id,original.receipt().id);
+    assert.deepEqual(writes.map(w=>[w.target,w.sequence]),[[2,'8'],[2,'8'],[3,'9']]);
+});
+
+test('a rehost preserves the retired command acknowledgement without replaying its ballot',async t=>{
+    const storage=new Map(), descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+        getItem:key=>storage.get(key) ?? null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key),
+    }});
+    t.after(()=>{if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);else delete globalThis.sessionStorage;});
+    const vote={action:'vote',candidates:[2,3,null]};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},self:{private_stream_id:'5',actions:[vote],
+        current_game:{last_sequence:'7',submitted:[]}}};
+    const ack=Promise.withResolvers(),wire=Promise.withResolvers(),writes=[];
+    const client={endpoint:'ws://local',credentials:{user_id:'0',recordingKey:'late-vote'},feed:{pair},
+        connection:{retiredReceipt:()=>ack.promise},request:(_op,{data},progress)=>{
+            writes.push(data);progress(true,{connection_id:'1',request_id:'1'});return wire.promise;
+        }};
+    const queue=()=>new ActionQueue(client,()=>{},undefined,true);
+    const online=queue(),ref={batchId:'first-batch',index:1};
+    const command=online.submitTracked(vote,{target:2},ref);
+    await new Promise(setImmediate);
+    pair.self.actions=[{...vote,candidates:[3,null]}];
+    online.reconcileObserved(pair);
+    assert.equal(await command.finished,false);
+    ack.resolve({ok:true});wire.resolve({ok:true});
+    await new Promise(setImmediate);
+    const afterReceipt=queue();
+    afterReceipt.restore(pair,true);
+    const restored=afterReceipt.takeRestoredWrite(pair);
+    assert.deepEqual([restored.step,restored.id,restored.sequence,restored.state],[ref,command.receipt().id,'8','vote_reopened']);
+    assert.deepEqual(await restored.lateReceipt,{state:'accepted'});
+    assert.equal(writes.length,1);
+});
+
+test('hosted writes release on matching evidence or window closure and ignore the old transport result', {timeout:3000}, async () => {
+    const vote={action:'vote',candidates:[0,1,null]};
+    for(const timing of ['receipt','verification']) for(const confirmed of [true,false]){
+        const hand={last_sequence:'6',submitted:[]};
+        const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},
+            self:{private_stream_id:'4',actions:[vote],current_game:hand}};
+        const requests=[], updates=[], verification=Promise.withResolvers();
+        let refreshes=0;
+        const client={feed:{pair},settings:{retries:1},refreshPair:()=>{refreshes++;return verification.promise;},request:(_op,{data},progress)=>{
+            const receipt=Promise.withResolvers();
+            requests.push({data,receipt});progress(true);
+            return receipt.promise.finally(()=>progress(false));
+        }};
+        const queue=new ActionQueue(client,(...update)=>updates.push(update));
+        const first=queue.submit(vote,{target:1});
+        await new Promise(setImmediate);
+        if(timing==='verification'){
+            requests[0].receipt.reject(new GameError('timeout'));
+            await new Promise(setImmediate);
+            assert.equal(refreshes,1);
+        }
+        hand.submitted=[{action:'vote',target:1}];
+        queue.reconcileObserved(pair); // The matching choice predates this write's sequence.
+        hand.last_sequence='7';hand.submitted=[{action:'vote',target:0}];
+        queue.reconcileObserved(pair); // Another choice used the sequence.
+        await new Promise(setImmediate);
+        assert.equal(queue.hasPending,true);
+        if(confirmed)hand.submitted=[{action:'vote',target:1}];
+        else pair.room.window_id='4';
+        queue.reconcileObserved(pair);
+        assert.equal(await first,confirmed);
+        assert.equal(queue.hasPending,false);
+        assert.equal(updates.at(-1)[1],confirmed?'accepted':'unknown');
+        const lateReceipt=updates.at(-1)[4];
+
+        pair.room.window_id='4';hand.submitted=[];
+        const next=queue.submit(vote,{target:null});
+        await new Promise(setImmediate);
+        const previousUpdates=updates.length;
+        if(timing==='verification')verification.resolve(pair);
+        else if(confirmed)requests[0].receipt.reject(new GameError('timeout'));
+        else requests[0].receipt.resolve();
+        await new Promise(setImmediate);
+        assert.deepEqual(await lateReceipt,timing==='receipt' && !confirmed ? {state:'accepted'} : undefined);
+        assert.equal(updates.length,previousUpdates);
+        assert.equal(queue.hasPending,true);
+        assert.equal(refreshes,timing==='verification'?1:0);
+        requests[1].receipt.resolve();
+        assert.equal(await next,true);
+        assert.deepEqual(requests.map(r=>[r.data.window_id,r.data.sequence]),[['3','7'],['4','8']]);
+    }
+});
+
+test('new private skill choices confirm a neutralized interrupt and release the same-window handoff',async()=>{
+    const skill={action:'use_skill',skill:'duel',skill_instance_id:'16',min_targets:1,max_targets:1,candidates:[1,2]};
+    const handoff={action:'end_speech'};
+    const choice={kind:'skill_choice',window_id:'9',skill:'duel',skill_instance_id:'16',targets:[1]};
+    for(const duringRefresh of [false,true]){
+        const hand={last_sequence:'6',submitted:[],knowledge:[choice]};
+        const pair={room:{room_id:'1',game_id:'2',window_id:'9',running:true,current_game:{phase:'day_speech'}},
+            self:{private_stream_id:'5',actions:[skill,handoff],current_game:hand}};
+        const writes=[], receipt=Promise.withResolvers(), refreshed=Promise.withResolvers(), reading=Promise.withResolvers();
+        const q=new ActionQueue({feed:{pair},settings:{retries:0},request:(_op,{data})=>{
+            writes.push(data);return data.action==='end_speech' ? Promise.resolve() : receipt.promise;
+        },refreshPair:()=>{reading.resolve();return refreshed.promise;}},()=>{},undefined,true);
+        const submitted=q.submit(skill,{targets:[1]});
+        await new Promise(setImmediate);
+        hand.last_sequence=writes[0].sequence;
+        hand.knowledge.push({...choice,targets:[2]},{...choice,window_id:'8'},{...choice,skill_instance_id:'17'});
+        q.reconcileObserved(pair);
+        assert.ok(q.hasPending,'old matching knowledge and unrelated new choices cannot settle this write');
+        if(duringRefresh){receipt.reject(new GameError('timeout'));await reading.promise;}
+        hand.knowledge.push(choice);
+        if(duringRefresh)refreshed.resolve(pair);else q.reconcileObserved(pair);
+        assert.equal(await submitted,true);
+        assert.equal(await q.submit(handoff,{}),true);
+        assert.deepEqual(writes.map(w=>w.action),['use_skill','end_speech']);
+        receipt.resolve();
+    }
+});
+
+for(const consumed of [false,true]) test('a reopened night skill releases an invalid selection when a helper leaves '+
+    (consumed ? 'after the write' : 'before the write reaches the server'),async()=>{
+    const skill={action:'use_skill',skill:'cooperative_poison',skill_instance_id:'8',min_targets:1,max_targets:1,
+        candidates:[0,1],helper_count:1,helpers:[2,3]};
+    const hand={last_sequence:'4',submitted:[]},pair={room:{room_id:'1',game_id:'2',window_id:'3',version:'9',running:true,current_game:{phase:'night_actions'}},
+        self:{private_stream_id:'7',actions:[skill],current_game:hand}};
+    const first=Promise.withResolvers(),writes=[],updates=[];
+    const queue=new ActionQueue({feed:{pair},request:(_op,{data})=>{
+        writes.push(data);return writes.length===1 ? first.promise : Promise.resolve();
+    }},(...update)=>updates.push(update),undefined,true);
+    const pending=queue.submit(skill,{targets:[1],helpers:[2]});
+    await new Promise(setImmediate);
+    const reopened={...skill,helpers:[3]};
+    pair.self.actions=[reopened];
+    for(const version of ['8','9']){
+        pair.room.version=version;
+        queue.reconcileObserved(pair);
+        assert.ok(queue.hasPending,'a snapshot at or before dispatch cannot retire the write');
+    }
+    pair.room.version='10';
+    if(consumed)hand.last_sequence=writes[0].sequence;
+    queue.reconcileObserved(pair);
+    assert.equal(await pending,false);
+    assert.equal(queue.hasPending,false);
+    assert.equal(updates.at(-1)[1],'skill_reopened');
+    const late=updates.at(-1)[4];
+    assert.equal(queue.takeReopenedAction(pair),true);
+    assert.equal(queue.takeReopenedAction(pair),false);
+    assert.equal(await queue.submit(reopened,{targets:[1],helpers:[3]}),true);
+    if(consumed)first.resolve({ok:true});
+    else first.reject(new GameError('invalid_target',{ok:false}));
+    assert.deepEqual(await late,consumed ? {state:'accepted'} : {state:'failed',code:'invalid_target'});
+    assert.deepEqual(writes.map(w=>[w.sequence,w.helpers]),[['5',[2]],['6',[3]]]);
+});
+
+test('a timed-out interrupt settles from its own late reply and releases the handoff in the same window',async t=>{
+    let wire;
+    const original=globalThis.WebSocket;
+    globalThis.WebSocket=class {
+        constructor(){wire=this;}
+        send(text){this.last=JSON.parse(text);}
+        close(){}
+    };
+    t.after(()=>{globalThis.WebSocket=original;});
+    const settings={timeout:60,retries:0};
+    const connection=new Connection('ws://local',settings,()=>{},()=>{});
+    const emit=message=>wire.onmessage({data:JSON.stringify(message)});
+    emit({event:'hello',connection_id:'0',max_message_bytes:8192,max_chat_bytes:2048,max_chat_codepoints:500});
+    await connection.hello;
+    t.after(()=>connection.close());
+    const skill={action:'use_skill',skill:'duel',skill_instance_id:'16',min_targets:1,max_targets:1,candidates:[1]};
+    const handoff={action:'end_speech'};
+    for(const [ok,replay] of [[true,false],[false,false],[true,true]]){
+        const hand={last_sequence:null,submitted:[]};
+        const pair={room:{room_id:'1',game_id:'2',window_id:'9',running:true,current_game:{phase:'day_speech'}},
+            self:{private_stream_id:'5',actions:[skill,handoff],current_game:hand}};
+        const updates=[],sends=[];
+        const q=new ActionQueue({connection,feed:{pair},settings:{...settings,retries:Number(replay)},
+            request:(...args)=>{
+                const result=connection.send(...args);
+                sends.push(wire.last);
+                return result;
+            },refreshPair:async()=>{
+                if(!replay || sends.length===2)hand.last_sequence=sends.at(-1).data.sequence;
+                return pair;
+            }},(...args)=>updates.push(args),undefined,true);
+        const submitted=q.submit(skill,{targets:[1]});
+        await new Promise(setImmediate);
+        const first=wire.last;
+        // The sequence alone cannot confirm which skill or target was accepted.
+        assert.equal(await submitted,false);
+        assert.ok(q.hasPending);
+        if(replay){
+            assert.equal(sends.length,2);
+            assert.deepEqual(sends[1].data,first.data);
+            emit({op:'game_request',request_id:sends[1].request_id,ok:false,error:'invalid_target'});
+            assert.ok(q.hasPending);
+        }
+        emit({op:'game_request',request_id:first.request_id,ok,error:ok ? undefined : 'invalid_target'});
+        assert.equal(q.hasPending,false);
+        assert.deepEqual(updates.at(-1).slice(1,3),ok ? ['accepted',undefined] : ['failed','invalid_target']);
+        const next=q.submit(handoff,{});
+        await new Promise(setImmediate);
+        assert.equal(wire.last.data.action,'end_speech');
+        emit({op:'game_request',request_id:first.request_id,ok:true});
+        assert.ok(q.hasPending);
+        emit({op:'game_request',request_id:wire.last.request_id,ok:true});
+        assert.equal(await next,true);
+    }
+    // Distinguish a server rejection of one send from a transport timeout of another.
+    for(const scenario of ['busy then late rejection','late acceptance','retired acceptance','both rejected']){
+        const pair={room:{room_id:'1',game_id:'2',window_id:'9',running:true,current_game:{phase:'day_speech'}},
+            self:{private_stream_id:'5',actions:[skill,handoff],current_game:{last_sequence:null,submitted:[]}}};
+        const writes=[],updates=[],retry=Promise.withResolvers();
+        const q=new ActionQueue({connection,feed:{pair},settings:{...settings,retries:1},
+            request:(...args)=>{
+                const reply=connection.send(...args);
+                writes.push(wire.last);
+                if(writes.length===2)retry.resolve();
+                return reply;
+            },refreshPair:async()=>{
+                if(writes.length>1)throw new GameError('timeout');
+                return pair;
+            }},(...args)=>updates.push(args),undefined,true);
+        const sendReply=(index,error)=>emit({op:'game_request',request_id:writes[index].request_id,ok:!error,error});
+        const first=q.submit(skill,{targets:[1]});
+        await new Promise(setImmediate);
+        const busy=scenario==='busy then late rejection';
+        if(busy)sendReply(0,'busy');
+        await retry.promise;
+        assert.deepEqual(writes[1].data,writes[0].data);
+        if(!busy)sendReply(1,'invalid_target');
+        assert.equal(await first,false);
+        const late=updates.at(-1)[4];
+        assert.equal(updates.at(-1)[1],'unknown');
+        assert.ok(q.hasPending && late);
+        if(scenario==='retired acceptance'){pair.room.window_id='10';q.releaseExpired(pair);}
+        if(busy)sendReply(1,'invalid_target');
+        else sendReply(0,scenario==='both rejected'?'wrong_phase':undefined);
+        const expected=busy || scenario==='both rejected' ? {state:'failed',code:'invalid_target'} : {state:'accepted'};
+        assert.deepEqual(await late,expected);
+        await new Promise(setImmediate);
+        assert.equal(q.hasPending,false);
+        if(scenario!=='retired acceptance')assert.deepEqual(updates.at(-1).slice(1,3),[expected.state,expected.code]);
+        assert.equal(writes.length,2);
+    }
 });
 
 test('each queued chat has its own receipt and an inconclusive history keeps the original request', async () => {
@@ -108,6 +499,115 @@ test('each queued chat has its own receipt and an inconclusive history keeps the
     assert.equal(calls.length,3);
 });
 
+test('a hosted wolf can pass after its chat sequence is consumed but its echo cannot be recovered', async () => {
+    const chat = {action:'game_chat',channel:'faction'}, pass = {action:'pass',scope:'remaining'};
+    const attack = {action:'use_skill',skill:'wolf_attack',skill_instance_id:'12',min_targets:1,max_targets:1,candidates:[2]};
+    const hand = {last_sequence:'3',submitted:[]};
+    const pair = {room:{room_id:'1',game_id:'2',window_id:'3',version:'10',current_game:{phase:'night_actions'},running:true},
+        self:{user_id:'1',private_stream_id:'5',private_seq:'7',actions:[attack,pass,chat],chat:{faction:'write'},current_game:hand}};
+    const writes = [];
+    const delayedReply = Promise.withResolvers();
+    const client = {feed:{pair},settings:{timeout:50,retries:0},refreshPair:async () => pair,
+        connection:{limits:{codepoints:500,chatBytes:2048},retiredReceipt:() => delayedReply.promise},
+        recover:async () => {}, history:async () => [],
+        request:async (_op,{data},progress) => {
+            writes.push(data);
+            hand.last_sequence = data.sequence;
+            if (data.action === 'game_chat') {
+                progress(true,{connection_id:'1',request_id:'0'});
+                throw new GameError('timeout');
+            }
+            return {ok:true};
+        }};
+    const queue = new ActionQueue(client,() => {},() => [],true);
+    const discussion = queue.submitTracked(chat,{text:'今晚先观察'},{batchId:'discussion',index:0});
+    await discussion.finished;
+    assert.equal(discussion.receipt().state,'unknown');
+    queue.reconcileObserved(pair);
+    const receipt = discussion.receipt();
+    assert.equal(receipt.state,'unknown');
+    assert.equal(await queue.submit(pass,{}),true,'the retired private message must not block an independent night action');
+    assert.deepEqual(writes.map(write => [write.action,write.sequence]),[['game_chat','4'],['pass','5']]);
+    delayedReply.resolve({ok:true});
+    assert.deepEqual(await receipt.lateReceipt,{state:'accepted'});
+});
+
+test('a withdrawn collaboration channel releases only its own write after the replay is rejected',async()=>{
+    const chat=id=>({action:'game_chat',channel:'collaboration',decision_id:id});
+    const first=chat('10'), second=chat('11'), writes=[], replies=[];
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',version:'9',running:true},
+        self:{private_stream_id:'4',private_seq:'5',actions:[first,second],chat:{collaboration:'write'},
+            current_game:{last_sequence:'7',submitted:[]}}};
+    const client={feed:{pair},settings:{retries:1},refreshPair:async()=>pair,
+        connection:{limits:{codepoints:500,chatBytes:2048},retiredReceipt:()=>{
+            const reply=Promise.withResolvers();
+            replies.push(reply);
+            return reply.promise;
+        }},
+        request:async(_op,{data},progress)=>{
+            writes.push(data);
+            progress(true,{connection_id:'1',request_id:String(writes.length)});
+            if(writes.length===1)throw new GameError('timeout');
+            if(writes.length===2){
+                replies[1].resolve({ok:false,error:'wrong_phase'});
+                throw new GameError('wrong_phase',{ok:false});
+            }
+            return replies[2].promise;
+        }};
+    const queue=new ActionQueue(client,()=>{},undefined,true);
+    const original=queue.submitTracked(first,{text:'第一组'},{batchId:'original',index:0});
+    assert.equal(await original.finished,false);
+    pair.self.actions=[second];
+    queue.reconcileObserved(pair);
+    assert.ok(queue.hasPending,'an old hand cannot retire the original chat');
+    pair.room.version='10';
+    queue.reconcileObserved(pair);
+    assert.equal(queue.hasPending,false);
+    const receipt=original.receipt();
+    assert.equal(receipt.state,'action_invalidated');
+    const next=queue.submitTracked(second,{text:'第二组'},{batchId:'next',index:0});
+    await new Promise(setImmediate);
+    replies[0].resolve({ok:false,error:'forbidden'});
+    assert.deepEqual(await receipt.lateReceipt,{state:'failed',code:'wrong_phase'});
+    assert.ok(queue.hasPending,'the late reply must not settle a different channel');
+    replies[2].resolve({ok:true});
+    assert.equal(await next.finished,true);
+    assert.deepEqual(writes.map(w=>[w.decision_id,w.sequence]),[['10','8'],['10','8'],['11','9']]);
+});
+
+test('identical chats need distinct echoes even across an intervening write', async () => {
+    const chat={action:'game_chat',channel:'faction'};
+    for(const rejected of [true,false]){
+        const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},self:{user_id:'1',private_stream_id:'4',
+            private_seq:'5',actions:[chat],chat:{faction:'write'},current_game:{last_sequence:null,submitted:[]}}};
+        const rows=[],states=[],reply=Promise.withResolvers(),sent=Promise.withResolvers();
+        let sends=0;
+        const client={feed:{pair},request:async()=>{
+            if(++sends===3){sent.resolve();return reply.promise;}
+            return {ok:true};
+        }};
+        const queue=new ActionQueue(client,(_key,state)=>states.push(state),()=>rows,true);
+        const send=text=>queue.submit(chat,{text});
+        assert.equal(await send('同意'),true);
+        assert.equal(await send('另一个目标'),true);
+        const second=send('同意');
+        await sent.promise;
+        const echo=seq=>({stream:'private',event:{event:'chat',seq,sender:'1',window_id:'3',channel:'faction',text:'同意'}});
+        rows.push(echo('6'),echo('6')); // The live and replay copies identify the same event.
+        queue.reconcileObserved(pair);
+        assert.equal(queue.hasPending,true);
+        if(rejected)reply.reject(new GameError('forbidden'));
+        else {
+            rows.push(echo('8'));
+            queue.reconcileObserved(pair);
+            assert.equal(queue.hasPending,false);
+            reply.resolve({ok:true});
+        }
+        assert.equal(await second,!rejected);
+        assert.equal(states.at(-1),rejected?'failed':'accepted');
+    }
+});
+
 test('a consumed targeted decision with no verifiable target releases the next invitation when its ID closes', async () => {
     const decision=id=>({action:'decision',decision_id:id,choices:['accept'],candidates:[2,3],min_targets:1,max_targets:1});
     const first=decision('10'), next=decision('11'), args={choice:'accept',targets:[2]};
@@ -116,7 +616,7 @@ test('a consumed targeted decision with no verifiable target releases the next i
         const pair={room:{room_id:'1',game_id:'2',window_id:'6',running:true},
             self:{user_id:'5',private_stream_id:'7',current_game:hand,actions:[first,next]}};
         const writes=[], updates=[];
-        const client={endpoint:'ws://local',credentials:{user_id:'5',recordingKey:'targeted'},settings:{retries:1},feed:{pair},
+        const client={endpoint:'ws://local',credentials:{user_id:'5',recordingKey:'targeted-'+submitted.length},settings:{retries:1},feed:{pair},
             request:async(op,{data})=>{
                 writes.push(data); hand.last_sequence=data.sequence;
                 if(data.decision_id==='10'){hand.submitted=submitted;throw new GameError('timeout');}
@@ -140,7 +640,7 @@ for (const failedRefresh of [false,true]) test('a hosted queue releases an old b
     const vote={action:'vote',candidates:[0,1]}, pair={room:{room_id:'0',game_id:'1',window_id:'1',running:true},
         self:{user_id:'1',private_stream_id:'2',actions:[vote],current_game:{last_sequence:null,submitted:[]}}};
     const writes=[];
-    const client={endpoint:'ws://local',credentials:{user_id:'1',recordingKey:'lost-bot'},settings:{retries:0},feed:{pair},
+    const client={endpoint:'ws://local',credentials:{user_id:'1',recordingKey:'lost-bot-'+failedRefresh},settings:{retries:0},feed:{pair},
         request:async (op,{data})=>{writes.push(data);pair.self.current_game.last_sequence=data.sequence;
             if(writes.length===1)throw new GameError('timeout');}, refreshPair:async()=>{
                 if(failedRefresh)throw new GameError('timeout');
@@ -148,9 +648,12 @@ for (const failedRefresh of [false,true]) test('a hosted queue releases an old b
             }};
     const q=new ActionQueue(client,()=>{});
     assert.equal(await q.submit(vote,{target:1}),false);
+    assert.equal(q.acceptedInWindow(pair,'vote'),false);
     q.releaseExpired(pair);assert.equal(q.hasPending,true);
     pair.room.window_id='2';
     q.releaseExpired(pair);assert.equal(q.hasPending,false);
     assert.equal(await q.submit(vote,{target:0}),true);
+    assert.equal(q.acceptedInWindow(pair,'vote'),true);
+    assert.equal(q.acceptedInWindow({...pair,room:{...pair.room,window_id:'1'}},'vote'),false);
     assert.deepEqual(writes.map(d=>[d.window_id,d.sequence,d.target]),[['1','0',1],['2','1',0]]);
 });

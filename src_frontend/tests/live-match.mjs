@@ -4,7 +4,7 @@ import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { addSeat, hostedRoom, selectDeal, watchRoom } from './hosted-room.mjs';
+import { addSeat, hostedRoom, selectDeal, summarizeModelDecisions, watchRoom } from './hosted-room.mjs';
 import { button } from './room-browser.mjs';
 import { campaignStage, verifyElection } from './election-evidence.mjs';
 
@@ -74,22 +74,13 @@ test('explicit live mixed game via the released human AI management drawer',{tim
         await new Promise(resolve=>setTimeout(resolve,250));
     }
     report.outcome=await host.locator('[data-outcome]').getAttribute('data-outcome');
-    report.models=await host.evaluate(async()=>{
-        const entries=await new Promise((resolve,reject)=>{
-            const open=indexedDB.open('lycan-game-recordings');
-            open.onsuccess=()=>{const db=open.result;const r=db.transaction('decisions').objectStore('decisions').getAll();
-                r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};open.onerror=()=>reject(open.error);
-        });
-        const models={};
-        for(const e of entries){
-            const m=models[e.provider]??={model:e.model,accepted:0,failed:0,inputTokens:0,outputTokens:0,queueMs:0,inferenceMs:0,cost:null};
-            if(e.outcome==='已受理')m.accepted++;
-            if(!e.result.ok)m.failed++;
-            m.inputTokens+=e.result.inputTokens??0;m.outputTokens+=e.result.outputTokens??0;
-            m.queueMs+=e.queuedMs;m.inferenceMs+=Math.max(0,e.elapsedMs-e.queuedMs);
-        }
-        return models;
-    });
+    const decisions=await host.evaluateHandle(()=>new Promise((resolve,reject)=>{
+        const open=indexedDB.open('lycan-game-recordings');
+        open.onsuccess=()=>{const db=open.result;const r=db.transaction('decisions').objectStore('decisions').getAll();
+            r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};open.onerror=()=>reject(open.error);
+    }));
+    try { report.models=await decisions.evaluate(summarizeModelDecisions); }
+    finally { await decisions.dispose(); }
     assert.equal(report.outcome,'victory');
     assert.ok(counts.deepseek>0 && counts.openai>0 && ['game_chat','vote','use_skill'].every(action=>report.accepted[action]>0));
     assert.ok(report.models.deepseek?.accepted>0 && report.models.openai?.accepted>0,'Both vendors submitted server-accepted decisions');
@@ -100,10 +91,9 @@ test('explicit live mixed game via the released human AI management drawer',{tim
         const exchanges=await host.evaluate(async()=>{
             const db=await new Promise((ok,fail)=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
             const entries=await new Promise((ok,fail)=>{const r=db.transaction('decisions').objectStore('decisions').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);}); db.close();
-            return entries.filter(e=>e.outcome==='已受理' && e.result.ok).flatMap(e=>{
-                const v=JSON.parse(e.input), move=e.result.move;
-                if(v.options[move.option].channel!=='faction')return [];
-                return [{provider:e.provider,seat:v.private.seat,window_id:v.clock.window,text:move.text,heard:v.history.flatMap(h=>h.recent).filter(r=>r.channel==='faction' && r.window_id===v.clock.window && r.seat!==v.private.seat).map(r=>r.text)}];
+            return entries.filter(e=>e.result?.ok && e.steps).flatMap(e=>{
+                const v=JSON.parse(e.input);
+                return e.steps.filter(s=>s.tool==='faction_chat' && s.state==='success').map(s=>({provider:e.provider,seat:v.private.seat,window_id:v.clock.window,text:e.result.calls[s.index].args.text,heard:v.history.flatMap(h=>h.recent).filter(r=>r.channel==='faction' && r.window_id===v.clock.window && r.seat!==v.private.seat).map(r=>r.text)}));
             });
         });
         report.wolfExchanges=exchanges;

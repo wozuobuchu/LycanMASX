@@ -1,8 +1,7 @@
-import { actionKey, allowed } from '../protocol/actions';
+import { actionKey, allowed, canInterruptSpeech } from '../protocol/actions';
 import { object, type Action, type Fields, type Pair } from '../protocol/messages';
 import { actions, seatName, skillName } from './game-labels';
 
-const interrupts = new Set(['self_destruct', 'self_destruct_attack', 'duel']);
 const order = ['decision', 'vote', 'end_speech', 'sheriff_candidacy', 'use_skill', 'pass'];
 export function turnLabel(a: Action, phase?:string) {
     if (a.action === 'decision' && a.target !== undefined) return '协作 目标 ' + seatName(a.target) + ' 邀请 ' + a.decision_id;
@@ -73,7 +72,7 @@ export class TableTurn {
     }
     get active() {
         return this.tasks.find(a=>actionKey(a) === this.selected) ?? this.tasks.find(a =>
-            !(a.action === 'use_skill' && interrupts.has(a.skill ?? '')) &&
+            !canInterruptSpeech(a) &&
             !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true)));
     }
     expanded(a:Action) {

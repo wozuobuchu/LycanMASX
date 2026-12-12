@@ -22,8 +22,10 @@
         "test:live:election": "node --experimental-strip-types tests/live-match.mjs --election"
     },
     "dependencies": {
+        "@ai-sdk/alibaba": "^2.0.92",
         "@ai-sdk/deepseek": "^3.0.88",
         "@ai-sdk/openai": "^4.0.121",
+        "@ai-sdk/openai-compatible": "3.0.93",
         "ai": "^7.0.177",
         "svelte": "^5.46.4",
         "zod": "^4.6.7"

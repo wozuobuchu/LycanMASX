@@ -13,6 +13,8 @@ export class Connection {
     limits = {message: 8192, codepoints: 500, chatBytes: 2048};
     private next = 0n;
     private pending = new Map<string, Pending>();
+    private retiredGame = '';
+    private retiredReceipts = new Map<string,(reply?:Reply, late?:boolean) => void>();
     private closed = false;
     private connectionId?: string;
     private stopHandshake!: (e: GameError) => void;
@@ -43,6 +45,10 @@ export class Connection {
                 } else if (typeof m.ok === 'boolean' && isId(m.request_id)) {
                     const pending = this.pending.get(m.request_id);
                     if (pending && (m.op === undefined || m.op === pending.op)) pending.finish(m as Reply);
+                    if (m.op === undefined || m.op === 'game_request') {
+                        this.retiredReceipts.get(m.request_id)?.(m as Reply,!pending);
+                        this.retiredReceipts.delete(m.request_id);
+                    }
                 } else if (typeof m.event === 'string') {
                     if (m.event === 'authenticated' && m.room_pending === true) {
                         for (const p of this.pending.values()) if (p.op === 'reconnect') { p.progress?.(false); p.progress = undefined; }
@@ -58,12 +64,32 @@ export class Connection {
 
     private readonly onEnd: (e: GameError) => void;
 
+    /** Register at send time so a reply can still settle the command after its transport timeout. */
+    retiredReceipt(request: RequestIdentity, game: string, onLateReply?: (reply: Reply) => void) {
+        if (request.connection_id !== this.connectionId || this.pending.get(request.request_id)?.op !== 'game_request') return;
+        // Release missing replies when the game or socket changes.
+        if (game !== this.retiredGame) {
+            this.clearRetiredReceipts();
+            this.retiredGame = game;
+        }
+        return new Promise<Reply | undefined>(resolve => this.retiredReceipts.set(request.request_id,(reply,late) => {
+            resolve(reply);
+            if (late && reply) onLateReply?.(reply);
+        }));
+    }
+
+    private clearRetiredReceipts() {
+        for (const finish of this.retiredReceipts.values()) finish();
+        this.retiredReceipts.clear();
+    }
+
     close(reason = 'cancelled') {
         if (this.closed) return;
         this.closed = true;
         const error = new GameError(reason);
         this.stopHandshake(error);
         for (const p of this.pending.values()) p.finish(undefined, error);
+        this.clearRetiredReceipts();
         this.socket.close();
         this.onEnd(error);
     }
