@@ -64,16 +64,16 @@
 <style>
     .dispatcher { display:flex; flex-direction:column; min-height:0; gap:0; }
     .room-summary { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:15px 18px; margin:14px 0 5px;
-        color:#fbf6ee; background:#55414f; border-radius:6px; }
+        color:var(--ink); background:linear-gradient(115deg,#233d51,#102235b5),var(--dots); border-left:4px solid var(--accent); }
     .room-name { display:flex; align-items:center; gap:10px; margin-right:auto; min-width:0; overflow-wrap:anywhere; }
     h3,p { margin:0; } h3 { font:600 20px var(--title-font); }
-    .metric { display:grid; flex:none; padding-left:14px; border-left:1px solid #8c7a87; }
-    .metric strong { font:600 23px/1.1 var(--title-font); } .metric span { font-size:12px; color:#ece2e8; }
+    .metric { display:grid; flex:none; padding-left:14px; border-left:1px solid #6c8c9c; }
+    .metric strong { color:var(--accent);font:650 23px/1.1 var(--latin); } .metric span { font-size:12px; color:var(--muted); }
     .roster-head,footer { display:flex; justify-content:space-between; align-items:center; gap:8px; }
     .roster-head { padding:10px 2px; } .roster-head small { font:500 13px system-ui; color:var(--muted); }
     ul { list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 3px 0 0; margin:0; }
     footer { flex:none; border-top:1px solid var(--line); background:var(--panel); padding:12px 0; }
-    footer b { font:600 12px system-ui; padding:1px 6px; background:rgb(128 108 123 / .18); border-radius:4px; }
+    footer b { font:600 12px system-ui; padding:1px 6px; background:#8aabc538; }
     footer small { color:var(--muted); }
     .empty { padding:16px 4px; }
     @media (max-height:36rem) {

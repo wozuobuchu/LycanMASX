@@ -4,20 +4,52 @@
     import mirror from '../../../assets/roles/mirror_maiden.png?w=640&format=webp&quality=82';
     import smallWolf from '../../../assets/roles/wolf_beauty.png?w=384&format=webp&quality=82';
     import smallMirror from '../../../assets/roles/mirror_maiden.png?w=384&format=webp&quality=82';
+    import largeWolf from '../../../assets/roles/wolf_beauty.png?w=1024&format=webp&quality=90';
+    import largeMirror from '../../../assets/roles/mirror_maiden.png?w=1024&format=webp&quality=90';
+    import originalWolf from '../../../assets/roles/wolf_beauty.png?url&no-inline';
+    import originalMirror from '../../../assets/roles/mirror_maiden.png?url&no-inline';
     import ShardParticles from './ShardParticles.svelte';
 
-    let { banner = false, entering = false }: { banner?: boolean; entering?: boolean } = $props();
+    let { entering, covered }: { entering: boolean; covered: boolean } = $props();
+    let visible = $state(!document.hidden);
     const uid = $props.id();
     const narrow = matchMedia('(max-width: 700px)');
     const motion = matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover)');
     let compact = $state(narrow.matches);
+    const wide = matchMedia('(min-width: 1680px), (min-width: 960px) and (min-resolution: 1.5dppx)');
+    let highDensity = $state(wide.matches);
+    let ready = $state(false), wolfReady = $state(false), mirrorReady = $state(false);
+    let wolfFallback = $state(false), mirrorFallback = $state(false);
     let stage: HTMLDivElement;
+
+    // Keep both initial textures on screen until both large replacements have decoded.
+    $effect(() => {
+        if (entering || covered || !visible || !highDensity || ready || !wolfReady || !mirrorReady || wolfFallback || mirrorFallback) return;
+        let active = true;
+        function enhance() {
+            if (document.hidden) return;
+            const upgrades = [largeWolf, largeMirror].map(url => {
+                const img = new Image();
+                img.fetchPriority = 'low';
+                img.src = url;
+                return img.decode();
+            });
+            Promise.all(upgrades).then(() => { if (active) ready = true; }, () => {});
+        }
+        const idle = window.requestIdleCallback?.(enhance, {timeout:1800});
+        const timer = idle === undefined ? window.setTimeout(enhance, 360) : undefined;
+        return () => {
+            active = false;
+            if (idle !== undefined) window.cancelIdleCallback(idle);
+            window.clearTimeout(timer);
+        };
+    });
 
     onMount(() => {
         let frame = 0;
-        function resize() { compact = narrow.matches; }
+        function resize() { compact = narrow.matches; highDensity = wide.matches; }
         function track(event: PointerEvent) {
-            if (banner || entering || compact || !motion.matches || document.hidden || frame || event.pointerType !== 'mouse') return;
+            if (entering || compact || !motion.matches || document.hidden || frame || event.pointerType !== 'mouse') return;
             frame = requestAnimationFrame(() => {
                 frame = 0;
                 stage.style.setProperty('--pan-x', (event.clientX / innerWidth - .5) * 15 + 'px');
@@ -25,15 +57,18 @@
             });
         }
         narrow.addEventListener('change', resize);
+        wide.addEventListener('change', resize);
         window.addEventListener('pointermove', track, {passive:true});
         return () => {
             cancelAnimationFrame(frame);
             narrow.removeEventListener('change', resize);
+            wide.removeEventListener('change', resize);
             window.removeEventListener('pointermove', track);
         };
     });
 </script>
-<div class="mirror" class:banner class:entering aria-hidden="true" bind:this={stage}>
+<svelte:document onvisibilitychange={() => visible = !document.hidden}/>
+<div class="mirror" class:entering aria-hidden="true" bind:this={stage}>
     <div class="glass">
       <svg viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -47,8 +82,10 @@
           <radialGradient id="{uid}-fade"><stop offset=".58" stop-color="#020610" stop-opacity="0"/><stop offset="1" stop-color="#020610" stop-opacity=".59"/></radialGradient>
           <pattern id="{uid}-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#deebff" opacity=".36"/></pattern>
           <pattern id="{uid}-grid" width="166" height="144" patternUnits="userSpaceOnUse"><path d="M0 0H166L83 144Z" fill="none" stroke="#bddbff" opacity=".21" stroke-width=".8"/></pattern>
-          <image id="{uid}-wolf" x="-91" y="-38" width="656" height="984" href={compact ? smallWolf : wolf}/>
-          <image id="{uid}-girl" x="626" y="-51" width="663" height="994.5" href={compact ? smallMirror : mirror}/>
+          <image id="{uid}-wolf" x="-91" y="-38" width="656" height="984" href={wolfFallback ? originalWolf : compact ? smallWolf : ready && highDensity ? largeWolf : wolf}
+              onload={() => wolfReady = true} onerror={() => wolfFallback = true}/>
+          <image id="{uid}-girl" x="626" y="-51" width="663" height="994.5" href={mirrorFallback ? originalMirror : compact ? smallMirror : ready && highDensity ? largeMirror : mirror}
+              onload={() => mirrorReady = true} onerror={() => mirrorFallback = true}/>
           <g id="{uid}-cast"><rect width="1200" height="620" fill="url(#{uid}-night)"/><use href="#{uid}-wolf"/><use href="#{uid}-girl"/></g>
           <clipPath id="{uid}-a"><path d="M0 0H197L60 140 0 278Z"/></clipPath>
           <clipPath id="{uid}-b"><path d="M0 341L308 255 133 367 0 513Z"/></clipPath>
@@ -115,31 +152,27 @@
         </g>
       </svg>
     </div>
-    {#if !banner}<ShardParticles/>{/if}
+    <ShardParticles/>
 </div>
 
 <style>
     .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; }
     .glass { position:absolute; inset:-10px; }
     svg { display:block; width:100%; height:100%; }
-    .mirror:not(.banner) .glass { max-height:55vw; mask-image:linear-gradient(#000 86%,transparent); min-height:39vw; }
-    .mirror:not(.banner)::after {
+    .mirror .glass { max-height:55vw; mask-image:linear-gradient(#000 86%,transparent); min-height:39vw; }
+    .mirror::after {
         content:''; position:absolute; inset:0;
         background:linear-gradient(180deg,#03071244,transparent 18%,transparent 54%,#050b10a1 92%,#050b10);
     }
-    .banner .glass { bottom:auto; aspect-ratio:1200/620; top:32%; transform:translateY(-32%); }
-    @media(min-aspect-ratio:2/1) {
-        .mirror:not(.banner) .glass { top:24%; transform:translateY(-24%); }
-    }
     @media(max-aspect-ratio:7/5) {
-        .mirror:not(.banner) .glass { inset:0 -2% auto; height:55vw; mask-image:linear-gradient(#000 78%,transparent); }
-        .mirror:not(.banner) { background:radial-gradient(ellipse at 9% 36%,#40132978,transparent 55%),radial-gradient(ellipse at 87% 40%,#11345599,transparent 55%),#050b10; }
+        .mirror .glass { inset:0 -2% auto; height:55vw; mask-image:linear-gradient(#000 78%,transparent); }
+        .mirror { background:radial-gradient(ellipse at 9% 36%,#40132978,transparent 55%),radial-gradient(ellipse at 87% 40%,#11345599,transparent 55%),#050b10; }
     }
     @media(max-aspect-ratio:4/5) {
-        .mirror:not(.banner) .glass { inset:max(54px,8%) -1% auto; height:53vw; max-height:none; mask-image:linear-gradient(transparent,#000 12%,#000 80%,transparent); }
+        .mirror .glass { inset:max(54px,8%) -1% auto; height:53vw; max-height:none; mask-image:linear-gradient(transparent,#000 12%,#000 80%,transparent); }
     }
     @media(prefers-reduced-motion:no-preference) {
-        .mirror:not(.banner) svg {
+        .mirror svg {
             translate:var(--pan-x,0) var(--pan-y,0);
             transition:translate .6s ease-out,scale .62s ease;
         }

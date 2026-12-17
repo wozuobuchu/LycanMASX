@@ -19,10 +19,14 @@
 <style>
     fieldset { margin:0; padding:0; min-width:0; border:0; }
     legend { margin-bottom:5px; padding:0; font-size:14px; font-weight:600; }
-    div { display:inline-flex; padding:3px; background:var(--raised); border-radius:6px; gap:2px; }
+    div { display:inline-flex; flex-wrap:wrap; padding:3px; background:var(--raised); gap:2px; }
     label { position:relative; display:block; cursor:pointer; }
     label input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; z-index:1; cursor:pointer; }
-    span { display:grid; min-width:60px; min-height:36px; place-items:center; border-radius:4px; padding-inline:10px; }
-    input:checked + span { background:var(--plum); color:white; }
-    input:focus-visible + span { outline:2px solid var(--control-line); outline-offset:2px; }
+    span { display:grid; min-width:44px; min-height:44px; place-items:center; padding-inline:8px; }
+    input:checked + span { background:var(--plum); color:var(--panel); }
+    input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+    @media(forced-colors:active) {
+        input:checked + span { forced-color-adjust:none; background:Highlight; color:HighlightText; }
+        input:focus-visible + span { outline-color:Highlight; }
+    }
 </style>

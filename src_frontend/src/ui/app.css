@@ -43,15 +43,9 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
-.live-table {
+.live-table,.manager {
     --paper:#0d1a25; --rim:#334b5c; --plum:var(--accent); --soft:#17364a; --field:#06121c;
     color:var(--ink);
-}
-.manager {
-    --paper:#f7f3ed; --rim:#cfc5c8; --plum:#61485e; --soft:#ede5e7;
-    --panel:#f3efe8; --raised:#e9e2e4; --ink:#302b35; --muted:#625965;
-    --accent:#76596e; --line:#cfc6ca; --control-line:#806e7c; --field:var(--paper);
-    color-scheme:light; background:var(--panel); color:var(--ink);
 }
 .live-table button,.table-menu button,.ai-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:6px 11px; color:var(--ink); background:var(--paper); border:1px solid var(--rim); font:inherit; font-size:14px; }
 .live-table button:where(:not(.seat-hit, .deck-card)):enabled:hover,.table-menu button:hover,.ai-actions button:enabled:hover { background:var(--raised);border-color:var(--accent); }
@@ -94,12 +88,13 @@ button:disabled { opacity: .55; cursor: default; }
 .live-table { container-type: inline-size; }
 .seat-wrap { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .game-notice { border-left: 3px solid var(--accent); }
-.game-form [aria-invalid=true] { outline: 2px solid #975363; }
 .credentials { margin-top: 14px; font-size: 14px; }
 button[aria-busy=true]::before, .sending::before { content: ''; display: inline-block; width: .85em; height: .85em; vertical-align: -.1em;
-    margin-right: .4em; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: game-spin .7s linear infinite; }
+    margin-right: .4em; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; }
 @keyframes game-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { button[aria-busy=true]::before, .sending::before { animation-duration: 2s; } }
+@media (prefers-reduced-motion: no-preference) {
+    button[aria-busy=true]::before, .sending::before { animation:game-spin .7s linear infinite; animation-play-state:var(--motion-state,running); }
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 h1, h2, p { margin: 0; }
 h1, h2 { font-family: var(--title-font); font-weight: 500; }
@@ -155,7 +150,7 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 }
 .page-heading { margin-bottom: 26px; }
 .page-heading p { margin-top: 10px; }
-.intro, .room-copy > p:not(.kicker), .page-heading p, .empty-state p, .subtle { color: var(--muted); }
+.page-heading p, .empty-state p, .subtle { color: var(--muted); }
 
 .room-card, .empty-state {
     background: var(--panel);
@@ -167,10 +162,6 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 #app:has(.login-card) { display: flex; flex-direction: column; min-height: 100dvh; }
 .shell:has(> .login-card) { margin-top:16px; display: flex; flex-direction: column; flex: 1; margin-bottom: 16px; }
 
-.kicker { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--muted); font-size: 13px; letter-spacing: .08em; }
-.kicker::before { content: ""; width: 28px; height: 1px; background: var(--muted); }
-
-.intro { margin: 14px 0 24px; }
 .primary {
     display: inline-flex; align-items: center; justify-content: center; justify-self: start; gap: 8px;
     min-height: 44px; min-width: 44px; padding: 6px;
@@ -180,9 +171,7 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
     :is(.primary, .close):hover:not(:disabled) { background: var(--item-hover); }
 }
 :is(.primary, .close):active:not(:disabled) { background: var(--item-selected); }
-.server-info { display: grid; gap: 4px; margin-top: 22px; font-size: 13px; color: var(--muted); }
 code { overflow-wrap: anywhere; }
-.room-copy > p:not(.kicker) { margin-top: 12px; }
 .tool-rail {
     position: fixed; z-index: 2; top: var(--dock-top); right: var(--rail-edge);
     display: grid; width: var(--rail-width); padding: 3px; gap: 3px;
@@ -346,4 +335,86 @@ button.cut.primary[aria-busy=true]::before {border-top-color:var(--line); border
 }
 @media(max-width:700px) {
     .masthead.auth ~ div .tool-rail { top:max(8px,min(67dvh,calc(100dvh - 154px))); }
+}
+
+.panel-head h2 small {
+    display:inline-block; vertical-align:middle; padding-left:12px; color:var(--accent);
+    font:650 10px/1.3 var(--latin); letter-spacing:.18em;
+}
+#tool-panel {
+    --dock-top:calc(var(--header-height) + 10px);
+    border-top:2px solid #668c9d;
+}
+.room-dock #tool-panel {--dock-top:clamp(8px,4vh,48px);}
+#tool-panel .panel-head {min-height:56px;}
+#tool-panel .close {color:#c2e0eb;}
+#tool-panel .close:hover,.guide-nav a:hover {background:var(--item-hover); color:#fff;}
+.guide-nav a {padding-inline:8px; font-weight:600;}
+.guide-nav a[aria-current] {background:linear-gradient(transparent,#81e4f412); color:var(--accent);}
+.guide-nav {gap:6px;}
+.game-notice {margin:8px auto; width:min(100%,760px); padding:12px 16px; background:linear-gradient(110deg,#311e2d,#0b1926); border-left-color:var(--pink); overflow-wrap:anywhere;}
+.game-notice[role=status] {color:#ffe5ed;}
+.game-notice button {min-height:44px;}
+input[type=checkbox],select {accent-color:var(--accent);}
+select option {background:#091521; color:var(--ink);}
+.game-form [aria-invalid=true] {outline:2px solid #ff859e;}
+input,textarea {caret-color:var(--accent);}
+summary {cursor:pointer;}
+summary:focus-visible, .ai-tabs button:focus-visible, .manager .profile:focus-visible {outline-offset:-2px;}
+.manager [role=tabpanel] {scrollbar-width:thin;}
+.manager .ai-actions button {min-width:44px;}
+.manager button.delete:enabled {color:var(--pink);}
+.manager .ai-check {min-height:44px;}
+.manager .ai-tabs [aria-selected=true] svg {color:var(--accent);}
+.ai-panel .editor label {font-weight:500; color:#bdd4df;}
+.ai-panel .editor label:focus-within {color:var(--accent);}
+.manager .ai-actions .accent-button[disabled] {color:var(--muted);}
+.live-table .settings-dialog header {
+    padding:2px 6px 9px 12px; border-bottom:1px solid #578196; background:linear-gradient(117deg,#122d4099,transparent),var(--dots);
+}
+.settings-dialog header h2,.deck-dialog h2,.catalog-detail:not(.gallery) h2 {
+    font-weight:750; padding-left:12px; border-left:4px solid var(--accent);
+}
+.catalog-detail:not(.gallery) .detail-head {background:linear-gradient(110deg,#17334a99,transparent),var(--dots);}
+.catalog-detail:not(.gallery) .detail-body {line-height:1.75;}
+.live-table .mark-menu .menu-actions button {min-height:44px;}
+.mark-menu .mark-heading {border-left:3px solid var(--accent); padding-left:8px;}
+.mark-menu .stamp {line-height:1.4;}
+.table-menu .menu-actions button[popovertarget]:enabled {color:var(--pink);}
+.table-menu:not(.mark-menu) button:enabled {min-width:120px;}
+.table-menu button:focus-visible {outline-offset:-2px;}
+.game-box button.cut {border:0;}
+.game-box button:not(.cut):enabled:hover {border-color:var(--accent);}
+.loading { color:var(--muted); padding:18px; display:flex; align-items:center; gap:12px; }
+.loading::before {
+    content:''; width:14px; height:14px; border:2px solid var(--accent); border-left-color:var(--pink);
+    transform:rotate(45deg); flex:none;
+}
+@media(prefers-reduced-motion:no-preference) {
+    #tool-panel[open] {animation:panel-in .17s ease-out;}
+    @keyframes panel-in {from {opacity:0; clip-path:polygon(12% 0,100% 0,100% 100%,0 100%);}to {opacity:1; clip-path:polygon(0 0,100% 0,100% 100%,0 100%);}}
+    .loading::before {animation:game-spin 1.3s linear infinite; animation-play-state:var(--motion-state,running);}
+}
+@media(max-width:430px) {
+    .panel-head h2 { font-size:20px; }
+    .panel-head h2 small {font-size:9px; letter-spacing:.12em; padding-left:7px;}
+    .panel-head {padding-left:10px;}
+    .guide-nav {padding-inline:6px;}
+    .role-counts {grid-template-columns:1fr;}
+}
+@media(max-height:520px) {
+    .room-dock #tool-panel {--dock-top:5px;}
+    .panel-head {padding-block:2px;}
+    #tool-panel .panel-head {min-height:48px;}
+    .live-table .settings-dialog {max-height:96dvh;}
+}
+@media(max-height:360px) {
+    #tool-panel {--dock-top:4px;}
+}
+@media(forced-colors:active) {
+    #tool-panel, .game-notice {background:Canvas;}
+    .cut:focus-visible,:focus-visible {outline-color:Highlight;}
+    .cut:disabled {opacity:1; color:GrayText;}
+    .main-nav [aria-current],.guide-nav [aria-current] {border-color:Highlight;}
+    .loading::before {border-color:Highlight;}
 }

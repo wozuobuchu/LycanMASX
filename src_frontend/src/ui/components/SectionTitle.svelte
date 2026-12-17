@@ -25,7 +25,7 @@
         linear-gradient(90deg, #000 4px,transparent 4px calc(100% - 4px),#000 0) bottom/100% 4px no-repeat,linear-gradient(100deg,transparent 12%,#0003);
         opacity:.55;
     }
-    :is(h1,h2,h3) {margin:0; font:400 var(--title-size,clamp(24px,3vw,31px))/1.22 var(--title-font); letter-spacing:-.04em;}
-    strong {font-weight:900; margin-right:.14em; -webkit-text-stroke:.035em;}
+    :is(h1,h2,h3) {margin:0; font:400 var(--title-size,clamp(24px,3vw,31px))/1.22 var(--title-font); letter-spacing:normal;}
+    strong {font-weight:700; margin-right:.14em;}
     small {font:650 10px/1.4 var(--latin); letter-spacing:.18em; opacity:.82;}
 </style>

@@ -44,7 +44,7 @@
 <style>
     .deck-dialog {
         width: min(740px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0;
-        color: var(--ink); background: var(--paper); border: 1px solid var(--rim); border-radius: 7px;
+        color: var(--ink); background: var(--paper); border: 1px solid var(--rim);
     }
     .deck-dialog[open] { display: flex; flex-direction: column; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--rim); }

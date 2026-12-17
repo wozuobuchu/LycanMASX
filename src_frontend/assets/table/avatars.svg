@@ -1,7 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg">
   <defs>
     <pattern id="paper" patternUnits="userSpaceOnUse" width="6" height="6"><path d="m0 6 6-6" stroke="#ffffff" opacity=".14" stroke-width=".8"/></pattern>
-    <g id="ground"><rect width="64" height="64" rx="4" fill="currentColor"/><rect width="64" height="64" rx="4" fill="url(#paper)"/></g>
+    <g id="ground">
+      <path d="M9 1h54v54l-8 8H1V9Z" fill="currentColor" stroke="#87cde2"/>
+      <path d="M9 1h54L1 45V9Z" fill="#b8f2ff" opacity=".15"/>
+      <path d="M1 21v42h54l8-8V44Z" fill="url(#paper)"/>
+      <path d="M2 54v8h12m37-60h11v8" stroke="#e8fbff" stroke-width="1.6" fill="none"/>
+    </g>
   </defs>
   <symbol id="owl" viewBox="0 0 64 64">
     <use href="#ground" color="#8f949f"/><circle cx="44" cy="19" r="11" fill="#c4bfbd"/>

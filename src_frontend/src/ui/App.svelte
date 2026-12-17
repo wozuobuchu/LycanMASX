@@ -115,7 +115,7 @@
     {/await}
 {/if}
 {#if auth}
-    <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover}/></div>
+    <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
 {/if}
 <header class="masthead" class:auth>
     <div class="header-inner">
@@ -130,14 +130,20 @@
 <main class="shell" class:cover-page={onCover} class:at-table={activeView === 'table'}>
     {#if !onCover && session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
     {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
-    {#if session.pendingRoom}<p role="status">正在恢复房间</p>{/if}
+    {#if session.pendingRoom}<p class="loading" role="status">正在恢复房间</p>{/if}
     {#if session.gap}<p class="game-notice">本机录像有缺口</p>{/if}
     {#if session.recoveryError}<p class="game-notice">历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></p>{/if}
     {#if needsRoom}
         <p class="game-notice" role="status">请先在大厅创建或加入房间，再进入牌桌。</p>
     {/if}
     {#if route.view === 'replay'}
-        {#await import('./Replay.svelte') then mod}<mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />{/await}
+        {#await import('./Replay.svelte')}
+            <p role="status" class="loading">正在加载复盘…</p>
+        {:then mod}
+            <mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />
+        {:catch}
+            <p class="game-notice" role="alert">复盘页面加载失败，请刷新重试。</p>
+        {/await}
     {:else if !session.online}
         {#if onCover}
             <Cover enter={() => showLogin(true)}/>
@@ -146,8 +152,14 @@
         {/if}
     {:else if session.bound !== null}
         {#if session.pair}
-            {#await import('./GameTable.svelte') then mod}{#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}{/await}
-        {:else}<p>已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
+            {#await import('./GameTable.svelte')}
+                <p role="status" class="loading">正在加载牌桌…</p>
+            {:then mod}
+                {#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}
+            {:catch}
+                <p class="game-notice" role="alert">牌桌加载失败，请刷新重试。</p>
+            {/await}
+        {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
 <div bind:this={dock} class:room-dock={roomTools}>

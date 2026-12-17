@@ -89,7 +89,7 @@
 
 [碎镜 UI 实施方案](UI_PLAN.md)列出改造顺序、组件分工和验收方法。调整界面时保留以下行为。
 
-- 四个视图的顶栏与浏览器标签页统一显示「狼人杀」。主导航和图鉴分类标明当前页，侧栏工具标明展开状态。窄屏只显示[图标](src/ui/Icon.svelte)时保留可访问名称。首屏只使用本机字体。[碎镜场景](src/ui/effects/MirrorScene.svelte)复用两张角色 WebP，≤700 px 加载 384 px 版本，其余加载 640 px 版本，合计预算分别为 160 和 320 KiB。SVG 裁切和反射复用同一图像，减少动态效果时停用持续动效及指针跟随。
+- 四个视图的顶栏与浏览器标签页统一显示「狼人杀」。主导航和图鉴分类标明当前页，侧栏工具标明展开状态。窄屏只显示[图标](src/ui/Icon.svelte)时保留可访问名称。首屏只使用本机字体。[碎镜场景](src/ui/effects/MirrorScene.svelte)复用两张角色 WebP，≤700 px 加载 384 px 版本，其余加载 640 px 版本，合计预算分别为 160 和 320 KiB。视口 ≥1680 px 或 ≥960 px 且像素比 ≥1.5 时，在两张基础图就绪后用浏览器空闲时间升级到 1024 px WebP。升级失败保留基础图，首屏 WebP 失败则回退原立绘。SVG 裁切和反射复用同一图像，减少动态效果时停用持续动效及指针跟随。
 - 主按钮、关闭按钮和侧栏工具在桌面与窄屏均提供至少 44 × 44 px 的点击区域。正常按钮文字与背景的对比度至少为 4.5:1，键盘焦点轮廓与相邻底色至少为 3:1。焦点、选中、禁用和提交中状态应能区分。
 
 ### 各视图的操作要求
@@ -99,7 +99,7 @@
 | [登录](src/ui/Login.svelte)和[大厅](src/ui/Lobby.svelte) | 保留选服、注册、恢复登录和凭据登录入口。首次打开[封面](src/ui/cover/Cover.svelte)可进入登录或直接看图鉴，满足条件时自动恢复已有会话。封面与登录在窄屏保持单行导航，大厅宽度不超过 400 px 时导航另起一行。昵称旁保留完整 UID，服务器地址允许换行。 |
 | [头像选择](src/ui/AvatarPicker.svelte) | 普通头像按 UID 自动选取或由玩家指定。勾选 Bot 后可选模型头像，取消勾选保留已选头像。新增头像保持[已保存的编号](src/data/avatars.ts)稳定。 |
 | [房间配置](src/ui/Configuration.svelte)和[配牌](src/ui/TableDeck.svelte) | 目录区分可入座、仅观战和已满。开局前允许编辑，张数超出 4–16 时禁用提交。开局后展示发牌时的配置。 |
-| [牌桌](src/ui/GameTable.svelte)和[座位](src/ui/TableSeat.svelte) | 左侧底牌和私有知识，中间成员与操作，右侧聊天。宽度小于 900 px 时底牌和聊天改用抽屉。选人不能遮挡身份和席位状态，成员管理入口与选座分开。 |
+| [牌桌](src/ui/GameTable.svelte)和[座位](src/ui/TableSeat.svelte) | 左侧底牌和私有知识，中间成员与操作，右侧聊天。容器内容宽度小于 900 px 时底牌和聊天改用抽屉。选人不能遮挡身份和席位状态，成员管理入口与选座分开。 |
 | [法官播报](src/ui/judge-events.ts) | 播报覆盖[桌心插画](assets/backgrounds/)，私有消息标明「仅你可见」。动画期间仍可操作新窗口。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
 | [行动卡](src/ui/TurnCard.svelte) | 多项待办用横排标签切换，展开时保留仍合法的选择。真人报名后可重新展开改选。区分弃权、放弃、退水和交棒，回执超时时显示核对状态。 |
 | [聊天](src/ui/Chat.svelte) | 各频道独立保存未读数与草稿。多份协作邀请各用一个标签。发言保留发送时的席位，其他成员离房后仍能辨认原消息。 |
@@ -116,6 +116,12 @@
 - **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴、牌桌和 AI 通过 [catalog.ts](src/data/catalog.ts) 读取同一份角色和技能信息。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
 - **加载与布局**采用 2∶3 牌面，列表和手牌优先加载缩略图，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在 700 px 以上采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，配牌页的单张牌详情不翻页。调整角色取景和强调色时修改 [palette.ts](src/ui/guide/palette.ts)。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
+
+### 素材与主题维护
+
+- [全局主题](src/ui/app.css)定义颜色、切角、点阵、表单、侧栏与键盘焦点。[栏目标题](src/ui/components/SectionTitle.svelte)提供中英文层次。[牌桌样式](src/ui/table.css)随牌桌按需加载。应用只使用本机字体和打包资源。
+- [场景](assets/backgrounds/)为原创日式动画背景。图鉴与等待区共用 archive.webp，白天与夜晚分别用 day.webp、night.webp。导入前以 ESRGAN 和 L0 组合去噪（esrgan60_l0，强度 0.0018），再用 Sharp 以质量 88 编码 WebP。原稿、去噪中间文件以及生成提示保留于本地 build/mirror-art/，不参与发布。
+- [回归测试](tests/browser.test.mjs)验证首屏包体、离线图鉴、绘制像素、焦点、头像带与失败回退。[实局验证](tests/game-room.test.mjs)覆盖投票连线、发牌、查验权限、低宽度操作和结算。改动后应分别运行 Release 构建、普通测试，并使用本机游戏夹具验证实际对局。
 
 ## 待办
 

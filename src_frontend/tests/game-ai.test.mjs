@@ -51,6 +51,11 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
         await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
     }
     assert.equal(await first.getByRole('status').innerText(),'4 号席 已准备');
+    const statusBox=await first.getByRole('status').boundingBox();
+    const toggleBox=await button(first,'管理 AI-1').boundingBox();
+    assert.ok(toggleBox.width>=44 && toggleBox.height>=44);
+    assert.ok(statusBox.x+statusBox.width<=toggleBox.x || statusBox.y>=toggleBox.y+toggleBox.height,
+        'seat controls must not cover the ready status');
     assert.equal(await first.locator('.description small').textContent(),'qwen3.8-flash 思考 关');
     const tableSeat = host.locator('.seat-body').filter({has:host.getByText('AI-1',{exact:true})});
     assert.match(await tableSeat.locator('.animal use').getAttribute('href'),/#qwen$/);
@@ -197,6 +202,8 @@ test('a bot waits for restored history and permissions on cross-table recovery a
     const observerId=await observer.evaluate(url=>sessionStorage.getItem('lycan:user:'+url),server.url);
     const room=await host.locator('.live-table').getAttribute('data-room');
     let transport;
+    // The observer was opened last. Keep the active host's drawer out of background tab throttling.
+    await other.bringToFront();
     for(const [attempt,decision] of decisions.entries()){
         const reconnect=Promise.withResolvers(), proceed=Promise.withResolvers();
         const sync=Promise.withResolvers(), deliver=Promise.withResolvers();

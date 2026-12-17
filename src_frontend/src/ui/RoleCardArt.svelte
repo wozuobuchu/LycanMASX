@@ -53,7 +53,23 @@
 <span class="role-art" class:stage-art={stage} class:missing={!preview || (failed === preview && loaded !== portrait)} aria-hidden="true" style:--detail-portrait={detail && detailPortrait ? `url("${detailPortrait}")` : undefined}>
     {#if preview && failed !== preview && !detail}<img src={preview} onerror={e=>failed = e.currentTarget.getAttribute('src') ?? undefined} alt="" decoding="async" width="64" height="96" />{/if}
     {#if detail}
-        <span class="seal"><RoleEmblem {role} /></span>
+        <span class="seal">
+            {#if stage && (!preview || (failed === preview && loaded !== portrait))}
+                <svg class="halo" viewBox="-100 -100 200 200" fill="none" stroke="currentColor" stroke-width=".42">
+                    <circle r="77" stroke-dasharray="1 2" opacity=".75"/>
+                    <circle r="72" opacity=".45"/>
+                    {#each Array(8) as _, i}
+                        <g transform={'rotate(' + i * 45 + ')'}>
+                            <path d="M0 -86 26 -66 50 -64 34 -53" opacity=".5"/>
+                            <path d="M-2 -68 0 -96 2 -68 0 -61Z" fill="currentColor" fill-opacity=".55"/>
+                            <path d="M-14 -82 -11 -74 -14 -72Z" fill="currentColor" opacity=".7"/>
+                            <path d="M-27 -61 -4 -70 0 -65 4 -70 27 -61" opacity=".8"/>
+                        </g>
+                    {/each}
+                </svg>
+            {/if}
+            <RoleEmblem {role}/>
+        </span>
     {:else if (!portrait || failed === preview) && emblemFallback}
         <span class="fallback"><RoleEmblem {role} /></span>
     {/if}
@@ -98,5 +114,10 @@
     .stage-art::after {display:none;}
     .stage-art .seal {bottom:6%; width:min(14%,80px); filter:drop-shadow(0 4px 8px #010916aa);}
     .stage-art.missing .seal {inset:50% auto auto 48%; width:min(60%,54cqh); transform:translate(-50%,-50%); filter:drop-shadow(0 0 20px #648cb466);}
+    .halo {position:absolute; inset:-30%; width:160%; z-index:-1; color:var(--tint); background:radial-gradient(circle,currentColor,transparent 66%);}
+    @media(prefers-reduced-motion:no-preference) {
+        .halo {animation:orbit 95s linear infinite; animation-play-state:var(--motion-state,running);}
+        @keyframes orbit {to {transform:rotate(360deg);}}
+    }
     .stage-art .awakening-mark {left:6%; width:min(10%,48px);}
 </style>

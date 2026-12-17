@@ -1008,6 +1008,8 @@ export class HostedSeat {
                 if (passive) { this.status = '等待新事件'; return; }
                 const delay = deadline() - performance.now() - WAIT_ACTION_RESERVE_MS;
                 if (delay > 0) {
+                    // Show the current wait in the roster even when the last batch step saved a note.
+                    this.status = '等待新事件';
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
                     return;
                 }

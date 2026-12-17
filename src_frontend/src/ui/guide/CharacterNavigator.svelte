@@ -86,7 +86,8 @@
     .thumb[aria-current] span {border-color:var(--tint); box-shadow:inset 0 -12px 16px color-mix(in srgb,var(--tint) 40%,transparent);}
     .thumb[aria-current]::before {
         content:''; position:absolute; inset:-2px; border:2px solid #d8faff;
-        clip-path:polygon(0 0,10px 0,10px 10px,calc(100% - 10px) 10px,calc(100% - 10px) 0,100% 0,100% 10px,calc(100% - 10px) 10px,calc(100% - 10px) calc(100% - 10px),100% calc(100% - 10px),100% 100%,calc(100% - 10px) 100%,calc(100% - 10px) calc(100% - 10px),10px calc(100% - 10px),10px 100%,0 100%,0 calc(100% - 10px),10px calc(100% - 10px),10px 10px,0 10px);
+        --edge:linear-gradient(90deg,black 10px,transparent 10px calc(100% - 10px),black 0);
+        mask:var(--edge) top/100% 10px no-repeat,var(--edge) bottom/100% 10px no-repeat;
     }
     .thumb:focus-visible {outline-offset:-1px;}
     @media(max-height:620px),(max-width:880px) {

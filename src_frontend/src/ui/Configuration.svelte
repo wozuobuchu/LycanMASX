@@ -66,7 +66,20 @@
             {/each}</div></details>
             {#if permissions}
                 <small>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
-                <button aria-busy={!!session.sending.set_template} disabled={!catalog.presets.length || loading || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS} onclick={apply}>应用配牌与房规</button>
+                <button class="accent-button" aria-busy={!!session.sending.set_template} disabled={!catalog.presets.length || loading || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS} onclick={apply}>应用配牌与房规</button>
             {/if}
         </fieldset>
 </section>
+
+<style>
+    .game-form { margin-top:12px; gap:14px; }
+    .rule-grid {border:0; margin:0; padding:12px 0; min-width:0; border-block:1px solid var(--line);}
+    .rule-grid label {align-content:end; min-width:0;}
+    .rule-grid label.check {min-height:44px; cursor:pointer; background:var(--soft); padding:7px;}
+    .role-counts {margin-block:10px;}
+    .role-counts label {grid-template-columns:1fr 63px; align-items:center; padding-left:8px; background:#162938;}
+    .game-form summary {display:flex; align-items:center; justify-content:space-between; min-height:44px;}
+    .game-form summary::after {content:'＋';font-size:20px; color:var(--accent);}
+    details[open] summary::after {content:'−';}
+    .game-form .accent-button {min-height:44px;}
+</style>

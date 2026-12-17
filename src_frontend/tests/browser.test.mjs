@@ -542,3 +542,78 @@ test('guide retains a distinct emblem when both illustration sizes fail', async 
     assert.equal(await stage.locator('use').getAttribute('href'),'#witch');
     assert.ok((await stage.boundingBox()).width > 120);
 });
+
+test('wide cover upgrades both decoded textures and falls back when WebP is unavailable', async t => {
+    const {origin,context} = await openReleaseBrowser(t,{viewport:{width:1920,height:1080}});
+    const page = await context.newPage();
+    await page.goto(origin);
+    const enter = page.getByRole('button',{name:'进入游戏',exact:true});
+    await enter.waitFor();
+    const textures = () => page.locator('.mirror image').evaluateAll(nodes=>nodes.map(n=>n.href.baseVal));
+    await page.waitForFunction(() => {
+        const pairs = performance.getEntriesByType('resource').filter(e=>/\/(wolf_beauty|mirror_maiden)-[\w-]+\.webp$/.test(e.name));
+        return new Set(pairs.map(e=>e.name)).size === 4;
+    });
+    await page.waitForFunction(async () => {
+        const widths = await Promise.all([...document.querySelectorAll('.mirror image')].map(async n=>{
+            const img = new Image();
+            img.src = n.href.baseVal;
+            await img.decode();
+            return img.naturalWidth;
+        }));
+        return widths.length === 2 && widths.every(w=>w===1024);
+    });
+    assert.equal((await textures()).length,2);
+    // Opening directly into a panel should defer the two large images until the cover is visible again.
+    const enhanced = await textures();
+    await page.goto('about:blank');
+    await page.goto(origin+'/#/login?panel=guide',{waitUntil:'networkidle'});
+    const close = page.getByRole('button',{name:'关闭侧栏'});
+    await close.waitFor();
+    const initial = await textures();
+    assert.equal(initial.length,2);
+    assert.ok(initial.every(url => !enhanced.includes(url)));
+    await close.click();
+    await page.waitForFunction(urls => [...document.querySelectorAll('.mirror image')].every(n=>urls.includes(n.href.baseVal)), enhanced);
+    assert.deepEqual(await textures(),enhanced);
+    await page.route('**/*.webp',route=>route.abort());
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelectorAll('.mirror image[href$=".png"]').length===2);
+    await enter.click();
+    await page.getByLabel('游戏服务器').waitFor();
+});
+
+test('touch navigation separates horizontal illustration swipes from vertical reading', {timeout:30000}, async t => {
+    const { origin, context } = await openReleaseBrowser(t, {
+        hasTouch:true, reducedMotion:'reduce', viewport:{width:390,height:670},
+    });
+    const page = await context.newPage();
+    await page.goto(origin + '/#/login?panel=guide');
+    await page.getByRole('button',{ name:'觉醒狼王', exact:true }).tap();
+    const gallery = page.locator('dialog.gallery');
+    await gallery.waitFor();
+    const client = await context.newCDPSession(page);
+    const swipe = async (x,y,dx,dy) => {
+        for (let i = 0; i <= 12; i++) {
+            await client.send('Input.dispatchTouchEvent',{
+                type:i ? 'touchMove' : 'touchStart',
+                touchPoints:[{x:x+dx*i/12,y:y+dy*i/12}],
+            });
+        }
+        await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    };
+    const role = () => gallery.getAttribute('aria-label');
+    await swipe(260,180,-150,0);
+    assert.notEqual(await role(),'觉醒狼王');
+    await swipe(120,180,150,0);
+    assert.equal(await role(),'觉醒狼王');
+    const settled = gallery.locator('.folio').evaluate(el=>new Promise(resolve=>el.addEventListener('scrollend',()=>resolve(true),{once:true})));
+    await swipe(166,415,0,-172);
+    // A tap during kinetic scrolling stops the fling rather than activating the arrow.
+    await settled;
+    assert.equal(await role(),'觉醒狼王');
+    assert.ok(await gallery.locator('.folio').evaluate(el=>el.scrollTop>0));
+    await gallery.getByRole('button',{name:'上一个角色'}).tap();
+    assert.notEqual(await role(),'觉醒狼王');
+    assert.equal(await gallery.locator('.folio').evaluate(el=>el.scrollTop),0);
+});
