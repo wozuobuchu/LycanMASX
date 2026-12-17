@@ -10,6 +10,12 @@
     import { roleTone, eyes } from './guide/palette';
     import RoleCardArt from './RoleCardArt.svelte';
     let {pair,turn,toggle,expired,dealing}:{dealing:boolean;pair:Pair;turn:TableTurn;toggle:(a:Action)=>void;expired:boolean}=$props();
+    function tilt(e:PointerEvent & {currentTarget:HTMLElement}) {
+        if(e.pointerType!=='mouse' || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+        const el=e.currentTarget, box=el.getBoundingClientRect();
+        el.style.setProperty('--yaw',((e.clientX-box.x)/box.width-.5)*15+'deg');
+        el.style.setProperty('--pitch',(.5-(e.clientY-box.y)/box.height)*11+'deg');
+    }
     const hand=$derived(pair.self.current_game);
     const known=$derived(hand && Object.hasOwn(roles,hand.role) ? hand.role as RoleId : undefined);
     const focus=$derived(known && eyes[known.replace(/^awakened_/,'') as RoleId]);
@@ -18,7 +24,7 @@
 </script>
 <section class="personal-sheet" aria-label="个人牌面" style:--tint={known ? roleTone[known] : undefined} style:--gaze={focus ? focus[1]+'%' : '35%'} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
     <h2>我的底牌</h2>
-    <div class="personal-art" class:dealing={dealing && !!hand}>{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} bust emblemFallback/>
+    <div class="personal-art" role="presentation" onpointermove={tilt} class:dealing={dealing && !!hand}>{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} bust emblemFallback/>
         {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
         {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
     <div class="identity-copy">
@@ -55,7 +61,7 @@
 <style>
     img.deal-back {visibility:hidden;}
     @media(prefers-reduced-motion:no-preference) {
-        .dealing :global(.role-art),img.deal-back {backface-visibility:hidden; animation:face .88s cubic-bezier(.18,.74,.28,1) both;}
+        .dealing :global(.role-art),img.deal-back {backface-visibility:hidden; animation:face 1.4s cubic-bezier(.18,.74,.28,1) both;}
         img.deal-back {visibility:visible; animation-name:back;}
         @keyframes face {0%,28%{transform:rotateY(-180deg) scale(.76);}100%{transform:rotateY(0) scale(1);}}
         @keyframes back {0%{transform:translateX(28%) rotate(20deg) scale(.45);opacity:0;}28%{transform:rotateY(0) scale(.76);}100%{transform:rotateY(180deg) scale(1);}}

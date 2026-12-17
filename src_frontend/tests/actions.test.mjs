@@ -617,6 +617,37 @@ test('identical chats need distinct echoes even across an intervening write', as
     }
 });
 
+test('human echo reconciliation never retries or counts an earlier identical message twice', async () => {
+    const chat={action:'game_chat',channel:'game'};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true,version:'8',public_seq:'5'},
+        self:{user_id:'1',private_stream_id:'4',actions:[chat],chat:{game:'write'},current_game:{last_sequence:null,submitted:[]}}};
+    const rows=[],states=[];
+    let writes=0, refreshes=0;
+    const client={feed:{pair},settings:{retries:2},request:async()=>{
+        if (++writes===1) return {ok:true};
+        throw new GameError('timeout');
+    },refreshPair:async()=>{
+        if (++refreshes===1) throw new GameError('timeout');
+        return pair;
+    }};
+    const queue=new ActionQueue(client,(_key,state)=>states.push(state),()=>rows);
+    assert.equal(await queue.submit(chat,{text:'同意'}),true);
+    assert.equal(await queue.submit(chat,{text:'同意'}),false);
+    const echo=(seq,fields={})=>({stream:'public',event:{event:'chat',seq,sender:'1',window_id:'3',channel:'game',text:'同意',...fields}});
+    rows.push(echo('5'),echo('6'),echo('6'),echo('7',{sender:'2'}),echo('8',{window_id:'2'}),echo('9',{channel:'faction'}));
+    queue.confirmChatEcho(pair);
+    await new Promise(setImmediate);
+    assert.equal(queue.pendingState,'unknown');
+    assert.deepEqual([writes,refreshes],[2,1]);
+    rows.push(echo('10'));
+    queue.confirmChatEcho({...pair,self:{...pair.self,private_stream_id:'5'}});
+    assert.equal(queue.pendingState,'unknown');
+    queue.confirmChatEcho(pair);
+    assert.equal(queue.hasPending,false);
+    assert.equal(states.at(-1),'accepted');
+    assert.deepEqual([writes,refreshes],[2,1]);
+});
+
 test('a consumed targeted decision with no verifiable target releases the next invitation when its ID closes', async () => {
     const decision=id=>({action:'decision',decision_id:id,choices:['accept'],candidates:[2,3],min_targets:1,max_targets:1});
     const first=decision('10'), next=decision('11'), args={choice:'accept',targets:[2]};

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
+import { button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 async function advanceTo(host, server, match) {
     for (let n=0;n<90;++n) {
@@ -153,8 +153,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await inspect.locator('[data-accept]').focus(); await seer.keyboard.press('Enter');
     await seer.locator('[data-submit-state="accepted"]').waitFor();
     await advanceTo(host,server,{phase:'day_speech'});
-    const speakers=await Promise.all(seats.map(p=>p.locator('[data-action="end_speech"]').count()));
-    const speaker=seats[speakers.indexOf(1)];
+    const speaker=await currentSpeaker(host,seats);
     await speaker.setViewportSize({width:320,height:680});
     assert.ok(await speaker.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     const speech=await receiptFault(speaker,server.url,'game_chat');
@@ -169,7 +168,20 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await host.locator('.composer').evaluate(form=>form.requestSubmit());
     await channel.getByLabel('发言内容').fill('本窗发言，只发送一次');
     await button(channel,'发送发言').click();
-    await speaker.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    try {
+        await speaker.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    } catch (error) {
+        // Distinguish a missed click from a missing echo or a stale receipt without logging message bodies.
+        const state=await speaker.evaluate(()=>({
+            connected:!!document.querySelector('.live-table'),
+            drawer:!!document.querySelector('.chat-column[open]'),
+            hasDraft:!!document.querySelector('.composer textarea')?.value,
+            receipt:document.querySelector('[data-submit-state]')?.dataset.submitState,
+            sent:document.querySelectorAll('.chat-history li.mine').length,
+        }));
+        console.error('Speech recovery', {writes:speech.count,dropped:!speech.drop,...state});
+        throw error;
+    }
     if (!await channel.isVisible()) await button(speaker,'打开聊天').click();
     await channel.getByText('本窗发言，只发送一次',{exact:false}).first().waitFor();
     assert.equal(await channel.locator('li').filter({hasText:'只发送一次'}).count(),1);
@@ -179,6 +191,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(await recovered.locator('.byline span').innerText(),seat+' 号席');
     assert.equal(await recovered.locator('use').getAttribute('href'),await speaker.getByRole('article',{name:seat+' 号席 玩家'+seat,exact:true}).locator('.animal use').getAttribute('href'));
     assert.match(await recovered.locator('use').getAttribute('href'), /#bear$/);
+    assert.equal(speech.drop,false,'the successful speech receipt must actually have been withheld');
     assert.equal(speech.count,1);
     assert.equal(chatWrites.get(host) ?? 0,0);
     await host.locator('[data-chat-tab="spectator"]').click();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RoomFeed } from '../src/protocol/feed.ts';
 import { UINT64_MAX } from '../src/protocol/messages.ts';
-import { JudgePlayback, BULLETIN_MS } from '../src/ui/judge-playback.ts';
+import { JudgePlayback, publicCue, BULLETIN_MS } from '../src/ui/judge-playback.ts';
 import { judgeEvent, privateKnowledge } from '../src/ui/judge-events.ts';
 
 function snapshot(feed, game, version, pub, priv = '0', period = {day:0, night:1}, stream = '4') {
@@ -151,4 +151,36 @@ test('the catalog reports only event evidence and preserves private inspection v
     assert.match(privateKnowledge({...choice,skill:'cooperative_poison',targets:[3],helpers:[0]}).text,/目标 3 号，邀请 0 号/);
     assert.match(privateKnowledge({...choice,skill:'patrol',targets:[],direction:'clockwise',day:1}).text,/第 1 天.*顺时针/);
     assert.match(privateKnowledge({...entry,kind:'cooperative_poison_result',target:0,approved:false}).text,/对 0 号 的协作毒药未获批/);
+});
+
+test('public mirror filters stale phases, former speakers and private cues while preserving public reveals', () => {
+    const board={phase:'day_speech',speaker:2,day:1,night:1};
+    const cue=(fields,period)=>({...judgeEvent({event:'window_opened',...fields},period),stream:'public',seq:'8'});
+    const day=cue(board,'night/1');
+    assert.equal(publicCue(day,board),day);
+    assert.equal(publicCue(day,null),null);
+    assert.equal(publicCue(day,{...board,speaker:5}),null);
+    assert.equal(publicCue(day,{...board,day:2,night:2}),null);
+    assert.equal(publicCue(cue({phase:'night_actions',day:0,night:1},'start'),board),null);
+    const card={...judgeEvent({event:'card_revealed',role:'seer',seat:3}),stream:'public',seq:'9'};
+    assert.equal(publicCue(card,board).role,'seer');
+    assert.equal(publicCue({...card,stream:'private'},board),null);
+    assert.equal(publicCue({...card,stream:'private',motion:'knowledge'},board),null);
+});
+
+test('a paired phase change skips only overtaken captions without stalling queued knowledge', t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const feed=new RoomFeed('7','2'), shown=[];
+    const playback=new JudgePlayback(item=>{if(item)shown.push(item.motion);});
+    const night={day:0,night:1,phase:'night_actions'};
+    snapshot(feed,'8','1','0','0',night);
+    const stop=feed.observeEvents(playback);
+    feed.receiveBatch(batch('8',[{event:'window_opened',...night,seq:'1'}]));
+    feed.receiveBatch(batch('8',[{event:'knowledge',seq:'1',target:0,paired_target:2,contains_wolf:false}],
+        {stream:'private',private_stream_id:'4'}));
+    assert.deepEqual(shown,['window']);
+    snapshot(feed,'8','2','1','1',{day:1,night:1,phase:'sheriff_signup'});
+    assert.deepEqual(shown,['window','knowledge']);
+    stop();
+    playback.clear();
 });

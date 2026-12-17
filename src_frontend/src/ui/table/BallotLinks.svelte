@@ -65,7 +65,7 @@
 <style>
     .ballot-links {position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; filter:drop-shadow(0 1px 2px #430624);}
     @media(prefers-reduced-motion:no-preference) {
-        .trace {stroke-dasharray:1; animation:draw .55s ease-out;}
+        .trace {stroke-dasharray:1; animation:draw 1.2s ease-out;}
         @keyframes draw {from {stroke-dashoffset:1;}}
     }
 </style>

@@ -18,6 +18,8 @@
     .reflection::before {content:''; position:absolute; inset:0; background:linear-gradient(114deg,#92ebff38,transparent 68%,#95c3f83d);
         clip-path:polygon(46% 0,37.6% 35%,56% 0,91.2% 0,83.55% 58.8%,100% 24%,100% 0);}
     @media(prefers-reduced-motion:no-preference) {
+        i {animation:refraction 8.7s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
+        @keyframes refraction {to {opacity:.14; transform:translate(3%,-4%) scale(1.07);}}
         :global(.landscape:has([data-motion=sunrise])) .reflection::after {
             content:''; position:absolute; inset:0;
             background:linear-gradient(125deg,transparent 28%,#ffdb9d 48%,#fff 49%,transparent 63%);

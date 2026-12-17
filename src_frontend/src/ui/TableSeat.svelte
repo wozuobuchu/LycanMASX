@@ -43,6 +43,7 @@
     }
 </script>
 <article class="seat" class:own={self} class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+    {#if number!==null}<span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>{/if}
     {#if announcement && number!==null && announcement.seats.includes(number)}
         {#key announcement}<span aria-hidden="true" class="judge-mark" data-motion={announcement.motion}
             class:receiver={announcement.motion==='transfer' && announcement.seats[1]===number}></span>{/key}

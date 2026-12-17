@@ -2176,10 +2176,12 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
             return post.call(this,message,...args);
         };
     });
-    const sockets=new Map(), speakerViews=[], listenerViews=[];
+    const sockets=new Map(), speakerViews=[], listenerViews=[], latestClock=new Map();
     let shortRoute, firstWindow, listener;
     const accepted=await forwardWithReceipts(host,server.url,(m,route)=>{
         if(m.event==='private_snapshot' && m.current_game)sockets.set(m.current_game.seat,{route,hand:m});
+        if(['room_snapshot','calibration'].includes(m.event) &&
+            (!latestClock.has(route) || BigInt(m.version)>BigInt(latestClock.get(route).version)))latestClock.set(route,m);
         if(route===shortRoute && m.window_id===firstWindow && ['room_snapshot','calibration'].includes(m.event)){
             route.send(JSON.stringify({...m,remaining_ms:7000}));return false;
         }
@@ -2201,7 +2203,12 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
             if(listenerViews.length===2){
                 const {route,hand}=sockets.get(listener);
                 shortRoute=route;
-                route.send(JSON.stringify({...hand,event:'calibration',remaining_ms:7000}));
+                // An intervening timing-only update supersedes the private snapshot's clock.
+                const latest=latestClock.get(route);
+                assert.equal(hand.window_id,firstWindow);
+                const version=latest?.window_id===firstWindow && BigInt(latest.version)>BigInt(hand.version) ? latest.version : hand.version;
+                route.send(JSON.stringify({event:'calibration',room_id:hand.room_id,game_id:hand.game_id,
+                    window_id:firstWindow,private_stream_id:hand.private_stream_id,version,remaining_ms:7000}));
                 await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
                 return {tool:'recall',args:{query:'窗口'+firstWindow}};
             }

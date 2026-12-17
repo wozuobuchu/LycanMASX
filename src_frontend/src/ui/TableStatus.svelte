@@ -5,6 +5,9 @@
     import type { Session } from './session.svelte';
     import { phaseNames, nightNames, seatName, seatList } from './game-labels';
     import CelestialMirror from './table/CelestialMirror.svelte';
+    import RoleCardArt from './RoleCardArt.svelte';
+    import { roles, type RoleId } from '../data/catalog';
+    import EventStage from './table/EventStage.svelte';
     import PhaseGlass from './table/PhaseGlass.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import JudgeBanner from './JudgeBanner.svelte';
@@ -15,6 +18,12 @@
     const room=$derived(pair.room), board=$derived(room.current_game);
     const night=$derived(board && periodOf(board)?.startsWith('night/'));
     const result = $derived(!board && room.last_result?.outcome);
+    const cards = $derived(result && result.cards ? result.cards.filter(c=>Object.hasOwn(roles,c.role)) : []);
+    const speaker = $derived(board?.participants.find(p=>p.seat===board?.speaker));
+    const voted = $derived(board?.vote?.candidates ?? []);
+    const verdict = $derived(result && result.reason==='round_limit_draw' ? '平局'
+        : result && result.reason==='victory' && room.last_result?.participants.some(p=>p.user_id===pair.self.user_id)
+            ? (result.winning_players?.includes(pair.self.user_id) ? '胜利' : '落败') : '终局回顾');
     const scene=$derived(result ? 'result' : !board ? 'waiting' : night ? 'night' : 'day');
     const ready=$derived(room.members.filter(m=>m.seat!==null && m.ready && m.online).length);
     const lights=$derived(Array.from({length:room.player_count},(_,seat)=>room.members.some(m=>m.seat===seat && m.ready && m.online)));
@@ -35,9 +44,20 @@
             {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
             <PhaseGlass/>
         </div>
-        <CelestialMirror ready={lights} {duration} {seconds} night={!!night}/>
+        <CelestialMirror candidates={voted} ready={lights} {duration} {seconds} night={!!night}/>
+        {#if cards.length && announcement?.motion!=='reveal'}
+            <div class="final-fan" aria-hidden="true">
+                {#each cards as card,i}
+                    <span style:--spread={((i/(cards.length-1 || 1))-.5)*70+'deg'}>
+                        <RoleCardArt role={card.role as RoleId} emblemFallback/>
+                    </span>
+                {/each}
+            </div>
+        {/if}
+        <EventStage {speaker} item={announcement}/>
         <div class="phase-copy"><small>{result ? '对局结算' : !board ? '准备阶段' : night ? '第 '+board.night+' 夜' : '第 '+board.day+' 天'}</small>
-        <h2>{result ? '等待下一局' : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
+        <h2>{result ? verdict : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
+        {#if result}<span>等待下一局</span>{/if}
         {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}
             {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
         </div>
@@ -57,3 +77,20 @@
         {#if pair.self.actions.some(a=>a.action===act)}<button class:accent-button={act==='start' || act==='ready'} aria-busy={!!session.sending[act]} onclick={()=>session.command(act, act==='start' && lock?.card
             ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}>{label}</button>{/if}{/each}</div>{/if}
 </section>
+
+<style>
+    .final-fan {position:absolute; pointer-events:none; inset:20% 19% 57%; display:flex; justify-content:center;}
+    .final-fan span {height:100%; aspect-ratio:2/3; position:absolute; transform-origin:50% 232%; transform:rotate(var(--spread));}
+    .final-fan ~ .phase-copy {z-index:1;}
+    .landscape:has(.final-fan):has(:global(.bulletin)) .phase-copy {align-self:center; padding-top:16%;}
+    @media(prefers-reduced-motion:no-preference) {
+        .landscape:has(:global([data-motion=end])) .final-fan span {animation:spread 1.9s cubic-bezier(.18,.76,.24,1) both;}
+        @keyframes spread {from {transform:rotate(0) scale(.65);opacity:.2;} 68% {transform:rotate(var(--spread));opacity:1;}}
+    }
+    @container table (width < 900px) {
+        .final-fan {inset:14px 0 auto 50%; height:min(14cqw,50px); align-self:start;}
+        /* Keep the last public cue below the result instead of covering the hand. */
+        .landscape:has(.final-fan):has(:global(.bulletin)) {grid-template-rows:92px auto;}
+        .landscape:has(.final-fan):has(:global(.bulletin)) .phase-copy {display:grid; gap:3px; width:49%; padding:4px 8px; align-self:center;}
+    }
+</style>

@@ -6,7 +6,7 @@ import { choices, factions, outcomeNames, phaseNames, roleName, seatList, seatNa
 export type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
     'duel' | 'shot' | 'burst' | 'shield' | 'revote' | 'sweep' | 'return' | 'delay' |
     'ballots' | 'verdict' | 'badge' | 'transfer' | 'discard' | 'end' | 'knowledge';
-export type Bulletin = { text: string; motion: Motion; glyph: Glyph; seats: number[]; role?: RoleId; votes?: [number,number][] };
+export type Bulletin = { text: string; motion: Motion; glyph: Glyph; seats: number[]; period?: Period; phase?: string; role?: RoleId; votes?: [number,number][] };
 export type Period = 'start' | `night/${number}` | `day/${number}`;
 
 export function periodOf(value: Fields): Period | undefined {
@@ -52,10 +52,10 @@ const catalog: Record<string, Describe> = {
         if (speakers.length) text += ' ' + listed(speakers);
         if (period && previous && period !== previous) {
             const night = period.startsWith('night/');
-            return cue(`第 ${night ? m.night : m.day} ${night ? '夜 入夜' : '天 日出'} ${text}`,
-                night ? 'night' : 'sunrise', night ? 'night' : 'day', speakers);
+            return {...cue(`第 ${night ? m.night : m.day} ${night ? '夜 入夜' : '天 日出'} ${text}`,
+                night ? 'night' : 'sunrise', night ? 'night' : 'day', speakers),period,phase};
         }
-        return cue(text, speakers.length ? 'speech' : 'window', speakers.length ? 'speaking' : phaseGlyphs[phase] ?? 'judge', speakers);
+        return {...cue(text, speakers.length ? 'speech' : 'window', speakers.length ? 'speaking' : phaseGlyphs[phase] ?? 'judge', speakers),period,phase};
     },
     death: m => cue(seat(m.seat) + ' 出局', 'out', 'out', seats(m.seat)),
     card_revealed(m) {

@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
+import { button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 test('live judge banners keep actions available and reveal inspection results only to their owner', {timeout:90000}, async t => {
     const server = await gameServer(t);
@@ -27,6 +27,10 @@ test('live judge banners keep actions available and reveal inspection results on
     const opening = host.locator('.bulletin[data-motion="night"]');
     await opening.getByText('第 1 夜 入夜 夜间行动',{exact:true}).waitFor();
     await opening.scrollIntoViewIfNeeded();
+    await host.locator('.flights img').last().waitFor({state:'attached'});
+    assert.equal(await host.locator('.flights img').count(),6);
+    assert.equal(new Set(await host.locator('.flights img').evaluateAll(nodes=>nodes.map(el=>el.src))).size,1);
+    assert.equal(await host.locator('.landscape .role-art,.landscape .apparition').count(),0);
     assert.ok(await opening.evaluate(el => {
         const box = el.getBoundingClientRect();
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -87,6 +91,11 @@ test('live judge banners keep actions available and reveal inspection results on
     const text = await secret.locator('strong').innerText();
     const previousKnowledge = seer.locator('.bulletin[data-stream="private"][data-seq="'+await secret.getAttribute('data-seq')+'"]');
     for (const page of [host,seer]) assert.equal(await page.locator('.chat-history').getByText(text,{exact:true}).count(),0);
+    await seer.emulateMedia({reducedMotion:'reduce'});
+    for (const region of ['.personal-notice','.landscape']) {
+        assert.deepEqual(await seer.locator(region).evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName)),[]);
+    }
+    assert.ok(await secret.isVisible());
     const phase = await seer.locator('.phase-copy').boundingBox();
     const banner = await secret.boundingBox(), timer = await seer.locator('.phase-copy time').boundingBox();
     assert.ok(phase.y+phase.height <= banner.y);
@@ -106,11 +115,22 @@ test('live judge banners keep actions available and reveal inspection results on
     await button(seer,'关闭底牌').click();
 
     // A single cast across multiple rows should stay clear of card text after a resize.
+    let sawSpeaker=false;
     for (let i=0; i<20 && !await host.locator('[data-phase="exile_vote"]').count(); ++i) {
+        const talker=host.locator('.seat.speaking');
+        if (await talker.count()) {
+            sawSpeaker=true;
+            const face=host.locator('.orator');
+            assert.equal(await face.getAttribute('data-speaker'),await talker.evaluate(el=>el.closest('.seat-wrap').dataset.place));
+            assert.equal(await face.locator('use').getAttribute('href'),await talker.locator('.animal use').getAttribute('href'));
+            assert.equal(await face.locator('.role-art').count(),0);
+        }
         const previous = await host.locator('.live-phase').getAttribute('data-window');
         await server.advance();
         await host.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,previous);
     }
+    assert.ok(sawSpeaker);
+    assert.equal(await host.locator('.orator').count(),0);
     const voter = players[0];
     await voter.locator('[data-action="vote"]').waitFor();
     await voter.locator('[data-target-seat="5"]').click();
@@ -141,6 +161,7 @@ test('live judge banners keep actions available and reveal inspection results on
     await host.reload();
     await host.locator('.live-table').waitFor();
     assert.equal(await trace.count(),0);
+    assert.equal(await host.locator('.flights,.impact,.apparition').count(),0);
 });
 
 
@@ -239,6 +260,22 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
     await result.getByText('已达 16 回合，本局平局',{exact:true}).waitFor();
     const entries = await result.locator('ol li').allTextContents();
     assert.equal(entries.length,6);
+    assert.equal(await host.locator('.final-fan .role-art').count(),6);
+    const settled = new URL('../build/test-results/',import.meta.url);
+    await mkdir(settled,{recursive:true});
+    for(const width of [320,1440]) {
+        await host.setViewportSize({width,height:900});
+        await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('settled-'+width+'.png',settled))});
+        await host.waitForFunction(compact=>!!document.querySelector('.drawer-tools')===compact,width<900);
+        assert.ok(await host.locator('.landscape').evaluate(el=>{
+            const bounds=el.getBoundingClientRect(), text=el.querySelector('.phase-copy h2').getBoundingClientRect();
+            return [...el.querySelectorAll('.final-fan .role-art')].every(card=>{
+                const r=card.getBoundingClientRect();
+                return r.left>=bounds.left && r.right<=bounds.right && r.top>=bounds.top && r.bottom<=bounds.bottom &&
+                    (r.left>=text.right || r.right<=text.left || r.bottom<=text.top);
+            });
+        }), 'settlement cards must fit above or beside the result');
+    }
     assert.ok(entries.every(text => /狼人|平民|预言家|猎人/.test(text)));
     const bulletin = host.locator('.chat-history li.judge').filter({hasText:'已达 16 回合，本局平局'});
     await bulletin.waitFor();
@@ -1213,8 +1250,7 @@ test('sixteen members use the responsive table, private channels and role-specif
         const id=await phase.getAttribute('data-window'); await server.advance();
         await host.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,id);
     }
-    const speaking=await Promise.all(pages.slice(0,6).map(p=>p.locator('[data-action="end_speech"]').count()));
-    const speaker=pages[speaking.indexOf(1)]; assert.ok(speaker);
+    const speaker=await currentSpeaker(host,pages.slice(0,6));
     await markedSeat.getByRole('img',{name:'我的标记：狼人'}).waitFor();
     await layouts(speaker,'day');
     // A restarted server may reuse every numeric ID. Simulate its separate local registration.
@@ -1237,6 +1273,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     const result=host.locator('.table-center > [data-outcome="administrator_abort"]');
     assert.ok(await result.evaluate(el=>el.open));
     assert.equal(await result.locator('.role-art').count(),0);
+    assert.equal(await host.locator('.final-fan').count(),0);
     assert.equal(await host.locator('.live-board :is(.judge-mark,.ballot-links)').count(),0);
     await result.getByText('管理员中止',{exact:true}).waitFor();
     assert.equal(await host.getByLabel('发言内容').inputValue(),'');

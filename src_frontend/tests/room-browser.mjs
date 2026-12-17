@@ -74,6 +74,21 @@ export async function seatAndReady(pages, count) {
         await button(page,'取消准备').waitFor();
     }));
 }
+/** Wait for each independent seat connection before comparing the public mirror with legal actions. */
+export async function currentSpeaker(host, seats) {
+    const phase=host.locator('.live-phase[data-phase="day_speech"]');
+    const id=await phase.getAttribute('data-window');
+    assert.ok(id);
+    await Promise.all(seats.map(page=>page.waitForFunction(windowId=>
+        document.querySelector('.live-phase[data-phase="day_speech"]')?.dataset.window===windowId,id)));
+    const speaker=await phase.locator('.orator').getAttribute('data-speaker');
+    assert.match(speaker,/^\d+$/);
+    const number=Number(speaker);
+    assert.ok(Number.isInteger(number) && seats[number]);
+    const controls=await Promise.all(seats.map(page=>page.locator('[data-action="end_speech"]').count()));
+    assert.deepEqual(controls,seats.map((_,i)=>Number(i===number)));
+    return seats[number];
+}
 export async function createTable(context, origin, endpoint, playerOptions = {}, hostOptions = {}) {
     const host = await player(context, origin, endpoint, '观战房主', hostOptions);
     await button(host,'创建房间').click();

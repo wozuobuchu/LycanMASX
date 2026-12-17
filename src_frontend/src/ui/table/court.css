@@ -25,7 +25,8 @@
 .roster-list {display:contents;}
 .live-board {position:relative;display:grid; grid-column:1/-1; grid-row:2; grid-template-columns:subgrid; gap:0; padding:10px 0;}
 .wing {display:grid; grid-column:1; align-content:safe center; grid-auto-rows:max-content; gap:9px;
-    padding:6px 11px 6px 4px; max-height:clamp(300px,calc(100dvh - 404px),67dvh); overflow:auto; scrollbar-width:thin;}
+    padding:6px 11px 6px 4px; max-height:max(420px,67dvh); overflow:auto; scrollbar-width:thin;}
+.roster-play:has(.turn-slot) .wing {max-height:clamp(300px,calc(100dvh - 404px),67dvh);}
 .east {grid-column:3; padding-inline:11px 4px;}
 .roster-list>h3,.watchers { grid-column:1/-1; }
 .seat-wrap {position:relative; display:grid; min-width:0; container:tile / inline-size;}
@@ -228,4 +229,69 @@
     .seat-wrap .seat {outline:1px solid ButtonText;outline-offset:-1px;}
     .seat-wrap .selected {outline:3px solid Highlight;outline-offset:-3px;}
     .seat-wrap .seat::after,.seat-wrap .seat::before,.astrolabe {display:none;}
+}
+
+/* Leave the dial's upper register free for the speaking avatar or a public reveal. */
+.dais .landscape:has(.apparition,.orator) .phase-copy {
+    z-index:1; align-self:center; padding-top:28%; gap:1px;
+}
+.dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {padding-top:10%;}
+.dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy :is(span,small) {display:none;}
+.dais .landscape:has(.apparition) .phase-copy {background:radial-gradient(ellipse 54% 25% at 50% 79%,#071320d9,transparent);}
+.dais .landscape:has(.bulletin) .phase-copy {color:white; text-shadow:0 1px 3px #000,0 0 5px #000,0 0 12px #000;}
+.dais .landscape:has(.bulletin) .phase-copy time:not(.urgent) {color:#fff;}
+.dais .phase-copy time.urgent {color:#ff95b0;}
+.seat-wrap .seat .facet {
+    pointer-events:none; position:absolute; inset:1px; overflow:hidden; clip-path:var(--slope);
+    background:linear-gradient(120deg,transparent 77%,color-mix(in srgb,var(--glow) 9%,transparent));
+}
+.seat.out .facet {background:linear-gradient(140deg,transparent 64%,#544550 64.4%,transparent 65%),
+    linear-gradient(42deg,transparent 54%,#544550 54.5%,transparent 55%);}
+.seat-wrap .seat.speaking .facet {background:linear-gradient(105deg,#67ffdf33,transparent 46%);}
+.seat-wrap .seat.selected .facet {border-block:2px solid var(--glow);}
+.player-dock.acting .turn-card {background:radial-gradient(ellipse at 92% 110%,#1f475b,transparent 61%),linear-gradient(112deg,#12344a,#091523),var(--dots);}
+.player-dock .turn-card #turn-content>small {color:#add7e8;}
+@container court (max-width:800px) {
+    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {display:flex; justify-content:center; gap:6px;}
+    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy :is(h2,time) {font-size:15px;}
+}
+@container table (width < 900px) {
+    .dais .landscape:has(.orator,.apparition) .phase-copy {padding:4px 8px; width:52%; align-self:center;}
+    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {padding:2px 6px; width:100%; align-self:start; justify-content:start; display:flex;}
+    .dais .landscape:has(.orator):has(.bulletin) .orator {visibility:hidden;}
+    .dais .landscape:has(.apparition) .judge-slot {max-width:60%; margin-left:8px;}
+    .dais .landscape:has(.apparition) .illustration {display:none;}
+    .dais .landscape:has(.apparition) .apparition {top:18%;}
+}
+@media (prefers-reduced-motion:no-preference) {
+    .seat-wrap .seat:not(.vacant,.out) .facet::after {
+        content:''; position:absolute; inset:0; background:linear-gradient(113deg,transparent 36%,#a6ebff13 48%,#f4fcff1a 51%,transparent 55%);
+        animation:glint 11s var(--offset,0s) ease-in-out infinite; animation-play-state:var(--motion-state,running);
+    }
+    .seat-wrap .seat.speaking .facet {animation:breath 1.45s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
+    .seat-wrap .seat.selected .facet {animation:lock-in .22s ease-out;}
+    .seat-wrap .seat.selected .seat-hit::before {
+        content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent,#e3ffffb3,transparent);
+        clip-path:polygon(0 48%,100% 48%,100% 52%,0 52%); animation:lock-line .22s ease-out both;
+    }
+    .personal-notice .judge-slot {animation:disclose 1.2s ease-out;}
+    .landscape:has([data-motion=night],[data-motion=sunrise]) .astrolabe .crown {transform-origin:center; animation:revolve 1.6s ease-out;}
+    .phase-panel[data-scene=result]:has([data-motion=end]) .astrolabe .crown {transform-origin:center; animation:revolve 1.9s ease-out;}
+    .live-table:has(.bulletin[data-motion=end]) [data-outcome] .role-art {animation:settle 1.9s cubic-bezier(.19,.72,.25,1);}
+    @keyframes glint {0%,75% {transform:translateX(-118%);} 100% {transform:translateX(118%);}}
+    @keyframes breath {from {opacity:.32;} to {opacity:1;}}
+    @keyframes lock-in {from {transform:scale(1.09); opacity:.25;}}
+    @keyframes lock-line {from {transform:scaleX(0);} to {transform:scaleX(1);opacity:0;}}
+    @keyframes disclose {from {transform:scaleX(.85);opacity:.42;} 38% {transform:none;opacity:1;}}
+    @keyframes revolve {from {transform:scale(.92) rotate(-26deg);opacity:.65;}}
+    @keyframes settle {0% {transform:perspective(450px) rotateY(74deg); opacity:.56;} 56% {transform:none;opacity:1;}}
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+    .personal-art:not(.dealing) {animation:hover-card 5.7s ease-in-out infinite alternate;animation-play-state:var(--motion-state,running);}
+    .personal-art:not(.dealing) .role-art {transition:transform .25s ease;}
+    .personal-art:not(.dealing):hover .role-art {transform:rotateY(var(--yaw,0deg)) rotateX(var(--pitch,0deg)) scale(1.04);}
+    @keyframes hover-card {to {translate:0 -3px;}}
+}
+@media(max-width:700px) {
+    .seat-wrap .seat:not(.vacant,.out) .facet::after {animation:none; background:none;}
 }

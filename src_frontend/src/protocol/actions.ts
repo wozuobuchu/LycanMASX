@@ -498,6 +498,15 @@ export class ActionQueue {
             sameWindow(intent,pair) && pair.self.actions.some(action => action.action === 'end_speech');
     }
 
+    /** Accept a human chat echo from the live or restored history without initiating verification or a retry. */
+    confirmChatEcho(pair: Pair) {
+        const intent = this.pending;
+        if (this.hosted || !intent?.sequence || intent.result !== 'unknown' || intent.action.action !== 'game_chat'
+            || !sameGame(intent,pair) || !matchesChat(intent,pair,this.history())) return;
+        if (this.settlePending) this.settlePending('accepted');
+        else this.finish(intent,'accepted');
+    }
+
     /** Resolve a lost receipt from later authoritative evidence without repeating the write. */
     reconcileObserved(pair: Pair, finishSpeechAtLimit = false) {
         const intent = this.pending;

@@ -5,6 +5,15 @@ import { judgeEvent, periodOf, privateKnowledge, type Bulletin, type Period } fr
 export const BULLETIN_MS = 2000;
 export type Announcement = Bulletin & {seq: string; stream: Batch['stream']};
 
+/** A queued phase description may have expired while a public vote or private result was playing. */
+export function publicCue(item: Announcement | null, board: Pick<NonNullable<Pair['room']['current_game']>, 'phase' | 'day' | 'night' | 'speaker'> | null) {
+    if (item?.stream !== 'public') return null;
+    if (!item.phase) return item;
+    if (!board || item.phase !== board.phase || (item.period && item.period !== periodOf(board))) return null;
+    if (item.seats.length && !item.seats.includes(board.speaker ?? -1)) return null;
+    return item;
+}
+
 /** One observer lives for one visible table on one connection. */
 export class JudgePlayback implements RoomEventObserver {
     private scope = '';
@@ -12,6 +21,7 @@ export class JudgePlayback implements RoomEventObserver {
     private privateStream?: string;
     private water = {public:'0', private:'0'};
     private period?: Period;
+    private current?: Announcement;
     private queue: Announcement[] = [];
     private timer?: ReturnType<typeof setTimeout>;
     private show: (item: Announcement | null) => void;
@@ -23,7 +33,18 @@ export class JudgePlayback implements RoomEventObserver {
     snapshot(pair: Pair, opening: readonly Batch[], historical?: WeakSet<Batch>) {
         const {room, self} = pair;
         const scope = JSON.stringify([room.room_id, room.game_id, self.private_stream_id]);
-        if (scope === this.scope) return;
+        if (scope === this.scope) {
+            if (!room.current_game?.phase) return;
+            // Events can lead the snapshot. Only discard window captions it has already overtaken.
+            const expired = (item: Announcement) => item.phase && compareSeq(item.seq,room.public_seq)<=0
+                && !publicCue(item,room.current_game);
+            if (this.queue.some(expired)) this.queue=this.queue.filter(item=>!expired(item));
+            if (this.current && expired(this.current)) {
+                clearTimeout(this.timer);
+                this.advance();
+            }
+            return;
+        }
         this.clear();
         this.scope = scope;
         this.game = room.game_id;
@@ -59,6 +80,7 @@ export class JudgePlayback implements RoomEventObserver {
 
     private advance() {
         const next = this.queue.shift();
+        this.current=next;
         this.show(next ?? null);
         this.timer = next ? setTimeout(() => this.advance(), BULLETIN_MS) : undefined;
     }
@@ -66,6 +88,7 @@ export class JudgePlayback implements RoomEventObserver {
     clear() {
         clearTimeout(this.timer);
         this.timer = undefined;
+        this.current=undefined;
         this.queue = [];
         this.scope = '';
         this.game = null;

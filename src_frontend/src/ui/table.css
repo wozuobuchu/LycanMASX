@@ -58,7 +58,7 @@
 .judge-mark { position:absolute; z-index:1; inset:3px; border:2px solid #ffb5ce; pointer-events:none;
     animation:seat-signal .55s ease-out both; }
 .judge-mark::after { content:''; position:absolute; left:-2px; top:20%; height:60%; border-left:4px solid currentColor; color:#ffb5ce; }
-.judge-mark[data-motion="out"] { border-color:#ff718c; animation:seat-dim 1.5s ease-out both; }
+.judge-mark[data-motion="out"] { border-color:#ff718c; animation:seat-dim 1.1s ease-out both; }
 .judge-mark[data-motion="knowledge"] { border-color:#68ffe2; }
 .judge-mark[data-motion="transfer"]:not(.receiver) { animation:seat-dim .9s ease-out both; }
 .judge-mark.receiver { animation-delay:.6s; }
@@ -243,21 +243,16 @@ dialog::backdrop { background:#030810c9; }
 .chat-history .system {padding-block:5px;}
 .turn-controls button.accept:enabled {min-width:clamp(72px,10vw,132px);}
 @media(prefers-reduced-motion:no-preference) {
-    .seat.speaking {animation:voice 1.6s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
-    @keyframes voice {to {box-shadow:inset 0 0 18px #67ffdf3d,0 0 10px #66ebcc42; border-color:#90ffeb;}}
     .judge-mark[data-motion=out]::before {
         content:''; position:absolute; inset:0; background:linear-gradient(120deg,#fff,#e53058);
         clip-path:polygon(0 7%,50% 46%,17% 0,54% 47%,88% 9%,58% 50%,98% 86%,54% 56%,32% 100%,50% 51%);
-        animation:fracture .64s ease-out both;
+        animation:fracture 1.1s ease-out both;
     }
     @keyframes fracture {to {transform:scale(1.28); opacity:0;}}
-    .landscape:has([data-motion=night]) .valley-frame {animation:moonrise 1.2s ease-out both;}
-    @keyframes moonrise {from {filter:brightness(.38) saturate(.3);}}
-    .landscape:has([data-motion=sunrise]) .valley-frame {animation:dawn 1.3s ease-out both;}
-    @keyframes dawn {from {filter:brightness(.38) saturate(.45);} 45% {filter:brightness(1.5) saturate(1.4);}}
 }
 @media(prefers-reduced-motion:reduce) {
-    .live-table .landscape *, .live-table .seat * {animation:none !important;transition:none !important;}
+    /* Judge ribbons can appear either on the dial or in the private action dock. */
+    .live-table *, .live-table *::before, .live-table *::after {animation:none !important;transition:none !important;}
 }
 
 @container table (max-width:460px) {

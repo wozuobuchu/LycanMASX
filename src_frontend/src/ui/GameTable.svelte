@@ -7,7 +7,7 @@
     import type { Session } from './session.svelte';
     import { TableTurn } from './table-turn.svelte';
     import { SeatMarks } from './seat-marks.svelte';
-    import { JudgePlayback, type Announcement } from './judge-playback';
+    import { JudgePlayback, publicCue, type Announcement } from './judge-playback';
     import MirrorCourt from './table/MirrorCourt.svelte';
     import PlayerDock from './table/PlayerDock.svelte';
     import TableStatus from './TableStatus.svelte';
@@ -88,7 +88,8 @@
     let editing=$state(false), now=$state(performance.now());
     // Match the container query even at fractional widths, where clientWidth rounds up.
     const compact=$derived((bounds?.width ?? 1024)<900);
-    const publicNotice=$derived(announcement?.stream==='public' ? announcement : null);
+    const publicNotice=$derived(publicCue(announcement,room.current_game));
+    const dealing=$derived(publicNotice?.motion==='night' && room.current_game?.night===1);
     const seatAnnouncement=$derived(room.current_game ? publicNotice : null);
     const seconds=$derived(session.deadline===null ? null : Math.max(0,Math.ceil((session.deadline-now)/1000)));
     const expired=$derived(seconds===0);
@@ -134,7 +135,7 @@
                 {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
             {/if}
             <div class="roster-play" bind:this={roster}>
-                <MirrorCourt count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
+                <MirrorCourt {dealing} count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
                     {#snippet mirror()}
                         <TableStatus {lock} {pair} {session} {seconds} announcement={publicNotice}/>
                     {/snippet}
@@ -156,7 +157,7 @@
                     {#snippet hand()}
                         <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
                             {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
-                            <PersonalHand dealing={announcement?.motion==='night' && room.current_game?.night===1} {pair} {turn} {expired} toggle={toggleSkill}/>
+                            <PersonalHand {dealing} {pair} {turn} {expired} toggle={toggleSkill}/>
                             {#if self.current_game}
                                 {#key scope}<PrivateKnowledge hand={self.current_game}/>{/key}
                             {/if}

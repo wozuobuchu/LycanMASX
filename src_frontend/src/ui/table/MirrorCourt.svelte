@@ -1,10 +1,11 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import type { Announcement } from '../judge-playback';
+    import DealFlight from './DealFlight.svelte';
     import BallotLinks from './BallotLinks.svelte';
 
-    let { count, seated, announcement, mirror, seat, observers }: {
-        count:number; seated:number; announcement:Announcement|null; mirror:Snippet;
+    let { count, dealing, seated, announcement, mirror, seat, observers }: {
+        count:number; dealing:boolean; seated:number; announcement:Announcement|null; mirror:Snippet;
         seat:Snippet<[number]>; observers:Snippet;
     } = $props();
     const split = $derived(Math.ceil(count / 2));
@@ -29,4 +30,5 @@
         </div>
         {@render observers()}
     </div>
+    {#if dealing}<DealFlight/>{/if}
 </section>

@@ -214,6 +214,7 @@ export class Session {
             if (this.client !== client) return;
             if (state !== 'queued') this.sending[key] = state === 'sending';
             const status = this.actionStatus = {key,state,code,sequence,lateReceipt};
+            if (state === 'unknown') this.reconcileChatEcho();
             void lateReceipt?.then(receipt => {
                 // A late reply settles the old write. A reopened action still needs a new selection.
                 if (receipt && this.client === client && this.actionStatus === status && !isInvalidated(state))
@@ -265,7 +266,15 @@ export class Session {
         }
         this.history = [streams.public, streams.private].flatMap(rows =>
             [...rows.values()].sort((a,b) => compareSeq(a.event.seq,b.event.seq)).slice(-LIVE_EVENTS_PER_STREAM));
+        this.reconcileChatEcho();
     }
+
+    // Reconnection can finish verification before the chat stream has delivered our echo, or vice versa.
+    // Use the existing queue's sender, window, channel and sequence checks. Never retry a chat here.
+    private reconcileChatEcho() {
+        if (!this.profile && this.pair && this.actionStatus?.state === 'unknown') this.queue?.confirmChatEcho(this.pair);
+    }
+
     act(action:Action,args:Fields = {}) { return this.queue?.submit(action,args); }
 
     private scheduleReconnect(generation: number) {
