@@ -7,7 +7,7 @@ import { checkGuide } from './guide-catalog.mjs';
 import { dist, openReleaseBrowser } from './release-browser.mjs';
 
 async function readCardDiagonal(art) {
-    const screenshot = await art.screenshot({ scale: 'css' });
+    const screenshot = await art.screenshot({ scale: 'css', animations: 'disabled' });
     return art.evaluate(async (_, png) => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + png;
@@ -267,21 +267,33 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             const modal = await detail.boundingBox();
             const viewport = await reading.boundingBox();
             const closeBox = await close.boundingBox();
-            assert.equal(modal.width, Math.min(800, width - 24));
-            if (width <= 580) {
-                assert.deepEqual([art.width, art.height], [168, 252]);
+            assert.equal(modal.width, Math.min(1200, width - 24));
+            assert.ok(closeBox.width >= 44 && closeBox.height >= 44);
+            if (width <= 700) {
+                assert.ok(art.width >= viewport.width - 2 && art.height > 140);
                 assert.ok(art.y + art.height <= summary.y);
-                assert.ok(Math.abs(art.x + art.width / 2 - (summary.x + summary.width / 2)) <= 1);
             } else {
-                assert.ok(Math.abs(art.height - viewport.height) < 1);
-                assert.ok(Math.abs(art.width * 1.5 - art.height) < 1);
-                if (height === 330) assert.ok(art.height < 360);
-                else assert.deepEqual([art.width, art.height], [240, 360]);
-                assert.ok(art.x + art.width <= summary.x);
+                assert.ok(Math.abs(art.height - modal.height) < 1);
+                assert.ok(art.width >= modal.width*.48 && art.width <= modal.width*.53);
+                assert.ok(art.x + art.width <= summary.x + 6);
+                // A mask on the scrolling text can clip the absolute stage without changing its bounds.
+                const samples = await readCardDiagonal(detail.locator('.role-art'));
+                assert.ok(samples.filter((value, i) => i % 4 === 0 && value > 180).length > 30,
+                    'The white wolf portrait must be painted beside long skill descriptions');
             }
             assert.ok(await close.evaluate(el => el === document.activeElement));
+            const strip = detail.locator('.strip');
+            await strip.hover();
+            await page.mouse.wheel(0, -600);
+            await page.waitForFunction(() => {
+                const current = document.querySelector('.thumb[aria-current]');
+                return current.getBoundingClientRect().left > current.parentElement.getBoundingClientRect().right;
+            });
             await page.keyboard.press('Shift+Tab');
-            assert.ok(await reading.evaluate(el => el === document.activeElement));
+            assert.ok(await detail.locator('.thumb[aria-current=true]').evaluate(el => {
+                const thumb = el.getBoundingClientRect(), viewport = el.parentElement.getBoundingClientRect();
+                return el === document.activeElement && thumb.left >= viewport.left - 1 && thumb.right <= viewport.right + 1;
+            }));
             await page.keyboard.press('Tab');
             assert.ok(await close.evaluate(el => el === document.activeElement));
             await page.keyboard.press('Tab');
@@ -296,9 +308,22 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                     play.top >= visible.top && play.bottom <= visible.bottom + 1;
             });
             const scrolledArt = await detail.locator('.role-art').boundingBox();
-            if (width > 580) assert.ok(Math.abs(scrolledArt.y - art.y) < 1);
+            if (width > 700) assert.ok(Math.abs(scrolledArt.y - art.y) < 1);
             else assert.ok(scrolledArt.y + scrolledArt.height <= viewport.y);
             assert.deepEqual(await close.boundingBox(), closeBox);
+            await page.keyboard.press('ArrowRight');
+            const gallery = page.locator('dialog.gallery');
+            assert.notEqual(await gallery.getAttribute('aria-label'),'觉醒狼王');
+            assert.equal(await gallery.locator('.folio').evaluate(el => el.scrollTop),0);
+            assert.deepEqual(await gallery.boundingBox(),modal);
+            await gallery.getByRole('button',{name:'上一个角色'}).click();
+            await detail.waitFor();
+            await detail.getByRole('button',{name:'下一个角色'}).click();
+            await page.keyboard.press('ArrowLeft');
+            await detail.getByRole('button',{name:'切换至猎人',exact:true}).click();
+            assert.equal(await gallery.getAttribute('aria-label'),'猎人');
+            await gallery.getByRole('button',{name:'切换至觉醒狼王',exact:true}).click();
+            await detail.waitFor();
             const box = await detail.boundingBox();
             assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height);
             assert.ok(await reading.evaluate(el => el.scrollWidth <= el.clientWidth));
@@ -504,4 +529,16 @@ test('expired automatic login keeps the form and error off the cover', async t =
     await page.getByRole('button',{name:'返回封面'}).click();
     await page.locator('#enter-game:focus').waitFor();
     assert.equal(await page.getByRole('status').count(),0);
+});
+
+test('guide retains a distinct emblem when both illustration sizes fail', async t => {
+    const { origin, context } = await openReleaseBrowser(t);
+    const page = await context.newPage();
+    await page.route(/\/witch-[\w-]+\.(?:webp|png)$/,route => route.abort());
+    await page.goto(origin + '/#/login?panel=guide');
+    await page.locator('[data-role="witch"] .fallback').waitFor();
+    await page.getByRole('button',{name:'女巫', exact:true}).click();
+    const stage = page.locator('.stage .missing .role-emblem');
+    assert.equal(await stage.locator('use').getAttribute('href'),'#witch');
+    assert.ok((await stage.boundingBox()).width > 120);
 });

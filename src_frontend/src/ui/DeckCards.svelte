@@ -78,12 +78,12 @@
     .deck-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .card-face { position: relative; display: block; border-radius: var(--control-radius); }
     @media (hover: hover) {
-        .deck-card:hover .card-face { box-shadow: 0 4px 10px rgb(48 41 35 / .24); }
+        .deck-card:hover .card-face { box-shadow: 0 4px 10px #70ecff44; }
     }
     @media (hover: hover) and (prefers-reduced-motion: no-preference) {
         .card-face { transition: transform 140ms ease-out, box-shadow 140ms ease-out; }
         .deck-card:hover .card-face { transform: translateY(-3px); }
     }
-    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 2px; border-radius: 5px; color: #fff7df; background: #302923; pointer-events: none; }
-    button.lock-toggle[aria-pressed="true"] { color: #fff7df; background: var(--plum); border-color: var(--plum); }
+    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 4px; clip-path:var(--cut); color:#081322; background:#ffdb98; pointer-events: none; }
+    button.lock-toggle[aria-pressed="true"] { color:#101723; background:#ffdb98; border-color:#ffeea9; }
 </style>

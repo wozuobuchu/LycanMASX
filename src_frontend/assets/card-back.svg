@@ -1,14 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 96" fill="none">
-  <rect width="64" height="96" rx="4" fill="#534859"/>
-  <g stroke="#bfb2c1">
-    <rect x="1" y="1" width="62" height="94" rx="3"/>
-    <path d="M7 70V26Q7 13 32 7q25 6 25 19v44q0 13-25 19Q7 83 7 70Z" opacity=".55"/>
-    <circle cx="32" cy="48" r="19" opacity=".44" stroke-width=".7"/>
-    <path d="M32 20v5m0 46v5" stroke-linecap="round"/>
-  </g>
-  <g fill="#bfb2c1">
-    <path id="crescent" d="M23 43a5.3 5.3 0 1 0 0 10 6.25 6.25 0 0 1 0-10Z"/>
-    <use href="#crescent" transform="translate(64) scale(-1 1)"/>
-  </g>
-  <circle cx="32" cy="48" r="5.4" fill="#f3efe8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
+ <defs>
+  <linearGradient id="sky" x1="0" y1="1" x2=".85" y2="0"><stop stop-color="#320e23"/><stop offset=".48" stop-color="#0a1224"/><stop offset="1" stop-color="#1e4860"/></linearGradient>
+  <linearGradient id="ice" x2="1" y2=".33"><stop stop-color="#ff91af"/><stop offset=".45" stop-color="#ebebff"/><stop offset="1" stop-color="#81f5ff"/></linearGradient>
+  <path id="facet" d="m0 0 66 96 54-69 54 69 66-96-23 107 23 73-120-153L0 180l23-73Z"/>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h240v360H0Z"/>
+ <g stroke="url(#ice)">
+  <path d="M3 3h234v354H3Z" stroke-width="4"/><path d="M18 44 44 17h152l26 27v272l-26 27H44l-26-27Z"/>
+  <g fill="url(#ice)" fill-opacity=".1" opacity=".6"><use href="#facet"/><use href="#facet" transform="rotate(180 120 180)"/></g>
+  <path d="m120 67 86 113-86 113-86-113Z" stroke-width="3"/>
+  <circle cx="120" cy="180" r="64"/>
+  <path d="M8 180h224M120 8v344" opacity=".5"/>
+ </g>
+ <path fill="url(#ice)" fill-rule="evenodd" d="m56 124 48 27h32l48-27-18 61 13 31-29-7-30 36-30-36-29 7 13-31Zm28 47 26 10 4 16Zm72 0-26 10-4 16Zm-36-30 10 25-10 15-10-15Zm-11 70h22l-11 12Z"/>
 </svg>

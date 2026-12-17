@@ -160,14 +160,10 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
     border-radius: var(--panel-radius);
     overflow: hidden;
 }
-.room-card { display: grid; align-items: center; }
+
 #app:has(.login-card) { display: flex; flex-direction: column; min-height: 100dvh; }
 .shell:has(> .login-card) { margin-top:16px; display: flex; flex-direction: column; flex: 1; margin-bottom: 16px; }
 
-.room-card { grid-template-columns: 1.1fr .9fr; }
-
-
-.room-copy { padding: clamp(26px, 4vw, 54px); }
 .kicker { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--muted); font-size: 13px; letter-spacing: .08em; }
 .kicker::before { content: ""; width: 28px; height: 1px; background: var(--muted); }
 
@@ -228,7 +224,7 @@ code { font-variant-numeric: tabular-nums; }
     display: flex; flex-direction: column; width: min(var(--panel-width), calc(100% - var(--rail-space) - var(--rail-edge)));
     max-height: calc(100dvh - var(--dock-top) - 10px); margin: 0; padding: 0;
     border: 1px solid var(--line); border-top-color: var(--control-line); border-radius: var(--panel-radius);
-    color: var(--ink); background: var(--panel); box-shadow: 0 8px 24px rgb(48 43 53 / .15); overflow: hidden;
+    color:var(--ink); background:linear-gradient(105deg,#0e1d2afc,#08121bfc); box-shadow:0 10px 32px #01081488; overflow:hidden;
 }
 .room-dock {
     --handle-width:24px;
@@ -260,7 +256,8 @@ code { font-variant-numeric: tabular-nums; }
 .ai-panel .panel-body { display:flex; flex-direction:column; padding-bottom:0; container-type:inline-size; }
 .panel-head, .guide-nav { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
 .panel-head { justify-content: space-between; padding: 6px 8px 6px 18px; }
-.panel-head h2 { font-size: 26px; }
+.panel-head h2 { font:700 24px var(--title-font); padding-left:14px; border-left:4px solid var(--accent); line-height:1; }
+.panel-head { background:linear-gradient(110deg,#24445888,transparent),var(--dots); }
 .panel-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px clamp(12px, 2vw, 20px) 16px; }
 .guide-nav { gap: 18px; padding-inline: 16px; }
 .guide-nav a { display: grid; align-items: center; min-height: 44px; padding-top: 2px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14px; }
@@ -281,9 +278,7 @@ input::placeholder { color: var(--muted); }
     .tool-rail { padding: 1px; }
     .tool-rail a { min-height: 44px; }
     .tool-rail a span { display: none; }
-    .room-card { grid-template-columns: 1fr; }
 
-    .room-copy { padding: 19px 24px 26px; }
 }
 @media (max-width: 400px) {
     :root { --header-height: 94px; }

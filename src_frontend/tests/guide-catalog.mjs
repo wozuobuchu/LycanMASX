@@ -73,19 +73,19 @@ export async function checkGuide(page) {
         assert.equal(await detail.locator('.ability').innerText(), role.ability);
         assert.equal(await detail.locator('.reference-play').innerText(), roles[role.key].play);
         assert.equal(await detail.getByTitle('初始阵营').innerText(), role.faction);
-        const glyph = detail.locator('.role-emblem use');
+        const glyph = detail.locator('.stage .role-emblem use');
         assert.equal((await glyph.getAttribute('href')).split('#')[1], role.key);
         assert.ok(await glyph.evaluate(el => el.getBBox().width > 0), role.key);
         const art = await detail.locator('.role-art').boundingBox();
-        assert.ok(art.width > 64 && Math.abs(art.width / art.height - 2 / 3) < 0.001);
+        assert.ok(art.width > 200 && art.height > 200);
         assert.equal(await detail.locator('.awakening-mark').isVisible(), awakened, role.key);
         const emblem = await detail.locator('.role-art .role-emblem').boundingBox();
-        assert.ok(Math.abs(emblem.x - art.x - art.width * 0.07) < 1, role.key);
-        assert.ok(Math.abs(art.y + art.height - emblem.y - emblem.height - art.height * 0.05) < 1, role.key);
+        assert.ok(emblem.x >= art.x && emblem.y >= art.y && emblem.y + emblem.height <= art.y + art.height + 1);
+        assert.ok(format ? emblem.width < art.width * .2 : emblem.width >= Math.min(art.width,art.height) * .4, role.key);
+        assert.equal(await detail.locator('.thumb[aria-current=true]').getAttribute('aria-label'),'切换至' + role.name);
         const detailLayers = await detail.locator('.role-art').evaluate(el => getComputedStyle(el).backgroundImage);
         const portraitLayer = format ? `url("${new URL(role.portraits[0].src, guideUrl).href}")` : 'none';
         assert.equal(detailLayers.split(', ')[0], portraitLayer, role.key);
-        assert.match(detailLayers, /\/card-background-[\w-]+\.svg/);
         const skills = await detail.locator('dt').evaluateAll(terms => terms.map(term => ({
             name: term.firstChild.textContent.trim(), trigger: term.querySelector('small').innerText,
         })));

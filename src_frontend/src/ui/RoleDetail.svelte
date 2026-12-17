@@ -1,11 +1,11 @@
 <script lang="ts">
     import { roles, type RoleId, skills } from '../data/catalog';
     import RoleCardArt from './RoleCardArt.svelte';
-    let { role }: { role: RoleId } = $props();
+    let { role, gallery=false }: { role: RoleId; gallery?:boolean } = $props();
 </script>
 
-<div class="detail-intro">
-    <RoleCardArt {role} detail />
+<div class:detail-intro={!gallery} class:gallery>
+    {#if !gallery}<RoleCardArt {role} detail />{/if}
     <div class="role-copy">
         <small title="初始阵营">{roles[role].faction}阵营</small>
         <p class="ability">{roles[role].summary}</p>
@@ -44,4 +44,10 @@
         .detail-intro > :global(.role-art) { position: sticky; top: 0; width: 100%; }
         .role-copy { padding-inline-end: 8px; }
     }
+    .gallery .role-copy { padding:0; font-size:clamp(14px,1.18vw,16px); line-height:1.55; color:var(--ink); }
+    .gallery .ability { font-size:1.17em; color:#c0dbe2; margin-top:7px; line-height:1.5; }
+    .gallery .role-copy h3 { font-size:.82em; color:var(--muted); font-weight:500; letter-spacing:.08em; }
+    .gallery .role-copy > small {color:var(--tint); font-size:.85em;}
+    .gallery .skill-list dt { color:#e5faff; }
+    .gallery .reference-play,.gallery .skill-list dd {color:#c5dce3;}
 </style>

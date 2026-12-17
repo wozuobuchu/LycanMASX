@@ -115,7 +115,7 @@
 - **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。对象条目顺序决定离线图鉴顺序。只改文案时运行 `node --run catalog:docs` 刷新表格。
 - **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴、牌桌和 AI 通过 [catalog.ts](src/data/catalog.ts) 读取同一份角色和技能信息。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
-- **加载与布局**采用 2∶3 牌面，列表和手牌优先加载缩略图，详情原图就绪后替换。宽屏[详情](src/ui/RoleDetail.svelte)左图右文，宽度不超过 580 px 时上下排列，保留标题和关闭按钮。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
+- **加载与布局**采用 2∶3 牌面，列表和手牌优先加载缩略图，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在 700 px 以上采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，配牌页的单张牌详情不翻页。调整角色取景和强调色时修改 [palette.ts](src/ui/guide/palette.ts)。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
 
 ## 待办
 
