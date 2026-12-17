@@ -42,6 +42,6 @@
     }
     @media(prefers-reduced-motion:no-preference) {
         .stage :global(.role-art) {animation:unfold .23s ease-out;}
-        @keyframes unfold {from {opacity:.15; translate:-12px;}}
+        @keyframes unfold {from {opacity:.15; translate:var(--arrival) 0; clip-path:inset(0 max(0px,var(--arrival)) 0 0);}}
     }
 </style>

@@ -35,8 +35,8 @@
 
 <nav aria-label="角色切换">
     <div class="arrows">
-        <button aria-label="上一个角色" onclick={() => step(-1)}>❮</button>
-        <button aria-label="下一个角色" onclick={() => step(1)}>❯</button>
+        <button aria-label="上一个角色" onclick={() => step(-1)}><span>❮</span></button>
+        <button aria-label="下一个角色" onclick={() => step(1)}><span>❯</span></button>
     </div>
     <div class="strip" bind:this={strip} bind:clientWidth={null, centerSelected} onwheel={scrollStrip}>
         {#each keys as key (key)}
@@ -60,7 +60,7 @@
 
 <style>
     nav { min-width:0; display:flex; flex-direction:column; align-items:end; gap:8px; }
-    .arrows {display:flex; gap:1px;}
+    .arrows {display:flex; gap:16px;}
     button {border:0; background:transparent; padding:0; color:#bddeec; font:inherit;}
     .arrows button {position:relative; isolation:isolate; width:56px; height:46px; font-size:19px;}
     .arrows button::before {
@@ -93,5 +93,12 @@
     @media(max-height:620px),(max-width:880px) {
         nav {flex-direction:row-reverse; align-items:center;}
         .arrows button {width:44px;height:44px;}
+    }
+    @media(max-width:880px) { .arrows {gap:10px;} }
+    @media(hover:hover) and (prefers-reduced-motion:no-preference) {
+        /* Keep the full hit targets stationary under a pointer at their inner edges. */
+        .arrows span {display:inline-block; transition:translate .16s;}
+        .arrows button:first-child:hover span {translate:-3px;}
+        .arrows button:last-child:hover span {translate:3px;}
     }
 </style>

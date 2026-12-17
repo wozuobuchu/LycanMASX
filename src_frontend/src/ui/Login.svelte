@@ -85,7 +85,7 @@
     .login-card {
         width:min(100%,432px); margin:auto; padding:clamp(16px,3vw,32px); border-block:1px solid #6894a5;
         background:linear-gradient(115deg,#182936ec,#0b141eea 38%,#08131dfa),var(--dots);
-        box-shadow:0 14px 50px #0005; backdrop-filter:blur(18px); position:relative;
+        box-shadow:0 14px 50px #0005; position:relative;
     }
     .login-card::before, .login-card::after {content:''; position:absolute; inset:-1px auto auto 0; width:52px; height:3px; background:var(--accent);}
     .login-card::after {inset:auto 0 -1px auto; background:var(--pink);}

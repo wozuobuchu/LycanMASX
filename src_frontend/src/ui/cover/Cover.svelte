@@ -23,12 +23,17 @@
                         <path d="M305 105 320 105 314 117 269 140ZM363 101 385 105 417 142 387 133Z"/>
                     </g>
                     <clipPath id="slice"><path d="M0 140 438 32V42L0 144Z"/></clipPath>
+                    <linearGradient id="sheen">
+                        <stop stop-color="#fff" stop-opacity="0"/><stop offset=".54" stop-color="#aefaff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+                    </linearGradient>
+                    <clipPath id="letter-edge"><use href="#letters"/></clipPath>
                 </defs>
                 <use href="#letters" fill="#fd2c62" x="-2.5" y="2.5"/>
                 <use href="#letters" fill="#46eaff" x="2" y="-1"/>
                 <use href="#letters" fill="url(#porcelain)"/>
                 <path d="M7 142 434 32 7 146Z" fill="#071222"/>
                 <use href="#letters" fill="#defbff" clip-path="url(#slice)" x="-6"/>
+                <g clip-path="url(#letter-edge)"><path class="shine" fill="url(#sheen)" d="M-120 0H-38L-90 165H-172Z"/></g>
                 <path fill="#fff" d="M218 0 220 20 243 22 220 24 215 48 215 24 192 22 215 20Z"/>
             </svg>
         </h1>
@@ -75,5 +80,15 @@
         .identity {width:min(32vw,56vh);}
         .gate {margin-top:14px;gap:6px;}
         small { display:none; }
+    }
+    @media(prefers-reduced-motion:no-preference) {
+        .identity {animation:return .38s ease-out;}
+        .gate {animation:return .35s .08s ease-out backwards;}
+        .shine {animation:sweep 7.7s linear infinite; animation-play-state:var(--motion-state,running);}
+        .gate .cut {transition:clip-path .2s,filter .2s,translate .18s;}
+        .gate .cut:hover {clip-path:polygon(24px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 24px);}
+        .gate .cut:active {translate:0 2px;}
+        @keyframes return {from {opacity:0; translate:0 8px;}}
+        @keyframes sweep {0%,83% {translate:0} 100% {translate:640px}}
     }
 </style>

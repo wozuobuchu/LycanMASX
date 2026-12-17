@@ -10,6 +10,7 @@
     let { start, onclose }: {start: RoleId; onclose: () => void} = $props();
     const keys = Object.keys(roles) as RoleId[];
     let role = $state<RoleId>(untrack(() => start));
+    let direction = $state(-1);
     let dialog: HTMLDialogElement;
     let copy: HTMLElement;
     let touch: Touch | undefined;
@@ -21,7 +22,8 @@
         dialog.showModal();
         copy.scrollTop = 0;
     }
-    async function choose(key: RoleId) {
+    async function choose(key: RoleId, delta = keys.indexOf(key) - keys.indexOf(role)) {
+        direction = Math.sign(delta);
         const inStrip = document.activeElement?.closest('.thumb');
         role = key;
         await tick();
@@ -30,7 +32,7 @@
         if (inStrip) dialog.querySelector<HTMLButtonElement>('.thumb[aria-current]')?.focus({preventScroll:true});
     }
     function step(delta:number) {
-        choose(keys[(keys.indexOf(role)+keys.length+delta)%keys.length]);
+        choose(keys[(keys.indexOf(role)+keys.length+delta)%keys.length],delta);
     }
     function keydown(e: KeyboardEvent) {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
@@ -59,10 +61,10 @@
     }
 </script>
 
-<dialog class="catalog-detail gallery" closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]}
+<dialog class="catalog-detail gallery" closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
     bind:this={dialog} onkeydown={keydown} onclose={() => {if (!dialog.open) onclose();}}>
     <header>
-        <SectionTitle title={roles[role].name} english="CHARACTER"/>
+        {#key role}<SectionTitle title={roles[role].name} english="CHARACTER"/>{/key}
         <button class="close" aria-label="关闭角色详情" onclick={() => dialog.close()}></button>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling of the skill list.) -->
@@ -117,5 +119,9 @@
         .folio {margin:0 0 var(--bottom);}
         .navigator {width:auto; right:10px; left:10px;}
         .lore { padding-block:12px; background:#050e17ec; position:relative; }
+    }
+    @media(prefers-reduced-motion:no-preference) {
+        header :global(.section-title) { animation:arrive .24s ease-out; }
+        @keyframes arrive { from {opacity:.15; translate:var(--arrival) 0;} }
     }
 </style>

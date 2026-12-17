@@ -617,3 +617,52 @@ test('touch navigation separates horizontal illustration swipes from vertical re
     assert.notEqual(await role(),'觉醒狼王');
     assert.equal(await gallery.locator('.folio').evaluate(el=>el.scrollTop),0);
 });
+
+test('cover keeps one cast and reverses the shard transition, gallery arrows have separate targets', async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{viewport:{width:1280,height:800},reducedMotion:'no-preference'});
+    const page=await context.newPage();
+    await page.goto(origin,{waitUntil:'networkidle'});
+    const mirror=await page.locator('.mirror svg').elementHandle();
+    assert.equal(await page.locator('.mirror use[href$="-cast"]').count(),1);
+    if (await page.evaluate(()=>matchMedia('(hover:hover)').matches)){
+        await page.mouse.move(5,20);
+        await page.waitForFunction(()=>parseFloat(document.querySelector('.mirror').style.getPropertyValue('--pan-x'))<0);
+        await page.setViewportSize({width:390,height:800});
+        await page.waitForFunction(()=>!document.querySelector('.mirror').style.getPropertyValue('--pan-x'));
+        await page.setViewportSize({width:1280,height:800});
+    }
+    const enter=page.getByRole('button',{name:'进入游戏',exact:true});
+    const back=page.getByRole('button',{name:'返回封面'});
+    await enter.click();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.mirror .shards')).opacity==='0');
+    await back.click();
+    const halfway=await mirror.evaluate(svg=>{
+        const shard=svg.querySelector('.shards');
+        const transition=shard.getAnimations().find(a=>a.transitionProperty==='opacity');
+        if(!transition || !svg.isConnected) return false;
+        transition.currentTime=transition.effect.getTiming().duration/2;
+        const opacity=Number(getComputedStyle(shard).opacity);
+        return opacity>0 && opacity<1;
+    });
+    assert.ok(halfway,'return must actually interpolate the same mirror');
+    await enter.click();
+    await back.click();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.mirror .shards')).opacity==='1');
+    assert.ok(await mirror.evaluate(svg=>svg.isConnected));
+    await page.locator('#cover-guide').click();
+    await page.getByRole('button',{name:'狼美人',exact:true}).click();
+    assert.equal(await mirror.evaluate(svg=>getComputedStyle(svg.querySelector('.glints')).animationPlayState),'paused');
+    const previous=page.getByRole('button',{name:'上一个角色'});
+    const initial=await previous.boundingBox();
+    await previous.hover();
+    await previous.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+    assert.deepEqual(await previous.boundingBox(),initial);
+    for(const [width,gap] of [[1280,16],[390,10],[320,10]]){
+        await page.setViewportSize({width,height:800});
+        const actual=await page.locator('.gallery .arrows').evaluate(el=>{
+            const [a,b]=[...el.children].map(item=>item.getBoundingClientRect());
+            return [Math.round(b.left-a.right),Math.min(a.width,b.width),Math.min(a.height,b.height)];
+        });
+        assert.ok(actual[0]>=gap && actual[1]>=44 && actual[2]>=44);
+    }
+});

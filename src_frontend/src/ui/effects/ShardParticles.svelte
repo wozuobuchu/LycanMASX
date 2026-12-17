@@ -22,5 +22,15 @@
         30%,70% { opacity:.82; }
         100% { transform:translate(42px,-125px) rotate(calc(var(--angle) + 128deg)); opacity:0; }
     }
+    @media(prefers-reduced-motion:no-preference) and (min-width:701px) {
+        .dust::before,.dust::after {
+            content:''; position:absolute; left:-7vw; top:74%; width:15vw; aspect-ratio:1;
+            clip-path:polygon(0 12%,92% 0,12% 48%,30% 22%); opacity:0;
+            background:linear-gradient(145deg,#ffe9e8,#d91f5659 24%,#97133922 40%);
+            animation:glide 17s infinite ease-out; animation-play-state:var(--motion-state,running);
+        }
+        .dust::after {left:auto; right:-6vw; scale:-1 1; animation-delay:-9s; background:linear-gradient(145deg,#b4f9ff,#47a9c244 22%,transparent 50%);}
+        @keyframes glide {0%,66% {opacity:0;} 78% {opacity:.65;} 100% {transform:translate(5vw,-22vh) rotate(36deg);opacity:0;}}
+    }
     @media(max-width:700px) { i:nth-child(n+13) {display:none} }
 </style>
