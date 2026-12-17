@@ -38,14 +38,23 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     await page.getByRole('button', { name: '注册并进入大厅' }).waitFor();
     assert.equal(page.workers().length, 0);
     const sizes = {};
+    const covers = [...assets].filter(path => path.endsWith('.webp'));
+    assert.equal(covers.length, 2);
+    let portraitBytes = 0;
+    for (const path of covers) {
+        assert.match(path, /^\/assets\/(?:wolf_beauty|mirror_maiden)-[\w-]+\.webp$/);
+        portraitBytes += (await readFile(new URL(path.slice(1), dist))).length;
+        assets.delete(path);
+    }
+    assert.ok(portraitBytes <= 320 * 1024);
     for (const path of assets) {
         // Vite can emit the lobby's shared InfoCells styles alongside the DetailDialog chunk.
-        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog)-[\w-]+\.css|(?:mark|moonridge)-[\w-]+\.svg)$/);
+        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog)-[\w-]+\.css|mark-[\w-]+\.svg)$/);
         sizes[basename(path)] = brotliCompressSync(await readFile(new URL(path.slice(1), dist))).length;
     }
     assert.deepEqual([...new Set(Object.keys(sizes).map(name => extname(name)))].sort(), ['.css', '.js', '.svg']);
     const total = Object.values(sizes).reduce((sum, bytes) => sum + bytes, 0);
-    console.log(JSON.stringify({ browser: 'Edge ' + context.browser().version(), coldLobbyBrotliBytes: sizes, total }));
+    console.log(JSON.stringify({ browser: 'Edge ' + context.browser().version(), coldLobbyBrotliBytes: sizes, total, portraitBytes }));
     assert.ok(total <= 150 * 1024);
     await t.test('registration options and avatar previews work at desktop and phone widths', async () => {
         for (const width of [1280, 320]) {
@@ -126,8 +135,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     const tool = name => rail.getByRole('link', { name, exact: true });
     const mainNav = page.getByRole('navigation', { name: '主导航' });
     const dialog = page.getByRole('dialog');
-    const underline = locator => locator.evaluate(el => getComputedStyle(el).borderBottom);
-    const navUnderline = await underline(mainNav.locator('[aria-current="page"]'));
+    assert.equal(await mainNav.locator('[aria-current="page"]').innerText(), '复盘');
     for (const width of [1920, 1100, 320, 360]) {
         await t.test('nonmodal tool rail at ' + width + 'px', async () => {
             await page.setViewportSize({ width, height: 500 });
@@ -151,8 +159,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                 assert.equal(await dialog.evaluate(el => el.matches(':modal')), false);
                 const close = dialog.getByRole('button', { name: '关闭侧栏' });
                 assert.ok(await close.evaluate(el => el === document.activeElement));
-                assert.equal(await close.evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
-                assert.equal(await underline(tool(panel)), navUnderline);
+                assert.equal(await tool(panel).getAttribute('aria-expanded'),'true');
+                assert.equal(await tool(panel).getAttribute('aria-controls'),'tool-panel');
                 if (panel === '帮助') {
                     const questions = page.getByRole('list', { name: '帮助主题' }).getByRole('listitem');
                     const answers = ['选服注册', '测试联通', 'Esc'];
@@ -430,4 +438,70 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
         } finally { await page.context().setOffline(false); }
     });
+});
+
+test('portrait cover, motion preference and failure fallback in Edge', async t => {
+    const { origin, context } = await openReleaseBrowser(t);
+    const page = await context.newPage();
+    await page.setViewportSize({width:360, height:640});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.goto(origin, {waitUntil:'networkidle'});
+    const urls = await page.locator('.mirror image').evaluateAll(nodes => nodes.map(n => n.href.baseVal));
+    assert.equal(urls.length,2);
+    const sizes = await Promise.all(urls.map(async url => (await readFile(new URL(new URL(url,origin).pathname.slice(1),dist))).length));
+    assert.ok(sizes[0] + sizes[1] <= 160 * 1024);
+    assert.equal(await page.locator('.mirror').evaluate(el => el.getAnimations({subtree:true}).length),0);
+    const guide = page.getByRole('link',{name:'角色图鉴', exact:true});
+    const rail = page.getByRole('navigation',{name:'侧栏工具'});
+    const before = await rail.boundingBox();
+    await guide.press('Enter');
+    await page.getByRole('button',{name:'关闭侧栏'}).waitFor();
+    assert.deepEqual(await rail.boundingBox(),before);
+    await page.getByRole('button',{name:'关闭侧栏'}).click();
+    await page.locator('#cover-guide:focus').waitFor();
+    assert.deepEqual(await rail.boundingBox(),before);
+    await page.route('**/*.webp',route => route.abort());
+    await page.reload();
+    const enter = page.getByRole('button',{name:'进入游戏',exact:true});
+    await enter.evaluate(el => {el.click();el.click();});
+    const server = page.getByLabel('游戏服务器');
+    await server.waitFor();
+    assert.equal(await server.count(),1);
+    await page.getByRole('button',{name:'返回封面'}).click();
+    assert.ok(await enter.evaluate(el=>el === document.activeElement));
+    await enter.press('Enter');
+    assert.ok(await server.evaluate(el=>el === document.activeElement));
+    for (const view of ['lobby','table']) {
+        await page.goto(origin + '/#/' + view);
+        await page.locator('.main-nav [aria-current=page]').waitFor();
+        await page.getByRole('button',{name:'返回封面'}).press('Enter');
+        await page.locator('#enter-game:focus').waitFor();
+        assert.ok(page.url().endsWith('#/login'));
+    }
+});
+
+test('expired automatic login keeps the form and error off the cover', async t => {
+    const { origin, context } = await openReleaseBrowser(t);
+    const page = await context.newPage();
+    const endpoint = origin.replace('http:', 'ws:') + '/ws/game';
+    await page.routeWebSocket(endpoint, socket => {
+        socket.onMessage(data => {
+            const { op, request_id } = JSON.parse(String(data));
+            socket.send(JSON.stringify({op, request_id, ok:false, error:'invalid_credentials'}));
+        });
+        socket.send(JSON.stringify({event:'hello', connection_id:'1', max_message_bytes:8192, max_chat_codepoints:500, max_chat_bytes:2048}));
+    });
+    await page.goto(origin);
+    await page.evaluate(endpoint => {
+        sessionStorage.setItem('lycan:server',endpoint);
+        sessionStorage.setItem('lycan:user:' + endpoint,'123');
+        sessionStorage.setItem(JSON.stringify(['lycan:human',endpoint,'123']),
+            JSON.stringify({user_id:'123',token:'a'.repeat(64),recordingKey:'test'}));
+    }, endpoint);
+    await page.reload();
+    await page.getByText('临时身份已失效，请重新注册',{exact:true}).waitFor();
+    await page.getByLabel('昵称').waitFor();
+    await page.getByRole('button',{name:'返回封面'}).click();
+    await page.locator('#enter-game:focus').waitFor();
+    assert.equal(await page.getByRole('status').count(),0);
 });

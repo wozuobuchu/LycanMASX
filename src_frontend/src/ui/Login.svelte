@@ -4,8 +4,8 @@
     import { serverAddress, storedIdentity } from '../protocol/servers';
     import { Session, reason } from './session.svelte';
     import AvatarPicker from './AvatarPicker.svelte';
-    import ridge from '../../assets/moonridge.svg?no-inline';
-    let {session}: {session: Session} = $props();
+    import SectionTitle from './components/SectionTitle.svelte';
+    let {session, back}: {session: Session; back: () => void} = $props();
     const https = location.protocol === 'https:';
     const configured = import.meta.env.VITE_GAME_WS_URL || (https ? 'wss://' + location.hostname + '/ws/game' : 'ws://127.0.0.1:28471/ws/game');
     function parts(value: string) {
@@ -44,7 +44,10 @@
 </script>
 <section class="login-card">
     <div class="login-copy">
-        <h1>狼人杀</h1>
+        <div class="login-title">
+            <SectionTitle level="h1" title="狼人杀" english="LOGIN"/>
+            <button aria-label="返回封面" title="返回封面" class="close" onclick={back} disabled={session.connecting}>↩</button>
+        </div>
         <form class="game-form" onsubmit={e => {e.preventDefault(); manual = false; if (parsed.url) void session.login(parsed.url, saved ? undefined : {display_name:name, admin:admin || undefined, bot:bot || undefined, avatar});}}>
             <label>游戏服务器<select value={custom ? 'custom' : 'default'} onchange={e => select(e.currentTarget.value === 'custom')}>
                 <option value="default">默认服务器</option><option value="custom">自定义服务器</option></select></label>
@@ -65,20 +68,37 @@
                     </div>
                 </details>
             {/if}
-            <button class="primary" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
+            <button class="primary cut" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
                 {saved ? '恢复登录' : '注册并进入大厅'}</button>
         </form>
         <details class="credentials"><summary>使用已有身份凭据</summary><form class="game-form" onsubmit={e => {e.preventDefault(); restore();}}>
             <label>用户 ID<input bind:value={userId} inputmode="numeric" /></label>
             <label>身份令牌<input type="password" bind:value={token} autocomplete="off" /></label>
-            <button disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>使用凭据登录</button>
+            <button class="cut" disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>使用凭据登录</button>
         </form></details>
     </div>
-    <div class="artwork"><img src={ridge} alt="月光下的狼与松林" width="600" height="322" /></div>
 </section>
 <small class="login-version">{FRONTEND_VERSION}</small>
 
 <style>
+    .login-title {display:flex; align-items:center; justify-content:space-between; gap:4px;}
+    .login-card {
+        width:min(100%,432px); margin:auto; padding:clamp(16px,3vw,32px); border-block:1px solid #6894a5;
+        background:linear-gradient(115deg,#182936ec,#0b141eea 38%,#08131dfa),var(--dots);
+        box-shadow:0 14px 50px #0005; backdrop-filter:blur(18px); position:relative;
+    }
+    .login-card::before, .login-card::after {content:''; position:absolute; inset:-1px auto auto 0; width:52px; height:3px; background:var(--accent);}
+    .login-card::after {inset:auto 0 -1px auto; background:var(--pink);}
+    .login-copy {min-width:0;}
+    .game-form {gap:10px;}
+    .game-form small {font:12px var(--latin); text-align:right; margin-top:-6px;}
+    .game-form .cut {justify-self:stretch; width:100%;}
+    summary {cursor:pointer; color:var(--muted);}
+    summary:hover {color:var(--accent);}
+    @media(prefers-reduced-motion:no-preference) {
+        .login-card {animation:open .36s ease-out;}
+        @keyframes open {from {opacity:0; transform:translateY(10px); clip-path:polygon(20% 0,100% 0,80% 100%,0 100%);} to {clip-path:polygon(0 0,100% 0,100% 100%,0 100%);}}
+    }
     .login-version { margin-top: auto; padding-top: 16px; text-align: center; color: var(--muted); font-size: 12px; }
     .advanced-registration summary { cursor: pointer; color: var(--muted); font-size: 14px; padding-block: 6px; }
     .registration-flags { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-block: 6px; }

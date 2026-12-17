@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
     import mark from '../../assets/mark.svg?no-inline';
+    import MirrorScene from './effects/MirrorScene.svelte';
+    import Cover from './cover/Cover.svelte';
     import Login from './Login.svelte';
     import Directory from './Lobby.svelte';
     import { Session } from './session.svelte';
@@ -13,15 +15,30 @@
     let route = $state(readRoute(location.hash));
     const navigation: View[] = ['lobby', 'table', 'replay'];
     const tools: Panel[] = ['help', 'guide', 'ai'];
+    let entered = $state(false);
     const session = new Session(view => {
+        entered = true;
         location.hash = view === 'table' && route.view !== 'table' ? routeHref('table', undefined, undefined) : viewHref(view);
     });
+    const auth = $derived(!session.online && route.view !== 'replay');
+    const onCover = $derived(auth && route.view === 'login' && !entered);
+    async function showLogin(open: boolean) {
+        entered = open;
+        if (!open && route.view !== 'login') {
+            // A hashchange runs after tick(), so render the cover before restoring focus.
+            route.view = 'login';
+            location.hash = viewHref('login');
+        }
+        await tick();
+        document.querySelector<HTMLElement>(open ? '.login-card select' : '#enter-game')?.focus();
+    }
     const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
     const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
     const roomTools = $derived(session.online && session.bound !== null && route.view !== 'replay');
     let dock: HTMLDivElement;
     let hovered = $state(false), pinned = $state(false);
     let restoreFocus = true;
+    let fromCoverGuide = false;
     const toolsVisible = $derived(!roomTools || hovered || pinned || !!route.panel);
     $effect(() => {
         if (!roomTools) { hovered = false; pinned = false; }
@@ -52,18 +69,29 @@
                 next.view = 'table';
                 history.replaceState(history.state, '', routeHref(next.view, next.panel, next.section));
             }
+            if (next.panel !== previous && next.panel) {
+                fromCoverGuide = next.panel === 'guide' && document.activeElement?.id === 'cover-guide';
+            }
             route = next;
             if (previous && !route.panel) {
                 hovered = pinned = false;
                 await tick();
-                if (restoreFocus) document.getElementById(roomTools ? 'tool-handle' : 'tool-' + previous)?.focus({ preventScroll: true });
+                const trigger = roomTools ? 'tool-handle' : fromCoverGuide && onCover ? 'cover-guide' : 'tool-' + previous;
+                if (restoreFocus) document.getElementById(trigger)?.focus({ preventScroll: true });
+                fromCoverGuide = false;
                 restoreFocus = true;
             }
         };
         window.addEventListener('hashchange', update);
         const endpoint = sessionStorage.getItem('lycan:server');
-        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) void session.login(endpoint);
-        return () => { session.reset(); window.removeEventListener('hashchange', update); };
+        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) {
+            entered = true;
+            void session.login(endpoint);
+        }
+        const visibility = () => document.documentElement.style.setProperty('--motion-state', document.hidden ? 'paused' : 'running');
+        visibility();
+        document.addEventListener('visibilitychange', visibility);
+        return () => { document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
@@ -86,7 +114,10 @@
         <div id="role-emblem-sheet" hidden aria-hidden="true">{@html sheet.default}</div>
     {/await}
 {/if}
-<header class="masthead">
+{#if auth}
+    <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover}/></div>
+{/if}
+<header class="masthead" class:auth>
     <div class="header-inner">
         <a class="brand" href={viewHref(session.online ? 'lobby' : 'login')} aria-label={session.online ? '狼人杀 大厅' : '狼人杀 登录'}><img src={mark} alt="" width="36" height="36" />狼人杀</a>
         <nav class="main-nav" aria-label="主导航">
@@ -96,8 +127,8 @@
         </nav>
     </div>
 </header>
-<main class="shell" class:at-table={activeView === 'table'}>
-    {#if session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
+<main class="shell" class:cover-page={onCover} class:at-table={activeView === 'table'}>
+    {#if !onCover && session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
     {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
     {#if session.pendingRoom}<p role="status">正在恢复房间</p>{/if}
     {#if session.gap}<p class="game-notice">本机录像有缺口</p>{/if}
@@ -108,7 +139,11 @@
     {#if route.view === 'replay'}
         {#await import('./Replay.svelte') then mod}<mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />{/await}
     {:else if !session.online}
-        <Login {session}/>
+        {#if onCover}
+            <Cover enter={() => showLogin(true)}/>
+        {:else}
+            <Login {session} back={() => showLogin(false)}/>
+        {/if}
     {:else if session.bound !== null}
         {#if session.pair}
             {#await import('./GameTable.svelte') then mod}{#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}{/await}

@@ -202,6 +202,7 @@ test('two game servers retain separate identities through refresh and takeover',
     const {context,origin} = await openReleaseBrowser(t);
     const page = await context.newPage();
     await page.goto(origin);
+    await button(page,'进入游戏').click();
     const defaultUrl = await page.locator('.game-form small').first().innerText();
     await forwardSocket(page,defaultUrl,a.url);
     const nameA = '甲服"狐狸';
@@ -224,6 +225,7 @@ test('two game servers retain separate identities through refresh and takeover',
     const other = await context.newPage();
     await forwardSocket(other,defaultUrl,a.url);
     await other.goto(origin);
+    await button(other,'进入游戏').click();
     await other.getByText('使用已有身份凭据',{exact:true}).click();
     await other.getByLabel('用户 ID').fill(id);
     await other.getByLabel('身份令牌',{exact:true}).fill(token);
@@ -275,6 +277,7 @@ test('unreachable address can be corrected and a selected room can close before 
     const {context,origin} = await openReleaseBrowser(t);
     const page = await context.newPage();
     await page.goto(origin);
+    await button(page,'进入游戏').click();
     await page.getByLabel('游戏服务器').selectOption('custom');
     await page.getByLabel('服务器地址').fill('127.0.0.1');
     await page.getByLabel('端口').fill('1');
@@ -920,6 +923,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     const {host,pages,room}=await createTable(context,origin,server.url);
     const admin=await context.newPage();
     await admin.goto(origin);
+    await button(admin,'进入游戏').click();
     await admin.getByLabel('游戏服务器').selectOption('custom');
     await admin.getByLabel('服务器地址').fill('127.0.0.1');
     await admin.getByLabel('端口').fill(new URL(server.url).port);

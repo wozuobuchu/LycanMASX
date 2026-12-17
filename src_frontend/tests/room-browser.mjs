@@ -17,6 +17,7 @@ export async function toggleCardLock(page, role, copy = 1) {
 export async function player(context, origin, endpoint, name, options = {}) {
     const page = await context.newPage();
     await page.goto(origin);
+    await button(page,'进入游戏').click();
     await page.getByLabel('游戏服务器').selectOption('custom');
     await page.getByLabel('服务器地址').fill(new URL(endpoint).hostname);
     await page.getByLabel('端口').fill(new URL(endpoint).port);
