@@ -7,14 +7,15 @@
     import { factions, roleName, seatList, seatName, skillName, sourceName, actions, choices } from './game-labels';
     import GameGlyph from './GameGlyph.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
-    let {pair,turn,toggle,expired}:{pair:Pair;turn:TableTurn;toggle:(a:Action)=>void;expired:boolean}=$props();
+    let {pair,turn,toggle,expired,dealing}:{dealing:boolean;pair:Pair;turn:TableTurn;toggle:(a:Action)=>void;expired:boolean}=$props();
     const hand=$derived(pair.self.current_game);
     const held=$derived(Array.isArray(hand?.skills) ? hand.skills : []);
     const campaign=$derived(turn.tasks.find(a=>a.action==='sheriff_candidacy'));
 </script>
 <section class="personal-sheet" aria-label="个人牌面" data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
     <h2>我的底牌</h2>
-    <div class="personal-art">{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} emblemFallback/>
+    <div class="personal-art" class:dealing={dealing && !!hand}>{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} emblemFallback/>
+        {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
         {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
     <strong>{hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'}</strong>
     <small>{hand ? seatName(hand.seat)+'席　'+(factions[String(hand.faction)] ?? hand.faction)+'阵营' : pair.self.seat===null ? '当前在观战席' : seatName(pair.self.seat)+'席'}</small>
@@ -44,3 +45,13 @@
             {s.decision_id !== undefined ? '邀请 '+s.decision_id : ''}</p>{/each}</details>{/if}
     {/if}
 </section>
+
+<style>
+    img.deal-back {visibility:hidden;}
+    @media(prefers-reduced-motion:no-preference) {
+        .dealing :global(.role-art),img.deal-back {backface-visibility:hidden; animation:face .88s cubic-bezier(.18,.74,.28,1) both;}
+        img.deal-back {visibility:visible; animation-name:back;}
+        @keyframes face {0%,28%{transform:rotateY(-180deg) scale(.76);}100%{transform:rotateY(0) scale(1);}}
+        @keyframes back {0%{transform:translateX(28%) rotate(20deg) scale(.45);opacity:0;}28%{transform:rotateY(0) scale(.76);}100%{transform:rotateY(180deg) scale(1);}}
+    }
+</style>

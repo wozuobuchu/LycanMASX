@@ -6,7 +6,7 @@ import { choices, factions, outcomeNames, phaseNames, roleName, seatList, seatNa
 export type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
     'duel' | 'shot' | 'burst' | 'shield' | 'revote' | 'sweep' | 'return' | 'delay' |
     'ballots' | 'verdict' | 'badge' | 'transfer' | 'discard' | 'end' | 'knowledge';
-export type Bulletin = { text: string; motion: Motion; glyph: Glyph; seats: number[]; role?: RoleId };
+export type Bulletin = { text: string; motion: Motion; glyph: Glyph; seats: number[]; role?: RoleId; votes?: [number,number][] };
 export type Period = 'start' | `night/${number}` | `day/${number}`;
 
 export function periodOf(value: Fields): Period | undefined {
@@ -71,15 +71,20 @@ const catalog: Record<string, Describe> = {
     },
     ballots(m) {
         const affected: unknown[] = [];
+        const votes: [number,number][] = [];
         if (Array.isArray(m.votes)) {
             for (const vote of m.votes) {
                 if (!vote || typeof vote !== 'object') continue;
                 affected.push(vote.seat);
-                if (vote.submission === 'cast') affected.push(vote.target);
+                if (vote.submission === 'cast') {
+                    affected.push(vote.target);
+                    const [from] = seats(vote.seat), [to] = seats(vote.target);
+                    if (from !== undefined && to !== undefined) votes.push([from,to]);
+                }
             }
         }
         const title = (m.kind === 'sheriff' ? '警长' : '放逐') + (m.round === 1 ? '重投' : '投票');
-        return cue(title + ' 公开票型', 'ballots', 'vote', seats(...affected));
+        return {...cue(title + ' 公开票型', 'ballots', 'vote', seats(...affected)), votes};
     },
     crow_votes_added(m) {
         return cue((m.round ? '放逐 PK' : '放逐') + ' 乌鸦加票：' + seat(m.target) + ' 增加 ' + m.extra_votes + ' 票', 'ballots', 'crow_curse', seats(m.target));

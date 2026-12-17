@@ -8,6 +8,7 @@
     import { TableTurn } from './table-turn.svelte';
     import { SeatMarks } from './seat-marks.svelte';
     import { JudgePlayback, type Announcement } from './judge-playback';
+    import BallotLinks from './table/BallotLinks.svelte';
     import TableStatus from './TableStatus.svelte';
     import TableSeat from './TableSeat.svelte';
     import PersonalHand from './PersonalHand.svelte';
@@ -83,9 +84,11 @@
         window.addEventListener('scroll',measure,{passive:true});
         return ()=>{observer.disconnect();window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure);};
     });
-    let drawer=$state<'hand'|'chat'|null>(null), width=$state(1024), unread=$state(0);
+    let drawer=$state<'hand'|'chat'|null>(null), bounds=$state<DOMRectReadOnly>(), unread=$state(0);
     let editing=$state(false), now=$state(performance.now());
-    const compact=$derived(width<900);
+    // Match the container query even at fractional widths, where clientWidth rounds up.
+    const compact=$derived((bounds?.width ?? 1024)<900);
+    const seatAnnouncement=$derived(room.current_game ? announcement : null);
     const seconds=$derived(session.deadline===null ? null : Math.max(0,Math.ceil((session.deadline-now)/1000)));
     const expired=$derived(seconds===0);
     onMount(()=>{const timer=setInterval(()=>now=performance.now(),250);return ()=>clearInterval(timer);});
@@ -98,7 +101,11 @@
             if(!el.matches(':modal')) {el.open=false;el.showModal();}
         } else if(el.open) el.close();
     }
-    $effect(()=>{display(personal,drawer==='hand');display(chatDialog,drawer==='chat');});
+    $effect(()=>{
+        if(!compact) drawer=null;
+        display(personal,drawer==='hand');
+        display(chatDialog,drawer==='chat');
+    });
     $effect(()=>{if(!configurable && editing){editing=false;settings?.close();}});
     function configure(){if(configurable){editing=true;settings.showModal();}}
     function toggleSkill(a:Action){turn.toggleAbility(a);drawer=null;}
@@ -110,7 +117,7 @@
         if(!warning || confirm(warning)) void session.op(op);
     }
 </script>
-<div class="live-table" bind:clientWidth={width} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>
+<div class="live-table" bind:contentRect={bounds} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>
     <header class="table-heading page-heading">
         <div><h1>{name}</h1><InfoCells label="牌桌信息" items={['房间 '+room.room_id,'房主 '+(room.members.find(m=>m.user_id===room.host_id)?.name ?? '待定'),room.members.length+'/16 名成员']}/></div>
         <div class="heading-tools">
@@ -123,7 +130,7 @@
     <div class="table-columns">
         <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
             {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
-            <PersonalHand {pair} {turn} {expired} toggle={toggleSkill}/>
+            <PersonalHand dealing={announcement?.motion==='night' && room.current_game?.night===1} {pair} {turn} {expired} toggle={toggleSkill}/>
             {#if self.current_game}
                 {#key scope}<PrivateKnowledge hand={self.current_game}/>{/key}
             {/if}
@@ -136,8 +143,12 @@
             <div class="roster-play" bind:this={roster}>
             <section class="members" aria-label="房间成员"><h2>房间成员 <small>{room.members.filter(m=>m.seat!==null).length} / {room.player_count} 席</small></h2>
                 <div class="live-board">{#each Array.from({length:room.player_count},(_,i)=>i) as seat}
-                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {marks} {expired} {announcement}/></div>
-                {/each}</div>
+                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/></div>
+                {/each}
+                {#if seatAnnouncement?.stream === 'public' && seatAnnouncement.votes?.length}
+                    {#key seatAnnouncement}<BallotLinks votes={seatAnnouncement.votes}/>{/key}
+                {/if}
+                </div>
                 {#if room.members.some(m=>m.seat===null)}<h3>观战席</h3><div class="watchers">{#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
                     <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
                 {/each}</div>{/if}

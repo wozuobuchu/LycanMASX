@@ -35,6 +35,16 @@ test('live judge banners keep actions available and reveal inspection results on
     await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-night-desktop.png',previews))});
     const roles = await Promise.all(players.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
     const seer = players[roles.indexOf('seer')];
+    await seer.locator('.personal-art.dealing .deal-back').waitFor({state:'attached'});
+    assert.equal(await host.locator('.personal-art .role-art, .deal-back').count(),0);
+    // The container query uses subpixel widths. Opening a drawer must not persist across desktop mode.
+    const table = seer.locator('.live-table');
+    await table.evaluate(el => el.style.width = '899.625px');
+    await button(seer,'我的底牌').click();
+    await seer.locator('.personal-column:modal').waitFor();
+    await table.evaluate(el => el.style.width = '900px');
+    await seer.locator('.personal-column[open]:not(:modal)').waitFor();
+    await table.evaluate(el => el.style.width = '');
     for (const [seat, page] of players.entries()) {
         if (roles[seat] !== 'werewolf') continue;
         const teammate = roles.findIndex((role, other) => role === 'werewolf' && other !== seat);
@@ -45,6 +55,8 @@ test('live judge banners keep actions available and reveal inspection results on
     assert.equal(await seer.locator('.live-board').getByText('互认狼队友',{exact:true}).count(),0);
     const inspect = seer.locator('.turn-card[data-skill="inspect_alignment"]');
     await seer.setViewportSize({width:360,height:740});
+    await button(seer,'我的底牌').waitFor();
+    assert.equal(await seer.locator('.side-sheet[open]').count(),0);
     for (let i=0; i<15 && !await inspect.count(); i++) {
         const previous = await seer.locator('.live-phase').getAttribute('data-window');
         await server.advance();
@@ -73,7 +85,9 @@ test('live judge banners keep actions available and reveal inspection results on
     const text = await secret.locator('strong').innerText();
     const previousKnowledge = seer.locator('.bulletin[data-stream="private"][data-seq="'+await secret.getAttribute('data-seq')+'"]');
     for (const page of [host,seer]) assert.equal(await page.locator('.chat-history').getByText(text,{exact:true}).count(),0);
+    const phase = await seer.locator('.phase-copy').boundingBox();
     const banner = await secret.boundingBox(), timer = await seer.locator('.phase-strip time').boundingBox();
+    assert.ok(phase.y+phase.height <= banner.y);
     assert.ok(banner.x >= 0 && banner.x+banner.width <= 360 && banner.y+banner.height <= timer.y);
     await seer.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-knowledge-mobile.png',previews))});
     await seer.getByRole('link',{name:'复盘',exact:true}).click();
@@ -86,6 +100,45 @@ test('live judge banners keep actions available and reveal inspection results on
     await seer.locator('.fold-body li').filter({hasText:'已提交'}).filter({hasText:selected+' 号'}).waitFor();
     await seer.locator('.fold-body li').filter({hasText:text}).waitFor();
     assert.equal(await previousKnowledge.count(),0);
+    assert.equal(await seer.locator('.deal-back').count(),0);
+    await button(seer,'关闭底牌').click();
+
+    // A single cast across multiple rows should stay clear of card text after a resize.
+    for (let i=0; i<20 && !await host.locator('[data-phase="exile_vote"]').count(); ++i) {
+        const previous = await host.locator('.live-phase').getAttribute('data-window');
+        await server.advance();
+        await host.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,previous);
+    }
+    const voter = players[0];
+    await voter.locator('[data-action="vote"]').waitFor();
+    await voter.locator('[data-target-seat="5"]').click();
+    await button(voter,'确认投票').click();
+    await voter.locator('[data-submit-state="accepted"]').waitFor();
+    assert.equal(await host.locator('.ballot-links').count(),0);
+    await server.advance();
+    await host.locator('.chat-history details').filter({hasText:'放逐投票 公开票型'}).first().waitFor();
+    const trace = host.locator('.ballot-links .trace');
+    for (let n=0; n<30 && !await trace.count(); n++) await host.clock.fastForward(2000);
+    assert.equal(await trace.count(),1);
+    for (const width of [1440,320]) {
+        await host.setViewportSize({width,height:760});
+        await host.waitForFunction(compact => !!document.querySelector('.drawer-tools')===compact,width<900);
+        // Wait for the board's ResizeObserver and Svelte to paint the new path.
+        await host.locator('.live-board').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-votes-'+width+'.png',previews))});
+        assert.ok(await trace.evaluate(path => {
+            const svg = path.ownerSVGElement.getBoundingClientRect();
+            const text = [...document.querySelectorAll('.seat-wrap :is(.seat-body,.face)')].map(el=>el.getBoundingClientRect());
+            const length = path.getTotalLength();
+            for (let i=0; i<=length; i+=3) {
+                const p = path.getPointAtLength(i), x = p.x + svg.x, y = p.y + svg.y;
+                if (text.some(b=>x>=b.left && x<=b.right && y>=b.top && y<=b.bottom)) return false;
+            }
+            return getComputedStyle(path).pointerEvents === 'none';
+        }));
+    }
+    await host.reload();
+    await host.locator('.live-table').waitFor();
+    assert.equal(await trace.count(),0);
 });
 
 
@@ -980,7 +1033,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await button(host,'有新消息 ↓').click();
     const directory=new URL('../build/test-results/',import.meta.url); await mkdir(directory,{recursive:true});
     async function layouts(page,phase) {
-        assert.equal(await page.locator('.phase-panel').getAttribute('data-scene'),phase==='result' ? 'waiting' : phase);
+        assert.equal(await page.locator('.phase-panel').getAttribute('data-scene'),phase);
         if (phase==='night' || phase==='day') assert.match(await page.locator('.phase-panel time').innerText(),/^\d+:\d{2}$/);
         for(const width of [1440,768,320]) {
             await page.setViewportSize({width,height:width===320 ? 720 : 900});
@@ -1153,6 +1206,8 @@ test('sixteen members use the responsive table, private channels and role-specif
     await button(admin,'房间管理').click(); admin.once('dialog',d=>d.accept()); await button(admin,'中止本局').click();
     const result=host.locator('.phase-panel + [data-outcome="administrator_abort"]');
     assert.ok(await result.evaluate(el=>el.open));
+    assert.equal(await result.locator('.role-art').count(),0);
+    assert.equal(await host.locator('.live-board :is(.judge-mark,.ballot-links)').count(),0);
     await result.getByText('管理员中止',{exact:true}).waitFor();
     assert.equal(await host.getByLabel('发言内容').inputValue(),'');
     assert.equal(await host.locator('.chat-history').getByText('仅观战席能阅读').count(),0);

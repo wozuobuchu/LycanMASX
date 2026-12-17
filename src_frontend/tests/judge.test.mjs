@@ -130,6 +130,10 @@ test('the catalog reports only event evidence and preserves private inspection v
     ]});
     assert.equal(ballots.text,'警长重投 公开票型');
     assert.deepEqual(ballots.seats,[0,2,1,3,4]);
+    assert.deepEqual(ballots.votes,[[0,2],[1,2]]);
+    assert.deepEqual(judgeEvent({event:'ballots',votes:[{seat:0,submission:'pending',target:4},
+        {seat:1,submission:'cast',target:null}]}).votes,[]);
+    assert.equal(judgeEvent({event:'crow_votes_added',target:3,extra_votes:1}).votes,undefined);
     assert.equal(judgeEvent({event:'public_skill_used',actor:2,skill:'future_skill'}).motion,'skill');
     assert.equal(judgeEvent({event:'knowledge',target:2,role:'seer'}),undefined);
     assert.equal(privateKnowledge({event:'card_dealt',role:'seer'}),undefined);
