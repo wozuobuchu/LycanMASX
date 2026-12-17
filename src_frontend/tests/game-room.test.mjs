@@ -1032,7 +1032,18 @@ test('sixteen members use the responsive table, private channels and role-specif
     await log.getByText('留在原位',{exact:true}).waitFor({state:'attached'});
     await button(host,'有新消息 ↓').click();
     const directory=new URL('../build/test-results/',import.meta.url); await mkdir(directory,{recursive:true});
+    let valleyLayout;
     async function layouts(page,phase) {
+        const valley = page.locator('.phase-panel .valley');
+        if (phase==='night' || phase==='day') {
+            assert.equal(await valley.evaluate(el=>el.classList.contains('night')),phase==='night');
+            const geometry = await valley.locator('[data-plate="valley"]').evaluate(el=>[...el.querySelectorAll('path,use,g')].map(node=>[
+                node.tagName,node.getAttribute('d'),node.getAttribute('transform'),node.getAttribute('href')?.split('-').at(-1)
+            ]));
+            assert.ok(geometry.length>30);
+            if (valleyLayout) assert.deepEqual(geometry,valleyLayout,'the same town, trees and wolf must survive the day break');
+            valleyLayout=geometry;
+        } else await page.locator('.phase-panel .hall').waitFor({state:'attached'});
         assert.equal(await page.locator('.phase-panel').getAttribute('data-scene'),phase);
         if (phase==='night' || phase==='day') assert.match(await page.locator('.phase-panel time').innerText(),/^\d+:\d{2}$/);
         for(const width of [1440,768,320]) {

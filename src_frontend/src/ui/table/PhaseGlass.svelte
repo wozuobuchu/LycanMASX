@@ -1,9 +1,4 @@
-<script lang="ts">
-    let { image }: { image:string } = $props();
-</script>
-
-<!-- One decoded landscape, echoed through facets on the quiet edges of the field. -->
-<div class="reflection" aria-hidden="true" style:--scene={'url("'+image+'")'}>
+<div class="reflection" aria-hidden="true">
     <i></i>
     <svg viewBox="0 0 760 182" preserveAspectRatio="none">
         <path d="M0 156 125 62 69 182M496 182 760 98 658 182M351 0 286 64 426 0M693 0 635 107 760 44"
@@ -17,9 +12,8 @@
     .reflection, i, svg {position:absolute; inset:0; width:100%; height:100%; pointer-events:none;}
     .reflection {color:var(--phase-color,var(--accent)); opacity:.76; z-index:-1; overflow:hidden;}
     i {
-        background:var(--scene) 71% 42% / cover;
+        background:linear-gradient(138deg,transparent,currentColor 42%,transparent 68%); opacity:.23;
         clip-path:polygon(0 86%,16.45% 34%,9% 100%,65.3% 100%,100% 54%,86.6% 100%,0 100%);
-        opacity:.7;
     }
     .reflection::before {content:''; position:absolute; inset:0; background:linear-gradient(114deg,#92ebff38,transparent 68%,#95c3f83d);
         clip-path:polygon(46% 0,37.6% 35%,56% 0,91.2% 0,83.55% 58.8%,100% 24%,100% 0);}

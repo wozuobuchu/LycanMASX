@@ -100,7 +100,7 @@
 | [头像选择](src/ui/AvatarPicker.svelte) | 普通头像按 UID 自动选取或由玩家指定。勾选 Bot 后可选模型头像，取消勾选保留已选头像。新增头像保持[已保存的编号](src/data/avatars.ts)稳定。 |
 | [房间配置](src/ui/Configuration.svelte)和[配牌](src/ui/TableDeck.svelte) | 目录区分可入座、仅观战和已满。开局前允许编辑，张数超出 4–16 时禁用提交。开局后展示发牌时的配置。 |
 | [牌桌](src/ui/GameTable.svelte)和[座位](src/ui/TableSeat.svelte) | 左侧底牌和私有知识，中间成员与操作，右侧聊天。容器内容宽度小于 900 px 时底牌和聊天改用抽屉。选人不能遮挡身份和席位状态，成员管理入口与选座分开。 |
-| [法官播报](src/ui/judge-events.ts) | 播报覆盖[桌心插画](assets/backgrounds/)，私有消息标明「仅你可见」。动画期间仍可操作新窗口。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
+| [法官播报](src/ui/judge-events.ts) | 播报覆盖[桌心插画](src/ui/scenes/)，私有消息标明「仅你可见」。动画期间仍可操作新窗口。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
 | [行动卡](src/ui/TurnCard.svelte) | 多项待办用横排标签切换，展开时保留仍合法的选择。真人报名后可重新展开改选。区分弃权、放弃、退水和交棒，回执超时时显示核对状态。 |
 | [聊天](src/ui/Chat.svelte) | 各频道独立保存未读数与草稿。多份协作邀请各用一个标签。发言保留发送时的席位，其他成员离房后仍能辨认原消息。 |
 | [AI 管理](src/ui/AiManager.svelte) | 非模态抽屉最宽 680 px。房内优先显示调度名单，低高度时批量操作跟随内容滚动。窄屏从详情返回时焦点回到名单。 |
@@ -120,7 +120,7 @@
 ### 素材与主题维护
 
 - [全局主题](src/ui/app.css)定义颜色、切角、点阵、表单、侧栏与键盘焦点。[栏目标题](src/ui/components/SectionTitle.svelte)提供中英文层次。[牌桌样式](src/ui/table.css)随牌桌按需加载。应用只使用本机字体和打包资源。
-- [场景](assets/backgrounds/)为原创日式动画背景。图鉴与等待区共用 archive.webp，白天与夜晚分别用 day.webp、night.webp。导入前以 ESRGAN 和 L0 组合去噪（esrgan60_l0，强度 0.0018），再用 Sharp 以质量 88 编码 WebP。原稿、去噪中间文件以及生成提示保留于本地 build/mirror-art/，不参与发布。
+- [场景](src/ui/scenes/)采用原创漫画淡彩矢量图。`ValleyScene` 只生成一份山谷与钟楼路径。天光、窗灯、月相与薄雾独立变化，日夜共用坐标系。`ArchiveScene` 在同一座山谷前叠加拱窗、窗光和地面，按视图取景。每个实例独立生成 SVG 引用 ID，多个场景可同时显示。
 - [回归测试](tests/browser.test.mjs)验证首屏包体、离线图鉴、绘制像素、焦点、头像带与失败回退。[实局验证](tests/game-room.test.mjs)覆盖投票连线、发牌、查验权限、低宽度操作和结算。改动后应分别运行 Release 构建、普通测试，并使用本机游戏夹具验证实际对局。
 
 ## 待办

@@ -35,7 +35,8 @@
 .fold-body ol { margin:0; padding-left:20px; }
 .phase-panel { border:1px solid var(--rim); background:var(--paper); overflow:hidden; }
 .landscape { position:relative; isolation:isolate; min-height:clamp(144px,18vh,216px); display:grid; grid-template-columns:minmax(0,1fr); align-items:center; }
-.landscape>img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:68% 48%; z-index:-2; }
+.valley-frame {position:absolute; inset:0; z-index:-2; pointer-events:none; container-type:size;}
+.valley-frame>.valley {left:auto; width:min(100%,302cqh); mask-image:linear-gradient(90deg,transparent,#000 22%);}
 .landscape::after { content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#03101bf2,transparent 80%); }
 .phase-panel.night { color:#e5faff; }
 .night .landscape::after { background:linear-gradient(90deg,#020d20ed,transparent 78%); }
@@ -263,9 +264,9 @@ dialog::backdrop { background:#030810c9; }
         animation:fracture .64s ease-out both;
     }
     @keyframes fracture {to {transform:scale(1.28); opacity:0;}}
-    .landscape:has([data-motion=night])>img {animation:moonrise 1.2s ease-out both;}
-    @keyframes moonrise {from {filter:brightness(.38) saturate(.3);transform:translateY(10px);}}
-    .landscape:has([data-motion=sunrise])>img {animation:dawn 1.3s ease-out both;}
+    .landscape:has([data-motion=night])>.valley-frame {animation:moonrise 1.2s ease-out both;}
+    @keyframes moonrise {from {filter:brightness(.38) saturate(.3);}}
+    .landscape:has([data-motion=sunrise])>.valley-frame {animation:dawn 1.3s ease-out both;}
     @keyframes dawn {from {filter:brightness(.38) saturate(.45);} 45% {filter:brightness(1.5) saturate(1.4);}}
 }
 @media(prefers-reduced-motion:reduce) {

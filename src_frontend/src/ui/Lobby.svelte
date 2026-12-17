@@ -2,7 +2,6 @@
     import { onMount } from 'svelte';
     import SectionTitle from './components/SectionTitle.svelte';
     import ShardParticles from './effects/ShardParticles.svelte';
-    import archive from '../../assets/backgrounds/archive.webp?no-inline';
     import { presetName } from './game-labels';
     import type { Session } from './session.svelte';
     import { isAdminId } from '../protocol/messages';
@@ -18,7 +17,7 @@
         return () => clearInterval(timer);
     });
 </script>
-<div class="live-lobby" style:--archive={'url("'+archive+'")'}>
+<div class="live-lobby">
     <div class="atmosphere" aria-hidden="true"></div>
     <header class="page-heading lobby-heading">
         <SectionTitle title="游戏大厅" level="h1" english="LOBBY"/>
@@ -36,6 +35,11 @@
         <ol aria-label="参赛名单">{#each session.closedGame.players as p}<li>{p.seat} 号　{p.display_name}</li>{/each}</ol>
     </details>{/if}
     <section class="room-card">
+        {#await import('./scenes/ArchiveScene.svelte') then scene}
+            <scene.default view="lobby"/>
+        {:catch}
+            <!-- The room directory stays usable if the optional illustration cannot be loaded. -->
+        {/await}
         <ShardParticles/>
         <svg viewBox="0 0 1100 300" preserveAspectRatio="none" aria-hidden="true">
             <path fill="#b6f8ff18" d="M577 0 185 300H42L306 126ZM801 300 932 0h168v130L949 300Z"/>
@@ -88,15 +92,16 @@
     .room-status[data-status="playing"] { color: #ffc29b; }
     .atmosphere {
         position:fixed; inset:0; z-index:-1; pointer-events:none;
-        background:linear-gradient(160deg,#061320d6,#050b10f9 88%),var(--archive) center / cover;
+        background:radial-gradient(ellipse at 75% 10%,#19283b,#050b10 75%);
     }
     .lobby-heading {display:flex; flex-wrap:wrap; align-items:center; gap:16px 34px; margin-bottom:20px;}
     .player-identity {margin-inline-start:auto;}
     .player-identity strong {font-size:18px;}
     .room-card {position:relative; isolation:isolate; min-height:clamp(198px,30dvh,360px); padding:clamp(18px,3vw,42px);
-        background:linear-gradient(100deg,#02101af7,#07101fb8 30%,transparent 72%),var(--archive) center 47% / cover;
+        background:#071220;
         border:1px solid #58758b; clip-path:polygon(0 0,100% 0,100% calc(100% - 28px),calc(100% - 28px) 100%,0 100%);
     }
+    .room-card::before {content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(100deg,#02101af7,#07101fb8 30%,transparent 72%);}
     .room-card > svg {position:absolute; z-index:-1; width:100%; height:100%; pointer-events:none;}
     .room-copy {position:relative; display:grid; gap:10px; padding:0; text-shadow:0 2px 5px #001122;}
     .room-copy h2 {font-weight:700; font-size:clamp(26px,3vw,40px);}
@@ -114,7 +119,6 @@
     @media(max-width:780px) {
         .lobby-heading {display:grid;gap:10px;}
         .player-identity {margin:0;}
-        .room-card {background-position:66% center;}
         .room-copy {background:#03091056; padding:12px; margin:-10px;}
         .room-copy p {font-size:13px;}
         .game-bar {gap:6px;}

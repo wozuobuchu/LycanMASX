@@ -1,7 +1,6 @@
 <script lang="ts">
-    import dayScene from '../../assets/backgrounds/day.webp?no-inline';
-    import nightScene from '../../assets/backgrounds/night.webp?no-inline';
-    import archive from '../../assets/backgrounds/archive.webp?no-inline';
+    import ValleyScene from './scenes/ValleyScene.svelte';
+    import ArchiveScene from './scenes/ArchiveScene.svelte';
     import type { Pair } from '../protocol/messages';
     import type { Session } from './session.svelte';
     import { phaseNames, nightNames, seatName, seatList } from './game-labels';
@@ -16,13 +15,14 @@
     const night=$derived(board && periodOf(board)?.startsWith('night/'));
     const result = $derived(!board && room.last_result?.outcome);
     const scene=$derived(result ? 'result' : !board ? 'waiting' : night ? 'night' : 'day');
-    const image=$derived(scene==='waiting' || scene==='result' ? archive : night ? nightScene : dayScene);
     const ready=$derived(room.members.filter(m=>m.seat!==null && m.ready && m.online).length);
     const missing=$derived(room.start_requirements);
     const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
 </script>
 <section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
-    <div class="landscape"><img src={image} alt=""/><PhaseGlass {image}/>
+    <div class="landscape">
+        {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
+        <PhaseGlass/>
         <div class="phase-copy"><small>{result ? '对局结算' : !board ? '准备阶段' : night ? '第 '+board.night+' 夜' : '第 '+board.day+' 天'}</small>
         <h2>{result ? '等待下一局' : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
         {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}</div>
