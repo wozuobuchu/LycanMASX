@@ -8,20 +8,20 @@
     import { TableTurn } from './table-turn.svelte';
     import { SeatMarks } from './seat-marks.svelte';
     import { JudgePlayback, type Announcement } from './judge-playback';
-    import BallotLinks from './table/BallotLinks.svelte';
+    import MirrorCourt from './table/MirrorCourt.svelte';
+    import PlayerDock from './table/PlayerDock.svelte';
     import TableStatus from './TableStatus.svelte';
     import TableSeat from './TableSeat.svelte';
     import PersonalHand from './PersonalHand.svelte';
     import PrivateKnowledge from './PrivateKnowledge.svelte';
     import LastResult from './LastResult.svelte';
-    import TurnCard from './TurnCard.svelte';
-    import ActionReceipt from './ActionReceipt.svelte';
     import Configuration from './Configuration.svelte';
     import TableDeck from './TableDeck.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import InfoCells from './InfoCells.svelte';
     import Chat from './Chat.svelte';
     import './table.css';
+    import './table/court.css';
 
     let {session, pair}: {session:Session; pair:Pair} = $props();
     const room=$derived(pair.room), self=$derived(pair.self);
@@ -88,7 +88,8 @@
     let editing=$state(false), now=$state(performance.now());
     // Match the container query even at fractional widths, where clientWidth rounds up.
     const compact=$derived((bounds?.width ?? 1024)<900);
-    const seatAnnouncement=$derived(room.current_game ? announcement : null);
+    const publicNotice=$derived(announcement?.stream==='public' ? announcement : null);
+    const seatAnnouncement=$derived(room.current_game ? publicNotice : null);
     const seconds=$derived(session.deadline===null ? null : Math.max(0,Math.ceil((session.deadline-now)/1000)));
     const expired=$derived(seconds===0);
     onMount(()=>{const timer=setInterval(()=>now=performance.now(),250);return ()=>clearInterval(timer);});
@@ -128,34 +129,41 @@
         {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
     </header>
     <div class="table-columns">
-        <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
-            {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
-            <PersonalHand dealing={announcement?.motion==='night' && room.current_game?.night===1} {pair} {turn} {expired} toggle={toggleSkill}/>
-            {#if self.current_game}
-                {#key scope}<PrivateKnowledge hand={self.current_game}/>{/key}
-            {/if}
-        </dialog>
         <div class="table-center">
-            <TableStatus {lock} {pair} {session} {seconds} {announcement}/>
             {#if !room.current_game && room.last_result}
                 {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
             {/if}
             <div class="roster-play" bind:this={roster}>
-            <section class="members" aria-label="房间成员"><h2>房间成员 <small>{room.members.filter(m=>m.seat!==null).length} / {room.player_count} 席</small></h2>
-                <div class="live-board">{#each Array.from({length:room.player_count},(_,i)=>i) as seat}
-                    <div class="seat-wrap"><TableSeat number={seat} member={room.members.find(m=>m.seat===seat)} player={room.current_game?.participants.find(p=>p.seat===seat)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/></div>
-                {/each}
-                {#if seatAnnouncement?.stream === 'public' && seatAnnouncement.votes?.length}
-                    {#key seatAnnouncement}<BallotLinks votes={seatAnnouncement.votes}/>{/key}
-                {/if}
-                </div>
-                {#if room.members.some(m=>m.seat===null)}<h3>观战席</h3><div class="watchers">{#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
-                    <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
-                {/each}</div>{/if}
-            </section>
-            {#if turn.active}<div class="turn-slot"><TurnCard {turn} {session} {expired} {openChat}/></div>{/if}
+                <MirrorCourt count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
+                    {#snippet mirror()}
+                        <TableStatus {lock} {pair} {session} {seconds} announcement={publicNotice}/>
+                    {/snippet}
+                    {#snippet seat(index)}
+                        <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/>
+                    {/snippet}
+                    {#snippet observers()}
+                        {#if room.members.some(m=>m.seat===null)}
+                            <h3>观战席</h3>
+                            <div class="watchers">
+                                {#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
+                                    <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
+                                {/each}
+                            </div>
+                        {/if}
+                    {/snippet}
+                </MirrorCourt>
+                <PlayerDock {turn} {session} {expired} {openChat} notice={room.current_game ? announcement : null}>
+                    {#snippet hand()}
+                        <dialog class="personal-column side-sheet" aria-label="我的底牌" bind:this={personal} oncancel={()=>drawer=null}>
+                            {#if compact}<button class="dismiss icon-button" aria-label="关闭底牌" onclick={()=>drawer=null}><GameGlyph name="close"/></button>{/if}
+                            <PersonalHand dealing={announcement?.motion==='night' && room.current_game?.night===1} {pair} {turn} {expired} toggle={toggleSkill}/>
+                            {#if self.current_game}
+                                {#key scope}<PrivateKnowledge hand={self.current_game}/>{/key}
+                            {/if}
+                        </dialog>
+                    {/snippet}
+                </PlayerDock>
             </div>
-            <ActionReceipt {session}/>
         </div>
         <dialog class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
             {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={!compact || drawer==='chat'} onClose={compact ? ()=>drawer=null : undefined} bind:unread/>{/key}

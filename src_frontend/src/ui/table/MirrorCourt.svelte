@@ -1,0 +1,32 @@
+<script lang="ts">
+    import type { Snippet } from 'svelte';
+    import type { Announcement } from '../judge-playback';
+    import BallotLinks from './BallotLinks.svelte';
+
+    let { count, seated, announcement, mirror, seat, observers }: {
+        count:number; seated:number; announcement:Announcement|null; mirror:Snippet;
+        seat:Snippet<[number]>; observers:Snippet;
+    } = $props();
+    const split = $derived(Math.ceil(count / 2));
+</script>
+
+<section class="members" class:crowded={count>8} aria-label="房间成员">
+    <h2>房间成员 <small>{seated} / {count} 席</small></h2>
+    <div class="dais">{@render mirror()}</div>
+    <div class="roster-list">
+        <div class="live-board">
+            {#each [0,1] as side}
+                <div class="wing" class:east={side===1}>
+                    {#each Array(side ? count-split : split) as _,i}
+                        {@const n = side*split+i}
+                        <div class="seat-wrap" data-place={n}>{@render seat(n)}</div>
+                    {/each}
+                </div>
+            {/each}
+            {#if announcement?.stream==='public' && announcement.votes?.length}
+                {#key announcement}<BallotLinks votes={announcement.votes}/>{/key}
+            {/if}
+        </div>
+        {@render observers()}
+    </div>
+</section>

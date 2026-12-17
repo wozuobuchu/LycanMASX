@@ -6,20 +6,26 @@
     import { turnLabel } from './table-turn.svelte';
     import { factions, roleName, seatList, seatName, skillName, sourceName, actions, choices } from './game-labels';
     import GameGlyph from './GameGlyph.svelte';
+    import SectionTitle from './components/SectionTitle.svelte';
+    import { roleTone, eyes } from './guide/palette';
     import RoleCardArt from './RoleCardArt.svelte';
     let {pair,turn,toggle,expired,dealing}:{dealing:boolean;pair:Pair;turn:TableTurn;toggle:(a:Action)=>void;expired:boolean}=$props();
     const hand=$derived(pair.self.current_game);
+    const known=$derived(hand && Object.hasOwn(roles,hand.role) ? hand.role as RoleId : undefined);
+    const focus=$derived(known && eyes[known.replace(/^awakened_/,'') as RoleId]);
     const held=$derived(Array.isArray(hand?.skills) ? hand.skills : []);
     const campaign=$derived(turn.tasks.find(a=>a.action==='sheriff_candidacy'));
 </script>
-<section class="personal-sheet" aria-label="个人牌面" data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
+<section class="personal-sheet" aria-label="个人牌面" style:--tint={known ? roleTone[known] : undefined} style:--gaze={focus ? focus[1]+'%' : '35%'} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
     <h2>我的底牌</h2>
-    <div class="personal-art" class:dealing={dealing && !!hand}>{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} emblemFallback/>
+    <div class="personal-art" class:dealing={dealing && !!hand}>{#if hand && Object.hasOwn(roles,hand.role)}<RoleCardArt role={hand.role as RoleId} bust emblemFallback/>
         {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
         {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
-    <strong>{hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'}</strong>
+    <div class="identity-copy">
+    <SectionTitle title={hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'} english={hand ? 'ROLE' : 'TABLE'} level="h3"/>
     <small>{hand ? seatName(hand.seat)+'席　'+(factions[String(hand.faction)] ?? hand.faction)+'阵营' : pair.self.seat===null ? '当前在观战席' : seatName(pair.self.seat)+'席'}</small>
     {#if hand?.dealt_role && hand.dealt_role!==hand.role}<small>初始身份　{roleName(hand.dealt_role)}</small>{/if}
+    </div>
     {#if hand}
         <section class="personal-tools"><h3>我的行动</h3>
             {#each held as s}

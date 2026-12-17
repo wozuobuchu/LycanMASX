@@ -42,12 +42,13 @@
         void session.perform(op+'/'+target_id,(c,progress)=>session.roomWrite(c,op,{target_id},progress));
     }
 </script>
-<article class="seat" class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+<article class="seat" class:own={self} class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
     {#if announcement && number!==null && announcement.seats.includes(number)}
         {#key announcement}<span aria-hidden="true" class="judge-mark" data-motion={announcement.motion}
             class:receiver={announcement.motion==='transfer' && announcement.seats[1]===number}></span>{/key}
     {/if}
     <div class="seat-head"><b>{number===null ? '观战' : String(number).padStart(2,'0')+' 席'}</b>
+        {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label="警长" title="警长" role="img">✧</span>{/if}
         {#if mark}
             <span class="seat-mark" role="img" aria-label={'我的标记：'+mark.label} title={'我的标记：'+mark.label}><IdentityStamp {mark} compact/></span>
         {/if}

@@ -4,6 +4,7 @@
     import type { Pair } from '../protocol/messages';
     import type { Session } from './session.svelte';
     import { phaseNames, nightNames, seatName, seatList } from './game-labels';
+    import CelestialMirror from './table/CelestialMirror.svelte';
     import PhaseGlass from './table/PhaseGlass.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import JudgeBanner from './JudgeBanner.svelte';
@@ -16,23 +17,36 @@
     const result = $derived(!board && room.last_result?.outcome);
     const scene=$derived(result ? 'result' : !board ? 'waiting' : night ? 'night' : 'day');
     const ready=$derived(room.members.filter(m=>m.seat!==null && m.ready && m.online).length);
+    const lights=$derived(Array.from({length:room.player_count},(_,seat)=>room.members.some(m=>m.seat===seat && m.ready && m.online)));
+    let windowId=$state<string>();
+    let duration=$state(0);
+    $effect(()=>{
+        if (windowId!==board?.window_id) {
+            windowId=board?.window_id;
+            duration=seconds ?? 0;
+        } else if (seconds!==null && seconds>duration) duration=seconds;
+    });
     const missing=$derived(room.start_requirements);
     const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
 </script>
 <section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
     <div class="landscape">
-        {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
-        <PhaseGlass/>
+        <div class="lens">
+            {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
+            <PhaseGlass/>
+        </div>
+        <CelestialMirror ready={lights} {duration} {seconds} night={!!night}/>
         <div class="phase-copy"><small>{result ? '对局结算' : !board ? '准备阶段' : night ? '第 '+board.night+' 夜' : '第 '+board.day+' 天'}</small>
         <h2>{result ? '等待下一局' : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
-        {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}</div>
+        {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}
+            {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
+        </div>
         <JudgeBanner item={announcement}/>
     </div>
     <div class="phase-strip">{#if board}
         <span>警徽　{board.badge_discarded ? '已销毁' : seatName(board.sheriff)}</span>
         {#if typeof board.bear_roared === 'boolean'}<span>最近黎明　{board.bear_roared ? '听到了熊的咆哮' : '未听到熊的咆哮'}</span>{/if}
         {#if board.speech}<span>发言　{seatName(board.speech.current)}　下一席 {seatName(board.speech.next)}</span>{/if}
-        {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
     {:else}<span>已准备　<b>{ready} / {room.player_count}</b></span>{#if missing && !missing.satisfied}<details><summary>开局条件</summary><div>{#each Object.entries(conditions) as [key,label]}
         {@const seats=missing[key as keyof typeof conditions]}{#if seats.length}<p>{label}　{seatList(seats)}</p>{/if}{/each}</div></details>{/if}{/if}</div>
     {#if board?.vote || board?.speech || board?.candidates?.length}<div class="phase-details">

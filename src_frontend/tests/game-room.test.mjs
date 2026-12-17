@@ -80,16 +80,18 @@ test('live judge banners keep actions available and reveal inspection results on
     await secret.waitFor();
     assert.match(await secret.innerText(),/仅你可见/);
     assert.ok((await secret.innerText()).includes(selected+' 号'));
-    assert.equal(await seer.locator('.judge-mark[data-motion="knowledge"]').count(),1);
+    assert.equal(await seer.locator('.judge-mark[data-motion="knowledge"]').count(),0);
+    assert.equal(await seer.locator('.members [data-stream="private"]').count(),0);
+    assert.equal(await seer.locator('.player-dock .personal-notice .bulletin[data-motion="knowledge"]').count(),1);
     assert.equal(await host.locator('.bulletin[data-stream="private"]').count(),0);
     const text = await secret.locator('strong').innerText();
     const previousKnowledge = seer.locator('.bulletin[data-stream="private"][data-seq="'+await secret.getAttribute('data-seq')+'"]');
     for (const page of [host,seer]) assert.equal(await page.locator('.chat-history').getByText(text,{exact:true}).count(),0);
     const phase = await seer.locator('.phase-copy').boundingBox();
-    const banner = await secret.boundingBox(), timer = await seer.locator('.phase-strip time').boundingBox();
+    const banner = await secret.boundingBox(), timer = await seer.locator('.phase-copy time').boundingBox();
     assert.ok(phase.y+phase.height <= banner.y);
-    assert.ok(banner.x >= 0 && banner.x+banner.width <= 360 && banner.y+banner.height <= timer.y);
-    await seer.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-knowledge-mobile.png',previews))});
+    assert.ok(banner.x >= 0 && banner.x+banner.width <= 360 && timer.y+timer.height <= banner.y);
+    await seer.locator('.personal-notice').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-knowledge-mobile.png',previews))});
     await seer.getByRole('link',{name:'复盘',exact:true}).click();
     await seer.getByRole('link',{name:'返回牌桌',exact:true}).click();
     await seer.locator('.live-table').waitFor();
@@ -954,14 +956,31 @@ test('sixteen occupied playing seats remain selectable at all table widths', {ti
     const card=page.locator('[data-skill="choose_idol"]'), target=page.locator('[data-target-seat]').last();
     assert.equal(await page.locator('.live-board .seat:not(.vacant)').count(),16);
     assert.equal(await page.locator('.watcher').count(),0);
-    for(const width of [1440,768,320]) {
-        await page.setViewportSize({width,height:800});
+    for(const [width,height] of [[1440,800],[1100,800],[768,800],[320,800],[320,568]]) {
+        await page.setViewportSize({width,height});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        const places=await page.locator('.live-board .seat-wrap').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.place)));
+        assert.deepEqual(places,Array.from({length:16},(_,i)=>i));
+        if(width>=1100) {
+            const [west,east]=await page.locator('.wing').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
+            const dial=await page.locator('.astrolabe').boundingBox();
+            assert.ok(west.right <= dial.x && east.left >= dial.x+dial.width);
+        }
         await page.waitForFunction(compact=>!!document.querySelector('.drawer-tools')===compact,width<900);
         const gear=button(page,'配牌与房规');
         const hit=await gear.boundingBox(), icon=await gear.locator('svg').boundingBox();
         assert.ok(hit.width>=44 && hit.height>=44);
         assert.deepEqual([icon.width,icon.height],[20,20]);
         await target.click(); assert.ok(await card.locator('[data-accept]').isEnabled());
+        assert.ok(await page.locator('.seat-wrap .face').evaluateAll(labels=>labels.every(label=>
+            label.getBoundingClientRect().bottom <= label.closest('.seat').getBoundingClientRect().bottom+1
+        )), 'a role label falls through the seat into the row gap');
+        const accept=await card.locator('[data-accept]').boundingBox();
+        assert.ok(accept.y>=0 && accept.y+accept.height<=height+1,'confirmation is clipped at '+width+'×'+height);
+        if(width<900) {
+            const list=await page.locator('.roster-list').boundingBox();
+            assert.ok(list.height>=100 && list.y+list.height<=(await card.boundingBox()).y+1,'action card covers scrollable seats');
+        }
         await target.click(); assert.ok(await card.locator('[data-accept]').isDisabled());
         const roster=await page.locator('.members').boundingBox(), turn=await card.boundingBox();
         assert.ok(turn.y+turn.height<=roster.y+1 || roster.y+roster.height<=turn.y+1);
@@ -1215,7 +1234,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await notices.filter({hasText:longName+' 已被移出'}).waitFor();
     await spectator.click();
     await button(admin,'房间管理').click(); admin.once('dialog',d=>d.accept()); await button(admin,'中止本局').click();
-    const result=host.locator('.phase-panel + [data-outcome="administrator_abort"]');
+    const result=host.locator('.table-center > [data-outcome="administrator_abort"]');
     assert.ok(await result.evaluate(el=>el.open));
     assert.equal(await result.locator('.role-art').count(),0);
     assert.equal(await host.locator('.live-board :is(.judge-mark,.ballot-links)').count(),0);

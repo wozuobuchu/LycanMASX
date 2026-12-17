@@ -48,8 +48,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     }
     assert.ok(portraitBytes <= 320 * 1024);
     for (const path of assets) {
-        // Vite can emit the lobby's shared InfoCells styles alongside the DetailDialog chunk.
-        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog)-[\w-]+\.css|mark-[\w-]+\.svg)$/);
+        // The login, gallery and court share SectionTitle. Count its extracted CSS in the cold budget.
+        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog|SectionTitle)-[\w-]+\.css|mark-[\w-]+\.svg)$/);
         sizes[basename(path)] = brotliCompressSync(await readFile(new URL(path.slice(1), dist))).length;
     }
     assert.deepEqual([...new Set(Object.keys(sizes).map(name => extname(name)))].sort(), ['.css', '.js', '.svg']);

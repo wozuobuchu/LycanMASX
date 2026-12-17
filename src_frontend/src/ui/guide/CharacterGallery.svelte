@@ -100,7 +100,7 @@
     button.close {width:64px; height:64px; margin-top:-24px;}
     .close:focus-visible {outline-offset:-4px;}
     .close::before {content:''; width:25px; border-top:3px solid currentColor; transform:skew(-26deg);}
-    .folio {flex:1; min-height:0; margin:0 10px var(--bottom) 49%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;}
+    .folio {touch-action:pan-y pinch-zoom; flex:1; min-height:0; margin:0 10px var(--bottom) 49%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;}
     .folio:focus-visible {outline-offset:-2px;}
     .lore { padding:0 var(--side) 8px; overflow-wrap:anywhere; }
     .navigator {

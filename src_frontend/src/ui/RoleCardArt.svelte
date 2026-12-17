@@ -5,6 +5,9 @@
     const previews = import.meta.glob<string>('../../assets/roles/*.{png,webp}', {
         eager: true, query: '?w=160&format=webp&quality=85', import: 'default',
     });
+    const portraitsHD = import.meta.glob<string>('../../assets/roles/*.{png,webp}', {
+        eager: true, query: '?w=384&format=webp&quality=85', import: 'default',
+    });
     function sourceFile(role:string) {
         const original = role.replace(/^awakened_/, '');
         return ['png', 'svg', 'webp'].map(ext => '../../assets/roles/' + original + '.' + ext).find(path => portraits[path]);
@@ -19,12 +22,14 @@
     import type { RoleId } from '../data/catalog';
     import RoleEmblem from './RoleEmblem.svelte';
 
-    let { role, detail = false, stage = false, emblemFallback = false }: { role: RoleId; detail?: boolean; stage?: boolean; emblemFallback?: boolean } = $props();
+    let { role, bust = false, detail = false, stage = false, emblemFallback = false }: { role: RoleId; bust?: boolean; detail?: boolean; stage?: boolean; emblemFallback?: boolean } = $props();
     let portraitRole = $derived(role.replace(/^awakened_/, ''));
     let file = $derived(sourceFile(role));
     let portrait = $derived(file && portraits[file]);
     let preview = $derived(previewsFor(role));
     let failed = $state<string>();
+    let lowRes = $state<string>();
+    const bustUrl = $derived(bust && file && lowRes !== file ? portraitsHD[file] : undefined);
     let loaded = $state<string>();
     let detailPortrait = $derived(loaded === portrait ? portrait : preview);
 
@@ -51,7 +56,7 @@
 
 <!-- Paint the enlarged transparent portrait with its backing to avoid diagonal seams on reopen. -->
 <span class="role-art" class:stage-art={stage} class:missing={!preview || (failed === preview && loaded !== portrait)} aria-hidden="true" style:--detail-portrait={detail && detailPortrait ? `url("${detailPortrait}")` : undefined}>
-    {#if preview && failed !== preview && !detail}<img src={preview} onerror={e=>failed = e.currentTarget.getAttribute('src') ?? undefined} alt="" decoding="async" width="64" height="96" />{/if}
+    {#if preview && failed !== preview && !detail}<img src={bustUrl ?? preview} onerror={() => { if (bustUrl) lowRes = file; else failed = preview; }} alt="" decoding="async" width="64" height="96" />{/if}
     {#if detail}
         <span class="seal">
             {#if stage && (!preview || (failed === preview && loaded !== portrait))}
