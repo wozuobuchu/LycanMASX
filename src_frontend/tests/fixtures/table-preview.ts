@@ -1,5 +1,5 @@
 import type { Avatar, Scene } from '../../src/data/game-art';
-import type { GameTemplate } from '../../src/data/templates';
+import type { GameTemplate } from '../../src/data/catalog.ts';
 
 // Two stills from the same seat's view. Unrevealed opponent roles are absent.
 export const players = [

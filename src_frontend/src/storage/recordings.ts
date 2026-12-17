@@ -298,6 +298,15 @@ export class Recordings {
         await this.transaction(game, ['decisions'], async (tx,id) => {
             const store = tx.objectStore('decisions');
             const path = [id,stream,...key];
+            // A rehosted note tail knows the step results but not the original prompt or usage.
+            // Merge in the transaction so journal replay preserves the same model record too.
+            if (replace && entry.kind === 'restored') {
+                const original = await result(store.get(path));
+                if (original) {
+                    const {outcome,steps,priorFailures,failures} = entry;
+                    entry = {...original,outcome,steps,priorFailures,failures};
+                }
+            }
             await result(replace ? store.put(entry,path) : store.add(entry,path));
         });
         try {

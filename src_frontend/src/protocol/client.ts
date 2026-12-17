@@ -55,9 +55,12 @@ export class GameClient {
     }
 
     get historyPending() {
-        return this.waitingForSync || !!this.announcedWindow ||
+        return this.waitingForSync || this.windowChanging ||
             (this.feed?.pair != null && BigInt(this.feed.pair.room.version) < this.expectedBoardVersion);
     }
+
+    /** A newer window has been announced but its paired permissions have not arrived yet. */
+    get windowChanging() { return !!this.announcedWindow; }
 
     private expectBoard(version: unknown) {
         if (isId(version) && BigInt(version) > this.expectedBoardVersion) this.expectedBoardVersion = BigInt(version);

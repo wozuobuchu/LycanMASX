@@ -1,0 +1,102 @@
+// Build input only. The browser gets the same dictionaries for the guide, table and AI.
+import { roleText, skillText, presetNames } from '../src/data/catalog-text.ts';
+import { badgeExplosion } from '../src/data/sheriff-badge.ts';
+
+const factions = { 1: '好人', 2: '狼人', 3: '咒狐' };
+const groups = { villager: '平民', deity: '神职', werewolf: '狼人', independent: '独立' };
+const nights = {
+    guard: '保护', wolves: '团队狼刀', seer: '查验', witch: '药剂', fear: '封锁', devour: '吞噬',
+    exchange: '换位', redirect: '反射', modifiers: '增幅／削弱', idol: '崇拜', copy: '模仿', grant: '授予',
+    transfer: '狼王爪转移', dream: '摄梦', bindings: '绑定', extra_attack: '额外袭击', hunt: '狩猎', mist: '迷雾',
+};
+const passive = {
+    night_start: '入夜', dawn: '黎明', before_elimination: '实际出局前', investigated_or_poisoned: '受到查验或毒药',
+    exile_report: '入夜查上次放逐', self_destruction: '自爆生效',
+};
+const decisions = { death_skill: '死亡技能', before_exile: '放逐前', after_vote: '投票后', alchemy: '炼金救援' };
+const speeches = { sheriff_speech: '警上', day_speech: '普通', tie_speech: 'PK' };
+
+function timing({ trigger, night, windows }) {
+    if (night === undefined && windows === undefined && Object.hasOwn(passive, trigger))
+        return { kind: 'passive', when: passive[trigger], trigger: '自动触发' };
+    if (trigger === 'active' && windows === undefined && Object.hasOwn(nights, night))
+        return { kind: 'night', when: nights[night], trigger: '主动技能' };
+    if (trigger === 'active' && night === undefined && Array.isArray(windows)) {
+        if (windows.length && windows.every(id => Object.hasOwn(speeches, id)))
+            return { kind: 'speech', when: windows.map(id => speeches[id]).join('／') + ' 发言', trigger: '主动技能' };
+        if (windows.length === 1 && Object.hasOwn(decisions, windows[0]))
+            return { kind: 'decision', when: decisions[windows[0]] + ' `' + windows[0] + '`', trigger: '决策响应' };
+    }
+    throw new Error('Unknown skill window ' + JSON.stringify({ trigger, night, windows }));
+}
+
+function matchingKeys(section, rules, labels) {
+    for (const key of Object.keys(rules)) {
+        if (!Object.hasOwn(labels, key)) throw new Error('Missing ' + section + ' text for ' + key);
+    }
+    for (const key of Object.keys(labels)) {
+        if (!Object.hasOwn(rules, key)) throw new Error('Unknown ' + section + ' key ' + key);
+    }
+}
+
+function symbols(svg) {
+    const tags = svg.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<symbol(?=\s)[^>]*?\sid\s*=\s*(["'])([^"']+)\1/g);
+    return new Set(Array.from(tags, match => match[2]));
+}
+
+export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, presetNames }) {
+    matchingKeys('role', rules.roles, text.roleText);
+    matchingKeys('skill', rules.skills, text.skillText);
+    matchingKeys('preset', rules.presets, text.presetNames);
+    const emblems = symbols(cards);
+    const icons = symbols(glyphs);
+    const roles = {}, skills = {}, templates = {}, times = {};
+    const speechSkills = [], randomTargetSkills = [], skillGlyphs = [];
+    for (const [id, {name, effect}] of Object.entries(text.skillText)) {
+        const skill = rules.skills[id];
+        if (!name.trim() || !effect.trim()) throw new Error('Incomplete skill text for ' + id);
+        if (!Number.isInteger(skill.priority) ||
+            (skill.uses !== undefined && (!Number.isInteger(skill.uses) || skill.uses < 1)) ||
+            (skill.randomTarget !== undefined && typeof skill.randomTarget !== 'boolean'))
+            throw new Error('Invalid skill definition for ' + id);
+        const time = times[id] = timing(skill);
+        skills[id] = { name, trigger: time.trigger, effect };
+        if (time.kind === 'speech') speechSkills.push(id);
+        if (skill.randomTarget) randomTargetSkills.push(id);
+        if (icons.has(id)) skillGlyphs.push(id);
+    }
+    for (const [id, {name, summary, play}] of Object.entries(text.roleText)) {
+        const {faction, native, copied, group} = rules.roles[id];
+        if (!name.trim() || !summary.trim() || !play.trim()) throw new Error('Incomplete role text for ' + id);
+        if (!emblems.has(id)) throw new Error('Missing role emblem in cards.svg for ' + id);
+        if (!Number.isInteger(faction) || !Object.hasOwn(factions, faction) || !Object.hasOwn(groups, group))
+            throw new Error('Unknown faction or victory group for ' + id);
+        if (!Array.isArray(native) || !Array.isArray(copied)) throw new Error('Invalid skill lists for ' + id);
+        for (const key of [...native, ...copied])
+            if (!Object.hasOwn(skills, key)) throw new Error(id + ' references unknown skill ' + key);
+        roles[id] = { name, faction: factions[faction], summary, play, nativeSkills: native };
+    }
+    for (const [id, name] of Object.entries(text.presetNames)) {
+        const {deck, sheriff, sheriffBadgeExplosion, victory, revealEliminatedRoles, firstNightActions} = rules.presets[id];
+        if (!name.trim() || !Array.isArray(deck) || !deck.length) throw new Error('Incomplete preset ' + id);
+        if (![sheriff, revealEliminatedRoles, firstNightActions].every(value => typeof value === 'boolean') ||
+            !Object.hasOwn(badgeExplosion.modes, sheriffBadgeExplosion) || !['eliminate_group', 'eliminate_faction'].includes(victory))
+            throw new Error('Invalid preset rules for ' + id);
+        let players = 0;
+        for (const [key, count] of deck) {
+            if (!Object.hasOwn(roles, key) || !Number.isInteger(count) || count < 1) throw new Error('Invalid card ' + key + ' in ' + id);
+            players += count;
+        }
+        templates[id] = { name, deck, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
+    }
+    return { roles, skills, templates, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
+}
+
+export function typescript({roles, skills, templates, speechSkills, randomTargetSkills, skillGlyphs}) {
+    const lines = ['// Generated by scripts/catalog.mjs. Edit catalog-text.ts and GAME_LOGIC.'];
+    for (const [key, data] of Object.entries({roles, skills, templates}))
+        lines.push('export const ' + key + ' = ' + JSON.stringify(data, null, 4) + ' as const;');
+    for (const [key, ids] of Object.entries({speechSkills, randomTargetSkills, skillGlyphs}))
+        lines.push('export const ' + key + ': ReadonlySet<string> = new Set<string>(' + JSON.stringify(ids) + ');');
+    return lines.join('\n') + '\n';
+}

@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../enum_tables.hpp"
 #include "../game_types.hpp"
 
 namespace game_logic {
@@ -110,5 +111,18 @@ namespace game_logic {
         std::vector<NightStep> night_windows;
         std::vector<PhasePolicy> phases;
         std::vector<DeathCause> death_resolution_order;
+    };
+
+    /** @brief Direct lookups for a validated match. Preserve the template lists in their original order. */
+    struct RuleIndex {
+        EnumOrder<NightStep> night;
+        EnumOrder<DeathCause> deaths;
+        std::array<Duration, static_cast<std::size_t>(Phase::SIZE)> durations{};
+
+        /** @brief Build once after validation so custom schedules keep their actual order and time limits. */
+        explicit RuleIndex(const RuleDefinition& rules) : night(rules.night_windows), deaths(rules.death_resolution_order) {
+            for (const auto& policy : rules.phases)
+                durations.at(static_cast<std::size_t>(policy.phase)) = policy.duration;
+        }
     };
 } // namespace game_logic

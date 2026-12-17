@@ -8,8 +8,10 @@
     },
     "scripts": {
         "dev": "vite",
-        "build": "node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && node node_modules/vite/bin/vite.js build",
-        "test": "node --experimental-strip-types --test tests/release.test.mjs tests/browser.test.mjs tests/ai-mock.test.mjs tests/ai-turn.test.mjs tests/protocol.test.mjs tests/actions.test.mjs tests/judge.test.mjs",
+        "catalog:update": "node --experimental-strip-types scripts/generate-catalog.mjs publish",
+        "catalog:docs": "node --experimental-strip-types scripts/generate-catalog.mjs docs",
+        "build": "node --experimental-strip-types scripts/generate-catalog.mjs && node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && node node_modules/vite/bin/vite.js build",
+        "test": "node --experimental-strip-types --test tests/catalog.test.mjs tests/release.test.mjs tests/browser.test.mjs tests/ai-mock.test.mjs tests/ai-turn.test.mjs tests/protocol.test.mjs tests/actions.test.mjs tests/judge.test.mjs",
         "test:recordings": "node --test tests/clear-recordings.test.mjs",
         "test:browser": "node --experimental-strip-types --test tests/browser.test.mjs tests/ai-mock.test.mjs",
         "test:game": "node --experimental-strip-types --test --test-concurrency=2 tests/game-protocol.test.mjs tests/game-room.test.mjs tests/game-recovery.test.mjs tests/game-match.test.mjs tests/game-ai.test.mjs tests/game-ai-dialogue.test.mjs tests/game-ai-boards.test.mjs",

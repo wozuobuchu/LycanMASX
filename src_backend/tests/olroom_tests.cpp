@@ -44,19 +44,14 @@ namespace {
     }
 
     olroom::RoomHandle create_room() {
-        std::optional<olroom::RoomHandle> room;
-        const bool completed = wait_until([&] {
-            bool busy = false;
-            room = Machine::create_room(&busy);
-            return !busy;
-        });
-        require(completed && room, "room registration failed");
+        const auto room = Machine::create_room();
+        require(room.has_value(), "room registration failed");
         return *room;
     }
 
     std::vector<olroom::RoomHandle> room_list() {
-        std::optional<std::vector<olroom::RoomHandle>> rooms;
-        require(wait_until([&] { rooms = Machine::get_room_list(); return rooms.has_value(); }), "room snapshot failed");
+        auto rooms = Machine::get_room_list();
+        require(rooms.has_value(), "room snapshot failed");
         return std::move(*rooms);
     }
 
@@ -409,89 +404,136 @@ namespace {
         require(Machine::cleanup(), "concurrent runtime cleanup failed");
     }
 
+    void handoff_scenario() {
+        require(Machine::initialize(), "initialization failed");
+        bool rejected = false;
+        std::jthread outsider([&] {
+            rejected = !Machine::initialize() && !Machine::create_room() && !Machine::get_room_list() && !Machine::cleanup();
+        });
+        outsider.join();
+        require(rejected && Machine::is_available(), "another thread acquired directory authority");
+
+        // Fill every return ring without any directory polls. Cycle past ring wraparound repeatedly.
+        std::uint64_t next_id = 0;
+        for (int round = 0; round < 5; ++round) {
+            std::array<olroom::RoomHandle, ROOM_CAPACITY> batch;
+            for (auto& handle : batch) {
+                handle = create_room();
+                require(handle.room_id == next_id++, "unexpected ID during slot reuse");
+            }
+            require(!Machine::create_room(), "assigned more slots than workers can own");
+            require(wait_until([&] { return room_list().size() == ROOM_CAPACITY; }), "a handoff was lost");
+            for (const auto& handle : batch) {
+                auto room = handle.room.lock();
+                require(room != nullptr, "active room lost worker ownership");
+                room->request_close();
+                room->request_close();
+            }
+            require(wait_until([&] {
+                        return std::ranges::all_of(batch, [](const auto& handle) { return handle.room.expired(); });
+                    }),
+                    "worker retained rooms while the main loop was idle");
+            require(Machine::is_available(), "retirement exhausted a return ring");
+        }
+        require(room_list().empty(), "retired rooms remained visible");
+        require(Machine::cleanup(), "handoff cleanup failed");
+    }
+
     void shutdown_scenario() {
         require(Machine::initialize(), "initialization failed");
-        constexpr std::size_t CREATORS = 4;
-        constexpr std::size_t MIN_CREATION_ATTEMPTS = 2;
-        constexpr std::size_t READERS = 4;
-        constexpr std::size_t MIN_QUERY_ATTEMPTS = 100;
-        const auto shared_room = create_room().room_id;
-        const auto shared_weak_room = wait_for_room(shared_room);
-        std::atomic<bool> closing{false};
-        std::atomic<bool> finished{false};
-        std::atomic<bool> violation{false};
-        std::atomic<std::size_t> push_attempts{0};
-        std::array<std::atomic<std::size_t>, CREATORS> creation_attempts{};
-        std::array<std::atomic<std::size_t>, READERS> query_attempts{};
-        std::array<std::vector<uint64_t>, CREATORS> issued_ids;
-        std::vector<std::jthread> threads;
-        for (std::size_t index = 0; index < CREATORS; ++index) {
-            threads.emplace_back([&, index](std::stop_token token) {
-                while (!token.stop_requested() && !finished.load()) {
-                    const auto room = Machine::create_room();
-                    creation_attempts[index].fetch_add(1);
-                    if (room) {
-                        issued_ids[index].push_back(room->room_id);
-                        const auto weak_room = room->room;
-                        if (auto context = weak_room.lock(); context && Machine::is_available() && context->get_state() == RoomPhase::idle) context->request_push(nullptr);
-                        if (auto context = weak_room.lock()) context->request_close();
-                    }
-                    std::this_thread::yield();
-                }
-            });
+        using Room = olroom::RoomContext;
+        struct Gate {
+            std::atomic<std::size_t> entered{};
+            std::atomic<bool> timed_out{};
+        };
+        const auto gate = std::make_shared<Gate>();
+        std::array<std::shared_ptr<Room>, ROOM_CAPACITY> retained;
+        std::array<std::weak_ptr<Room>, ROOM_CAPACITY> references;
+        for (std::size_t index = 0; index < Machine::CNT_THREADS; ++index) {
+            const auto handle = create_room();
+            retained[index] = wait_for_room(handle.room_id).lock();
+            references[index] = handle.room;
         }
-        for (std::size_t index = 0; index < READERS; ++index) {
-            threads.emplace_back([&, index](std::stop_token token) {
-                // This independent owner must survive close, directory retirement and cleanup.
-                auto retained_room = shared_weak_room.lock();
-                if (!retained_room) violation.store(true);
-                while (!token.stop_requested() && !finished.load()) {
-                    const bool already_closed = closing.load();
-                    if (already_closed) retained_room->request_close();
-                    const auto queried_room = lookup_room(shared_room).lock();
-                    if (already_closed && queried_room) violation.store(true);
-                    if (queried_room && queried_room != retained_room) violation.store(true);
-                    query_attempts[index].fetch_add(1);
-                    std::this_thread::yield();
-                }
-                if (finished.load()) {
-                    if (retained_room && retained_room->get_state() != RoomPhase::closed) violation.store(true);
-                    if (lookup_room(shared_room).lock()) violation.store(true);
-                }
+        const auto snapshot = room_list();
+        require(snapshot.size() == Machine::CNT_THREADS, "initial snapshot incomplete");
+        for (std::size_t index = 0; index < Machine::CNT_THREADS; ++index) {
+            // Park each worker inside its admitted tick until the real shutdown signal.
+            auto probe = std::shared_ptr<game_def::RoomRequest>(new game_def::RoomRequest{}, [gate](auto* request) {
+                delete request;
+                ++gate->entered;
+                if (!wait_until([] { return !Machine::is_available(); })) gate->timed_out.store(true);
             });
+            require(retained[index]->request_push(std::move(probe)), "shutdown probe admission failed");
         }
-        threads.emplace_back([&, weak_room = shared_weak_room](std::stop_token token) {
+        require(wait_until([&] { return gate->entered == Machine::CNT_THREADS; }), "workers did not reach the shutdown gate");
+
+        // Every worker has seven deliveries outstanding. Close half before adoption, including repeated closes.
+        std::vector<std::shared_ptr<game_def::RoomRequest>> pending;
+        for (std::size_t index = Machine::CNT_THREADS; index < ROOM_CAPACITY; ++index) {
+            const auto handle = create_room();
+            references[index] = handle.room;
+            auto& room = retained[index];
+            room = handle.room.lock();
+            require(room && room->get_state() == RoomPhase::starting, "starting room missing from handoff queue");
+            auto command = std::make_shared<game_def::RoomRequest>();
+            auto request = std::make_shared<game_def::Request>();
+            request->operation = game_def::Operation::join_room;
+            command->request = request;
+            require(room->request_push(command), "pending operation rejected");
+            pending.push_back(std::move(command));
+            if (index % 2 == 0) {
+                room->request_close();
+                room->request_close();
+            }
+        }
+        require(!Machine::create_room(), "pending rooms did not consume capacity");
+        require(room_list().size() == snapshot.size(), "directory exposed rooms before adoption");
+
+        // I/O threads retain the published sample and submit while the owner closes and joins workers.
+        std::atomic<bool> finished{false}, violation{false}, first_closed{false};
+        std::atomic<std::size_t> attempts{};
+        std::atomic<std::size_t> stale_reads{};
+        std::vector<std::jthread> producers;
+        producers.emplace_back([&](std::stop_token token) {
             while (!token.stop_requested() && !finished.load()) {
-                const bool already_closed = closing.load();
-                const bool accepted = submit_request(weak_room, nullptr);
-                if (already_closed && accepted) violation.store(true);
-                push_attempts.fetch_add(1);
+                const bool closed = first_closed.load();
+                const auto response = game_net::room_list_response(snapshot);
+                if (closed) {
+                    const auto& ids = response.at("room_ids");
+                    if (std::find(ids.begin(), ids.end(), std::to_string(snapshot.front().room_id)) != ids.end()) violation.store(true);
+                    ++stale_reads;
+                }
                 std::this_thread::yield();
             }
         });
-        require(wait_until([&]() {
-                    return push_attempts.load() >= 100 && std::all_of(creation_attempts.begin(), creation_attempts.end(), [](const auto& attempts) { return attempts.load() >= MIN_CREATION_ATTEMPTS; }) && std::all_of(query_attempts.begin(), query_attempts.end(), [](const auto& count) { return count.load() >= MIN_QUERY_ATTEMPTS; });
-                }),
-                "race participants did not make progress");
-        shared_weak_room.lock()->request_close();
-        require(!lookup_room(shared_room).lock(), "acquired the room after concurrent close");
-        closing.store(true);
-        const auto attempts_at_close = push_attempts.load();
-        require(wait_until([&]() { return push_attempts.load() >= attempts_at_close + 1000; }), "post-close producer did not run");
-        require(Machine::cleanup(), "cleanup racing with room creation failed");
+        for (const auto& handle : snapshot) {
+            producers.emplace_back([&, weak = handle.room](std::stop_token token) {
+                while (!token.stop_requested() && !finished.load()) {
+                    const bool stopped = !Machine::is_available();
+                    if (submit_request(weak, nullptr) && stopped) violation.store(true);
+                    ++attempts;
+                    std::this_thread::yield();
+                }
+            });
+        }
+        require(wait_until([&] { return attempts >= 100; }), "producers made no progress");
+        snapshot.front().room.lock()->request_close();
+        first_closed.store(true);
+        require(wait_until([&] { return stale_reads >= 100; }), "cached readers made no progress across close");
+        require(room_list().size() + 1 == snapshot.size(), "owner exposed the closing room");
+        require(Machine::cleanup(), "shutdown with outstanding assignments failed");
         finished.store(true);
-        for (auto& thread : threads)
-            thread.join();
-        require(!violation.load(), "post-close access or concurrent directory ownership violated the lifecycle contract");
-        std::vector<uint64_t> all_ids{shared_room};
-        for (const auto& ids : issued_ids)
-            all_ids.insert(all_ids.end(), ids.begin(), ids.end());
-        std::sort(all_ids.begin(), all_ids.end());
-        require(std::adjacent_find(all_ids.begin(), all_ids.end()) == all_ids.end(), "concurrent creation reused an ID before wraparound");
-        require(!Machine::create_room(), "created a room after shutdown");
-        require(!lookup_room(shared_room).lock(), "acquired a room after shutdown");
-        require(!submit_request(shared_weak_room, nullptr), "accepted expired input after shutdown");
-        require(shared_weak_room.expired(), "weak reference kept the shutdown room alive");
+        producers.clear();
+        require(!violation && !gate->timed_out, "stale room visible, producer admitted after stop or shutdown gate timed out");
+        for (const auto& command : pending)
+            require(command->completed.load(std::memory_order_acquire), "final worker drain lost a pending operation");
+        for (auto& room : retained) {
+            require(room->get_state() == RoomPhase::closed, "worker failed to close a retained room");
+            room.reset();
+        }
+        for (const auto& weak : references)
+            require(weak.expired(), "shutdown retained a room in the directory or a channel");
+        require(!Machine::create_room() && room_list().empty(), "directory reopened after shutdown");
         require(Machine::cleanup(), "repeated shutdown failed");
     }
 } // namespace
@@ -507,6 +549,8 @@ int main(int argc, char** argv) {
             periodic_scenario();
         else if (scenario == "concurrent")
             concurrent_scenario();
+        else if (scenario == "handoff")
+            handoff_scenario();
         else if (scenario == "shutdown")
             shutdown_scenario();
         else

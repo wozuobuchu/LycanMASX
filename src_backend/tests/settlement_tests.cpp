@@ -1,4 +1,5 @@
 #include "rule_match.hpp"
+#include "test_catalog.hpp"
 #include <algorithm>
 #include <set>
 namespace {
@@ -9,7 +10,7 @@ namespace {
         auto& board = definition.game_template;
         board.deck = {{RoleId::werewolf, WOLVES}, {RoleId::villager, 5}, {RoleId::witch, 1}, {RoleId::guard, 1}};
         board.rules.sheriff_enabled = false;
-        derive_windows(board, definition.roles);
+        derive_windows(board);
 
         std::set<unsigned> tied_winners;
         for (unsigned seed = 0; seed < 16; ++seed) {
@@ -76,6 +77,48 @@ namespace {
         m.remove(voter);
         check(m.self(observer).at("wolf_attack_votes") == Json::array({{{"seat", abstainer}, {"target", nullptr}}}), "departure should withdraw only that wolf's attack");
     }
+    void alternate_pack_ballot() {
+        // Exercise the same ballot policy under a different ID, including the zero-vote mist fallback.
+        TestCatalog scenario;
+        auto& ballot = scenario.skill(SkillId::awakened_attack);
+        const auto key = ballot.key;
+        ballot = scenario.skill(SkillId::wolf_attack);
+        ballot.key = key;
+        scenario.role(RoleId::werewolf).initial_skills = {SkillId::awakened_attack};
+        auto definition = *make_definition({TemplateId::six_player_open, 6});
+        auto& board = definition.game_template;
+        board.deck = {{RoleId::werewolf, 2}, {RoleId::villager, 3}, {RoleId::alchemist, 1}};
+        derive_windows(board);
+        for (bool cast_vote : {true, false}) {
+            Match m(definition);
+            const auto rescuer = m.who("alchemist"), voter = m.who("werewolf"), peer = m.who("werewolf", 1);
+            const SeatTargets area{{m.who("villager"), m.who("villager", 1), m.who("villager", 2)}, 3};
+            m.until("night_actions", "mist");
+            m.act(rescuer, UseSkill{{}, SkillId::alchemical_mist, area});
+            m.until("night_actions", "wolves");
+            if (cast_vote) {
+                m.use(voter, SkillId::awakened_attack, area.seats[0]);
+                check(m.self(peer).at("wolf_attack_votes") == Json::array({{{"seat", voter}, {"target", area.seats[0]}}}), "alternate pack vote missing");
+            }
+            m.until("alchemy");
+            const auto targets = m.self(rescuer).at("rescue_targets");
+            check(targets.size() == 1, "alternate pack attack did not produce one rescuable wound");
+            const auto victim = targets.at(0).get<SeatId>();
+            check(cast_vote ? victim == area.seats[0] : area.contains(victim), "alternate ballot selected the wrong victim");
+            m.accept(rescuer, SeatTargets{{victim}, 1});
+            m.until("day_speech");
+            check(m.alive(victim), "alternate pack attack could not be rescued");
+        }
+    }
+    void malformed_fate_link() {
+        TestCatalog scenario;
+        scenario.replace(SkillId::wolf_attack) = [](SkillContext& context) { return context.bind(LinkKind::fate); };
+        Match m(TemplateId::six_player_open, 6);
+        m.use(m.who("werewolf"), SkillId::wolf_attack, m.who("villager"));
+        m.tick();
+        const auto fault = m.game->last_failure();
+        check(m.game->status() == GameStatus::aborted && fault && fault->kind == FailureKind::skill_callback && fault->skill == SkillId::wolf_attack, "single-target skill stored a malformed fate link");
+    }
     void dawn_order() {
         Match m(TemplateId::standard);
         auto victim = m.who("villager");
@@ -97,9 +140,9 @@ namespace {
         removed.tick();
         removed.remove(target);
         removed.until("day_speech");
-        const auto& events = Projection::pending_events(*removed.game);
+        const auto& events = removed.game->pending_events();
         const auto deaths = std::count_if(events.begin(), events.end(), [&](const auto& event) {
-            const auto* notice = std::get_if<game_sync::DeathAnnounced>(&event);
+            const auto* notice = std::get_if<game_logic::DeathAnnounced>(&event);
             return notice && notice->seat == target;
         });
         check(!removed.alive(target) && deaths == 1, "pending attack duplicated a departure death");
@@ -109,7 +152,7 @@ namespace {
         auto& board = definition.game_template;
         board.player_count = 6;
         board.deck = {{RoleId::werewolf, 1}, {RoleId::villager, 1}, {RoleId::witch, 1}, {RoleId::seer, 3}};
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         for (const bool leaves : {false, true}) {
             Match m(definition);
             const auto wolf = m.who("werewolf"), victim = m.who("villager");
@@ -129,7 +172,7 @@ namespace {
         }
 
         board.deck = {{RoleId::werewolf, 1}, {RoleId::villager, 1}, {RoleId::witch, 1}, {RoleId::seer, 1}, {RoleId::alchemist, 2}};
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         for (const bool rescued : {false, true}) {
             Match m(definition);
             const auto wolf = m.who("werewolf"), victim = m.who("villager");
@@ -145,7 +188,7 @@ namespace {
         }
 
         board.deck = {{RoleId::werewolf, 1}, {RoleId::villager, 1}, {RoleId::witch, 1}, {RoleId::awakened_fool, 1}, {RoleId::alchemist, 2}};
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         for (const bool shielded : {false, true}) {
             Match m(definition);
             const auto wolf = m.who("werewolf"), victim = m.who("villager"), fool = m.who("awakened_fool");
@@ -162,12 +205,11 @@ namespace {
                 if (skill.at("skill") == "secret_body" || skill.at("skill") == "awakened_exile_immunity")
                     check(skill.at("remaining") == 1, "preview spent the absent target's shared shield");
             m.until("finished");
-            check(m.room().at("outcome").at("winning_factions") == Json::array({shielded ? GOOD_FACTION : WOLF_FACTION}),
-                  "departure inherited a night wound that a pending shield would prevent");
+            check(m.room().at("outcome").at("winning_factions") == Json::array({shielded ? GOOD_FACTION : WOLF_FACTION}), "departure inherited a night wound that a pending shield would prevent");
         }
 
         board.deck = {{RoleId::werewolf, 1}, {RoleId::white_cat, 1}, {RoleId::villager, 4}};
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         Match delayed(definition);
         const auto wolf = delayed.who("werewolf"), cat = delayed.who("white_cat");
         delayed.use(wolf, SkillId::wolf_attack, cat);
@@ -183,7 +225,7 @@ namespace {
         board.player_count = 7;
         board.deck = {{RoleId::villager, 1}, {RoleId::werewolf, 1}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::white_wolf_king, 1}, {RoleId::alchemist, 2}};
         board.rules.sheriff_enabled = false;
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         for (const bool villager_leaves : {false, true}) {
             Match m(definition, 4951);
             const auto villager = m.who("villager"), wolf = m.who("werewolf"), king = m.who("white_wolf_king");
@@ -196,21 +238,21 @@ namespace {
             m.act(m.who("alchemist"), DecisionResponse{std::stoull(response.at("decision_id").get<std::string>()), Choice::reject, {}});
             check(m.game->phase() == Phase::alchemy, "the second alchemist lost the live knife");
             m.remove(wolf);
-            if (villager_leaves) m.remove(villager);
+            if (villager_leaves)
+                m.remove(villager);
             else
                 m.accept(m.who("alchemist", 1), SeatTargets{{villager}, 1});
             m.until("finished");
 
             // Departures are announced immediately, but the king's earlier hit on the last villager decides victory.
             const auto notices = m.events("death");
-            check(notices.size() == 3 && notices[0].at("seat") == king && notices[1].at("seat") == wolf && notices[2].at("seat") == villager,
-                  "daytime attack and departure lost, duplicated, or reordered a death announcement");
+            check(notices.size() == 3 && notices[0].at("seat") == king && notices[1].at("seat") == wolf && notices[2].at("seat") == villager, "daytime attack and departure lost, duplicated, or reordered a death announcement");
             check(m.room().at("outcome").at("winning_factions") == Json::array({WOLF_FACTION}), "departure reordered the decisive daytime attack");
         }
 
         board.player_count = 6;
         board.deck = {{RoleId::awakened_wolf_beauty, 1}, {RoleId::villager, 1}, {RoleId::knight, 1}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::alchemist, 1}};
-        derive_windows(board, definition.roles);
+        derive_windows(board);
         for (const bool has_substitute : {false, true}) {
             Match m(definition);
             const auto beauty = m.who("awakened_wolf_beauty"), substitute = m.who("seer");
@@ -224,8 +266,7 @@ namespace {
             m.remove(m.who("villager"));
             m.remove(beauty);
             m.until("finished");
-            check(m.alive(substitute) && m.room().at("outcome").at("winning_factions") == Json::array({has_substitute ? WOLF_FACTION : GOOD_FACTION}),
-                  "departure applied a substitute or inherited a duel it would have redirected");
+            check(m.alive(substitute) && m.room().at("outcome").at("winning_factions") == Json::array({has_substitute ? WOLF_FACTION : GOOD_FACTION}), "departure applied a substitute or inherited a duel it would have redirected");
         }
     }
     void hunter_damage() {
@@ -284,12 +325,11 @@ namespace {
         for (bool removed : {false, true}) {
             std::weak_ptr<SkillState> charm_instance;
             auto definition = *make_definition({TemplateId::night_stars, 12});
-            auto registry = std::make_shared<SkillRegistry>(*definition.skills);
-            registry->at(SkillId::awakened_charm).handler = [&](auto game, auto action, auto parameters) {
-                charm_instance = action->skill;
-                return SkillCatalog::registry()->at(action->skill_id).handler(game, action, parameters);
+            TestCatalog scenario;
+            scenario.replace(SkillId::awakened_charm) = [&](SkillContext& context) {
+                charm_instance = context.action.skill;
+                return TestCatalog::original(context);
             };
-            definition.skills = std::move(registry);
             Match m(std::move(definition));
             auto beauty = m.who("awakened_wolf_beauty"), victim = m.who("villager"), witch = m.who("witch");
             m.until("night_actions", "bindings");
@@ -303,8 +343,13 @@ namespace {
             m.use(witch, SkillId::poison, beauty);
             m.until("day_speech");
             check(!m.alive(victim) && m.alive(beauty) != removed, "invalid charm replacement");
-            const auto instance = charm_instance.lock();
-            check(instance && instance->effect_spent == !removed, "invalid target consumed a replacement");
+            {
+                const auto instance = charm_instance.lock();
+                check(instance && instance->effect_spent == !removed, "invalid target consumed a replacement");
+            }
+            // The persistent substitute link must release its skill with the match.
+            m.game.reset();
+            check(charm_instance.expired(), "substitute skill outlived the match");
         }
     }
     void sheriff(bool choose_direction) {
@@ -414,13 +459,14 @@ namespace {
         };
         for (const auto [count, policy, postpone_first] : {
                  Scenario{11, BadgeExplosionPolicy::single, false}, Scenario{12, BadgeExplosionPolicy::double_explosion, true},
-                 Scenario{12, BadgeExplosionPolicy::single, false}, Scenario{11, BadgeExplosionPolicy::double_explosion, true}}) {
+                 Scenario{12, BadgeExplosionPolicy::single, false}, Scenario{11, BadgeExplosionPolicy::double_explosion, true}
+             }) {
             auto definition = *make_definition({TemplateId::white_wolf_king_guard, 12});
             auto& board = definition.game_template;
             board.player_count = count;
             board.rules.sheriff_badge_explosion = policy;
             board.deck = {{RoleId::white_wolf_king, 1}, {RoleId::werewolf, 3}, {RoleId::seer, 1}, {RoleId::villager, static_cast<std::uint8_t>(count - 5)}};
-            derive_windows(board, definition.roles);
+            derive_windows(board);
             for (const bool carry : {false, true}) {
                 Match m(definition);
                 const auto first = m.who("villager"), second = m.who("seer");
@@ -535,9 +581,9 @@ namespace {
     }
     void dream_gate() {
         auto def = *make_definition({TemplateId::wolf_king_dream_weaver, 12});
-        auto params = std::make_shared<SkillParameters>(*def.skills->at(SkillId::dream).parameters);
-        params->first_night = 2;
-        def.game_template.skill_overrides.push_back({RoleId::dream_weaver, SkillId::dream, params});
+        TestCatalog scenario;
+        auto& params = scenario.skill(SkillId::dream);
+        params.first_night = 2;
         Match m(std::move(def));
         auto dream = m.who("dream_weaver");
         m.until("night_actions", "wolves", 1);
@@ -574,9 +620,10 @@ namespace {
 } // namespace
 int main() {
     try {
-        check(SkillCatalog::initialize(), "registry startup");
         team_attack_tally();
         team_attack();
+        alternate_pack_ballot();
+        malformed_fate_link();
         dawn_order();
         departure_before_dawn_announcement();
         departure_after_daytime_attack();

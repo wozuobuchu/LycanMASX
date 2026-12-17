@@ -232,13 +232,13 @@ namespace {
             require(!room.retained->request_push(nullptr), "retired scheduler queue did not reach capacity");
             remaining += QUEUE_CAPACITY - filled;
         }
-        // Releasing measurement owners lets expiration confirm directory retirement as well.
+        // After measurement, verify that neither the worker nor its channel retains the room.
         for (auto& room : rooms)
             room.retained.reset();
         const auto removal_deadline = Clock::now() + START_TIMEOUT;
         for (const auto& room : rooms) {
             while (!room.weak.expired()) {
-                require(Clock::now() < removal_deadline, "scheduler directory removal timed out");
+                require(Clock::now() < removal_deadline, "scheduler room release timed out");
                 std::this_thread::sleep_for(OBSERVATION_INTERVAL);
             }
         }
@@ -284,11 +284,10 @@ namespace {
         run_scheduler_case("same_worker_fairness", ROOM_CAPACITY, HOT_ROOM_PRODUCERS, true);
     }
 
-    // Deliberately uncached baseline; production only refreshes its directory snapshot periodically.
-    std::weak_ptr<olroom::RoomContext> lookup_room(std::uint64_t room_id) noexcept {
-        if (const auto rooms = Machine::get_room_list())
-            for (const auto& room : *rooms)
-                if (room.room_id == room_id) return room.room;
+    // Model an I/O loop searching an immutable snapshot, never the main loop's directory.
+    std::weak_ptr<olroom::RoomContext> lookup_room(const std::vector<olroom::RoomHandle>& snapshot, std::uint64_t room_id) noexcept {
+        for (const auto& room : snapshot)
+            if (room.room_id == room_id) return room.room;
         return {};
     }
 
@@ -311,7 +310,9 @@ namespace {
             }
         }
 
-        // Allocate statistics before measurement; only the uncached baseline allocates snapshots.
+        // Only the owner samples the directory. Producers outlive neither this sample nor its handles.
+        const auto snapshot = Machine::get_room_list();
+        require(snapshot && !lookup_room(*snapshot, handle.room_id).expired(), "benchmark room missing from directory");
         std::vector<ProducerResult> results(producer_count);
         for (auto& result : results)
             result.samples.resize(SAMPLE_COUNT);
@@ -330,7 +331,7 @@ namespace {
                 auto submit = [&]() noexcept {
                     // Both modes include lock(), runtime/room checks, and strong-reference release.
                     // Its destructor runs before submit returns, within the sampled interval.
-                    const auto room = cached ? weak_room.lock() : lookup_room(handle.room_id).lock();
+                    const auto room = cached ? weak_room.lock() : lookup_room(*snapshot, handle.room_id).lock();
                     return room && Machine::is_available() && room->get_state() == olroom::RoomContext::Phase::idle && room->request_push(nullptr);
                 };
                 std::size_t accepted = 0;
@@ -384,7 +385,7 @@ namespace {
         const auto p50_ns = samples[samples.size() / 2];
         const auto p99_ns = samples[(samples.size() - 1) * 99 / 100];
         std::printf("%s,%lld,%lld,%zu,", SCHEDULER_MODEL, static_cast<long long>(Machine::SCAN_INTERVAL.count()), static_cast<long long>(Machine::MAX_MANAGEMENT_WAIT.count()), REQUEST_BUDGET);
-        std::printf("%s,%s,%zu,%zu,%zu,%zu,%.3f,%.2f,%lld,%lld\n", prefilled ? "prefilled" : "initially_empty", cached ? "cached_weak_ptr" : "snapshot_each_push", producer_count, accepted + rejected, accepted, rejected, wall_ms, mean_ns, p50_ns, p99_ns);
+        std::printf("%s,%s,%zu,%zu,%zu,%zu,%.3f,%.2f,%lld,%lld\n", prefilled ? "prefilled" : "initially_empty", cached ? "cached_weak_ptr" : "snapshot_lookup", producer_count, accepted + rejected, accepted, rejected, wall_ms, mean_ns, p50_ns, p99_ns);
         weak_room.lock()->request_close();
     }
 

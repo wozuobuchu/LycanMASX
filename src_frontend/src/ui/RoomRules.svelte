@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { GameTemplate } from '../data/templates';
+    import type { GameTemplate } from '../data/catalog';
     import { badgeExplosion } from '../data/sheriff-badge';
     import { ruleValueName } from './game-labels';
     import InfoCells from './InfoCells.svelte';

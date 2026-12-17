@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "../GAME_LOGIC/game_context.hpp"
-#include "../GAME_NET/game_protocol.hpp"
+#include "../GAME_NET/room_request.hpp"
 #include "./olroom_class.hpp"
+#include "game_context.hpp"
 
 namespace olroom {
     class RoomContext {
@@ -21,17 +21,7 @@ namespace olroom {
         inline static constexpr std::size_t REQUEST_CAPACITY = 1024;
         inline static constexpr std::size_t MAX_PLAYERS = 16;
 
-        /** @brief Room lifecycle phase returned by get_state(). */
-        enum class Phase : uint8_t {
-            starting,
-            idle,
-            running,
-            closing,
-            closed,
-            failed,
-
-            SIZE
-        };
+        using Phase = RoomAccess::Phase;
 
         /**
          * @brief Enqueue an operation without checking availability or notifying the worker.
@@ -55,7 +45,7 @@ namespace olroom {
         Phase get_state() const noexcept { return phase_.load(std::memory_order_acquire); }
 
         /** @brief Check whether a phase admits room work. @param phase Observed phase. @return True for idle or running. */
-        static constexpr bool is_open_phase(Phase phase) noexcept { return phase == Phase::idle || phase == Phase::running; }
+        static constexpr bool is_open_phase(Phase phase) noexcept { return RoomAccess::is_open_phase(phase); }
 
         /**
          * @brief Request asynchronous closure without querying the directory or waiting for retirement.
@@ -70,13 +60,13 @@ namespace olroom {
         }
 
     private:
+        struct Dispatch;
         friend class GameThreadMachine;
-        friend class GameContext;
 
         /** @brief Construct an unpublished starting room; GameThreadMachine assigns its identity and deadline. */
         RoomContext() { publish_summary_(); }
 
-        // Identity is immutable after publication through the directory; timing belongs to the worker.
+        // Identity is immutable after the SPSC handoff; timing belongs to the worker.
         uint64_t room_id_ = 0;
         game_def::Clock::time_point initial_empty_deadline_;
         std::atomic<Phase> phase_{Phase::starting};
@@ -89,18 +79,14 @@ namespace olroom {
         // Fixed capacity avoids dynamic allocation on push; shared_ptr moves cannot throw.
         boost::lockfree::mpsc_weak_queue<std::shared_ptr<const game_def::RoomRequest>, boost::lockfree::capacity<REQUEST_CAPACITY>> commands_;
 
-        struct Member {
-            std::shared_ptr<game_def::Membership> membership;
-            std::shared_ptr<game_def::Endpoint> endpoint;
-            std::shared_ptr<game_def::Calibration> calibration;
-        };
+        using Member = RoomAccess::Member;
         // Only the owner worker touches these fields; removal does not preserve vector order.
         std::vector<Member> members_;
         std::uint64_t host_id_ = 0;
         bool had_members_ = false;
         // Published with this room. Only its owner advances this process-lifetime worker generator.
         boost::uuids::random_generator* seed_generator_ = nullptr;
-        GameContext game_context_{*this};
+        GameContext game_context_{{room_id_, host_id_, members_, seed_generator_, phase_}};
 
         // The helpers below run only on the owner worker; they never query the room directory.
         /** @brief Enforce the initial empty timeout, prune revoked sessions and refresh host selection. */

@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-    import type { RoleId } from '../data/roles';
+    import type { RoleId } from '../data/catalog';
     import RoleEmblem from './RoleEmblem.svelte';
 
     let { role, detail = false, emblemFallback = false }: { role: RoleId; detail?: boolean; emblemFallback?: boolean } = $props();

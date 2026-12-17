@@ -1,8 +1,5 @@
 <script lang="ts">
-    import { roles, type RoleId } from '../data/roles';
-    import { roleGuide } from '../data/role-abilities';
-    import { nativeSkills } from '../data/role-skills';
-    import { skills } from '../data/skills';
+    import { roles, type RoleId, skills } from '../data/catalog';
     import RoleCardArt from './RoleCardArt.svelte';
     let { role }: { role: RoleId } = $props();
 </script>
@@ -11,11 +8,11 @@
     <RoleCardArt {role} detail />
     <div class="role-copy">
         <small title="初始阵营">{roles[role].faction}阵营</small>
-        <p class="ability">{roleGuide[role].summary}</p>
+        <p class="ability">{roles[role].summary}</p>
         <h3>原生技能</h3>
-        {#if nativeSkills[role].length}
+        {#if roles[role].nativeSkills.length}
             <dl class="skill-list">
-                {#each nativeSkills[role] as id (id)}
+                {#each roles[role].nativeSkills as id (id)}
                     {@const skill = skills[id]}
                     <div><dt>{skill.name} <small>{skill.trigger}</small></dt><dd>{skill.effect}</dd></div>
                 {/each}
@@ -24,7 +21,7 @@
             <p class="subtle">无原生技能</p>
         {/if}
         <h3>参考玩法</h3>
-        <p class="reference-play">{roleGuide[role].play}</p>
+        <p class="reference-play">{roles[role].play}</p>
     </div>
 </div>
 

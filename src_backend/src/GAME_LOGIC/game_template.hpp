@@ -1,13 +1,10 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
-#include <string_view>
 #include <vector>
 
-#include "roles/role_definition.hpp"
+#include "roles/role.hpp"
 #include "rules/rule_definition.hpp"
-#include "skills/skill_registry.hpp"
 #include "templates/template_ids.hpp"
 
 namespace game_logic {
@@ -23,31 +20,16 @@ namespace game_logic {
         std::uint8_t count = 0;
     };
 
-    /** @brief Replaces parameters for a role/skill binding without changing the shared definition. */
-    struct SkillOverride {
-        RoleId role_id = RoleId::invalid;
-        SkillId skill_id = SkillId::invalid;
-        std::shared_ptr<const SkillParameters> parameters;
-    };
-
-    /**
-     * @brief Match configuration; player_count excludes every spectator.
-     * Text must refer to immutable static storage with program lifetime.
-     */
+    /** @brief Match configuration. The player count excludes spectators. */
     struct GameTemplate {
-        std::string_view display_name;
         std::uint8_t player_count = 0;
         std::vector<RoleCount> deck;
-        std::vector<SkillOverride> skill_overrides;
         RuleDefinition rules;
     };
 
-    /** @brief Definitions to validate and freeze before a match; text refers to immutable static storage. */
+    /** @brief Definitions to validate and freeze before a match. */
     struct GameDefinition {
         GameTemplate game_template;
         std::vector<FactionDefinition> factions;
-        std::vector<RoleDefinition> roles;
-        // Shared immutable registry; null means unconfigured.
-        std::shared_ptr<const SkillRegistry> skills;
     };
 } // namespace game_logic

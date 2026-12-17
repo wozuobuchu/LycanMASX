@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import test from 'node:test';
-import {templates} from '../src/data/templates.ts';
+import { templates } from '../src/data/catalog.ts';
 import {gameServer} from './game-server.mjs';
 import {openReleaseBrowser} from './release-browser.mjs';
 import {button} from './room-browser.mjs';

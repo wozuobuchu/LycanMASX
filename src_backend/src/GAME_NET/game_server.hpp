@@ -1,6 +1,8 @@
 #pragma once
 
+#include "../GAME_RT/olroom_class.hpp"
 #include "game_protocol.hpp"
+#include "session_policy.hpp"
 #include <span>
 
 namespace game_net {

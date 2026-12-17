@@ -32,6 +32,15 @@ test('seat queue serializes chat and ballot, reconciles before a bounded retry, 
     pair.self.actions=[];
     await queue.submit(vote,{target:1});
     assert.equal(calls.length,4); assert.equal(states.at(-1)[2],'wrong_phase');
+    const hosted=new ActionQueue(c,()=>{},undefined,true);
+    const stale=hosted.submitTracked(vote,{target:1},{batchId:'expired',index:0});
+    pair.room.window_id='2';
+    assert.equal(await stale.finished,false);
+    assert.equal(stale.receipt().code,'stale_window');
+    const invalid=hosted.submitTracked(vote,{target:1},{batchId:'same',index:0});
+    assert.equal(await invalid.finished,false);
+    assert.equal(invalid.receipt().code,'wrong_phase');
+    assert.equal(calls.length,4);
     assert.equal(roomResult({op:'create_room',room:null},'0',pair),'accepted');
     assert.equal(roomResult({op:'join_room',room:null,target:'1'},'0',pair),'unknown');
     const start={op:'game_request',room:'0',game:null,fields:{data:{action:'start',locked_role:'seer'}}};

@@ -1,8 +1,6 @@
 <script lang="ts">
-    import { roles, type RoleId } from '../data/roles';
-    import { roleGuide } from '../data/role-abilities';
+    import { roles, type RoleId, templates, type TemplateId } from '../data/catalog';
     import RoleDetail from './RoleDetail.svelte';
-    import { templates, type TemplateId } from '../data/templates';
     import CatalogList from './CatalogList.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
     import RoleEmblem from './RoleEmblem.svelte';
@@ -21,7 +19,7 @@
         {/snippet}
         {#snippet summary(key: RoleId)}
             <small title="初始阵营">{roles[key].faction}阵营</small>
-            <p class="ability-preview">{roleGuide[key].summary}</p>
+            <p class="ability-preview">{roles[key].summary}</p>
         {/snippet}
         {#snippet children(key: RoleId)}
             <RoleDetail role={key} />

@@ -1,8 +1,19 @@
+#include "../src/GAME_LOGIC/templates/template_catalog.hpp"
 #include "websocket_client.hpp"
 #include <set>
+#include <string_view>
 
 namespace {
     using namespace network_test;
+    void check_catalog(const Json& catalog) {
+        auto keys = [](const auto& entries) {
+            auto result = Json::array();
+            for (const auto& entry : entries)
+                result.push_back(entry.key);
+            return result;
+        };
+        require(catalog.at("roles") == keys(game_logic::ROLE_CATALOG) && catalog.at("presets") == keys(game_logic::TEMPLATE_CATALOG), "incomplete or reordered catalogue");
+    }
     Json ok(Json reply) {
         if (!reply.value("ok", false)) throw std::runtime_error(reply.dump());
         return reply;
@@ -77,7 +88,7 @@ namespace {
             room_id = ok(host.link->request("create_room")).at("room_id");
             host.refresh();
             const auto catalog = ok(host.command({{"action", "template_catalog"}})).at("catalog");
-            require(catalog.at("roles").size() == 50 && catalog.at("presets").size() == 32, "incomplete catalogue");
+            check_catalog(catalog);
             const auto applied = apply_preset(family);
             int count = 0;
             for (const auto& copies : applied.at("deck"))
@@ -597,8 +608,16 @@ namespace {
         }
         void custom_room() {
             const auto catalog = ok(host.command({{"action", "template_catalog"}})).at("catalog");
-            for (const auto& preset : catalog.at("presets")) {
-                const auto& key = preset.at("key");
+            require(catalog.size() == 2 && catalog.at("roles").front() == "villager" && catalog.at("presets").front() == "standard", "unexpected catalog shape or order");
+            for (const auto& entries : catalog) {
+                require(entries.is_array(), "catalog must contain arrays of keys");
+                std::set<std::string> seen;
+                for (const auto& entry : entries) {
+                    const auto& key = entry.get_ref<const std::string&>();
+                    require(!key.empty() && seen.insert(key).second, "expected unique, nonempty catalog keys");
+                }
+            }
+            for (const auto& key : catalog.at("presets")) {
                 const auto config = ok(host.command({{"action", "get_template"}, {"preset", key}})).at("configuration");
                 const bool single = key == "six_player_open" || key == "awakened_lonely_maiden" || key == "cursed_fox_crow" ||
                                     key == "ten_knight_white_wolf_king" || key == "ten_miracle_merchant";
@@ -686,7 +705,8 @@ namespace {
             host.read_snapshot([&](const Json& frame) { return frame.at("game_id") == start.at("game_id"); });
             require(host.room.at("current_game").at("participants").size() == 16 && host.room.at("current_game").at("night_step") == "exchange", "custom first window");
             read_player_windows();
-            require(ok(host.command({{"action", "get_template"}})).at("configuration") == configured && ok(host.command({{"action", "template_catalog"}})).at("catalog").at("roles").size() == 50, "template queries during play");
+            require(ok(host.command({{"action", "get_template"}})).at("configuration") == configured, "template queries during play");
+            check_catalog(ok(host.command({{"action", "template_catalog"}})).at("catalog"));
             require(host.room.at("current_game").at("configuration") == configured, "dealt game lost its custom rules");
             reconnect(players.front());
             require(players.front().room.at("configuration").at("deck") == set.at("deck") && players.front().self.at("current_game").contains("role"), "custom reconnect lost configuration or card");
@@ -790,7 +810,7 @@ namespace {
             const auto request_sync = [&] {
                 auto receipt = ok(seer.link->request("sync_events", {{"data", {{"private_stream_id", seer.self.at("private_stream_id")}, {"game_id", seer.room.at("game_id")}, {"public_seq", "0"}, {"private_seq", "0"}}}}));
                 auto first = seer.link->until([](const auto& m) { return m.value("event", "") == "sync_batch" && m.at("stream") == "public"; });
-                const auto version = first.at("version");
+                const Json& version = first.at("version");
                 require(std::stoull(version.get<std::string>()) > std::stoull(receipt.at("after_version").get<std::string>()), "stale large replay");
                 auto second = seer.link->until([&](const auto& m) { return m.value("event", "") == "sync_batch" && m.at("stream") == "private" && m.at("version") == version; });
                 require(second.at("events").size() == 64 && second.at("truncated") == true, "private replay suffix lost");
@@ -1205,18 +1225,18 @@ namespace {
 } // namespace
 int main(int argc, char** argv) {
     try {
-        require(argc == 3, "expected fixture and scenario");
+        require(argc == 3 || argc == 4, "expected fixture, preset and optional scenario");
         const std::string family(argv[2]);
-        const auto preset = family == "eliminated_observer" ? "six_player_open" : family;
-        Table table(argv[1], (family == "collaboration_windows" || family == "publication_scope" || family == "large_replay" || family == "sheriff_departure" || family == "custom") ? "standard" : preset);
-        if (family == "collaboration_windows")
+        const std::string_view scenario = argc == 4 ? argv[3] : "";
+        Table table(argv[1], family);
+        if (scenario == "collaboration_windows")
             table.collaboration_windows();
-        else if (family == "eliminated_observer")
+        else if (scenario == "eliminated_observer")
             table.eliminated_observer();
-        else if (family == "custom") {
+        else if (scenario == "custom") {
             table.locked_deals();
             table.custom_room();
-        } else if (family == "sheriff_departure") {
+        } else if (scenario == "sheriff_departure") {
             auto config = ok(table.host.command({{"action", "get_template"}})).at("configuration");
             config["action"] = "set_template";
             config["deck"].erase("fool");
@@ -1225,7 +1245,7 @@ int main(int argc, char** argv) {
             ok(table.host.command(config));
             table.start();
             table.sheriff_and_private_history();
-        } else if (family == "publication_scope") {
+        } else if (scenario == "publication_scope") {
             auto config = ok(table.host.command({{"action", "get_template"}})).at("configuration");
             config["action"] = "set_template";
             config["deck"]["werewolf"] = 3;
@@ -1235,10 +1255,11 @@ int main(int argc, char** argv) {
             table.start();
             table.publication_scope();
             table.abort_match();
-        } else if (family == "large_replay") {
+        } else if (scenario == "large_replay") {
             table.start();
             table.large_replay();
         } else {
+            require(scenario.empty(), "unknown match scenario");
             table.start();
             const auto first = table.host.room.at("game_id");
             if (family == "six_player_open") {

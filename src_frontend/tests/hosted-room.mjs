@@ -1,4 +1,5 @@
 import { button, configure, player } from './room-browser.mjs';
+import { canInterruptSpeech } from '../src/protocol/actions.ts';
 import { RoomFeed } from '../src/protocol/feed.ts';
 import { campaignStage } from './election-evidence.mjs';
 
@@ -76,7 +77,7 @@ export function mockMove(view) {
     const propose = faction && view.clock.step==='wolves' && !own.some(e=>e.channel==='faction');
     const choice = (propose && faction) || (view.batchesRemaining?.speak === 2 && speech) || first(a=>a.action==='end_speech') ||
         first(a=>a.action==='decision') || first(a=>a.action==='vote') || first(a=>a.action==='sheriff_candidacy' && view.clock.phase==='sheriff_signup') ||
-        first(a=>a.action==='use_skill' && !['self_destruct','self_destruct_attack','duel'].includes(a.skill)) ||
+        first(a=>a.action==='use_skill' && !canInterruptSpeech(a)) ||
         first(a=>a.action==='pass') || first(a=>a.action==='wait') || options[0];
     const targets = (choice.candidates ?? []).filter(s=>s!==null);
     let text = '', value = '';

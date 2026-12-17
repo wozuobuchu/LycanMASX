@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
-    import { templates } from '../data/templates';
+    import { presetName } from './game-labels';
     import { DeckLock } from './deck-lock.svelte';
     import { isAdminId } from '../protocol/messages';
     import type { Pair, Action } from '../protocol/messages';
@@ -24,7 +24,7 @@
 
     let {session, pair}: {session:Session; pair:Pair} = $props();
     const room=$derived(pair.room), self=$derived(pair.self);
-    const name=$derived(room.preset_key ? templates[room.preset_key as keyof typeof templates]?.name ?? room.preset_key : '自定义板');
+    const name=$derived(presetName(room.preset_key));
     const scope=$derived(JSON.stringify([room.room_id,room.game_id,room.running,self.private_stream_id]));
     const windowKey=$derived(JSON.stringify([session.endpoint,self.user_id,scope,room.window_id]));
     function turnFor(key:string) { return untrack(()=>new TableTurn(()=>pair,key)); }

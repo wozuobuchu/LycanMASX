@@ -1,4 +1,14 @@
-import { templates, defineTemplate, type GameTemplate } from '../../src/data/templates.ts';
+import { templates, type RoleId, type GameTemplate } from '../../src/data/catalog.ts';
+import type { BadgeExplosionMode } from '../../src/data/sheriff-badge.ts';
+
+type Deck = readonly (readonly [RoleId, number])[];
+
+type TemplateRules = { sheriffBadgeExplosion: BadgeExplosionMode; victory?: 'eliminate_group' | 'eliminate_faction'; revealEliminatedRoles?: boolean; sheriff?: boolean };
+
+function defineTemplate(name: string, deck: Deck, rules: TemplateRules) {
+    const players = deck.reduce((sum, [, count]) => sum + count, 0);
+    return { name, deck, players, rules: { victory: 'eliminate_group', revealEliminatedRoles: false, sheriff: true, ...rules } } as const;
+}
 
 // Locally composed preview rooms stay separate from the server's built-in catalog.
 export const previewRooms = {

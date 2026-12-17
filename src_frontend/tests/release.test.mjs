@@ -2,8 +2,15 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import test from 'node:test';
 import { publicAvatars, modelAvatars, playerAvatarSymbol } from '../src/data/avatars.ts';
+import { previewRooms } from './fixtures/rooms.ts';
+import { tablePreview } from './fixtures/table-preview.ts';
 
 const output = new URL('../build/dist/', import.meta.url);
+
+test('table previews follow the reveal rule of generated and locally composed rooms', () => {
+    assert.equal(tablePreview(previewRooms.six_player_open, 'day').eliminated.role, 'villager');
+    assert.equal(tablePreview(previewRooms.eight_guard, 'day').eliminated.role, undefined);
+});
 
 test('released portraits resolve saved avatar IDs independently of the Bot flag', async () => {
     const assets = new URL('assets/', output);

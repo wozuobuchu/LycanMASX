@@ -1,10 +1,7 @@
 import { actionKey, allowed, chatText } from '../protocol/actions.ts';
 import { compareSeq, identifiesMerchantDonor, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
 import type { campaignEvidence, HistoryEntry, Note, Recordings } from '../storage/recordings.ts';
-import { roles, type RoleId } from '../data/roles.ts';
-import { roleGuide, victoryObjective } from '../data/role-abilities.ts';
-import { nativeSkills } from '../data/role-skills.ts';
-import { skills, type SkillId } from '../data/skills.ts';
+import { roles, type RoleId, victoryObjective, skills, type SkillId, randomTargetSkills } from '../data/catalog.ts';
 import { electionExplosionRule } from '../data/sheriff-badge.ts';
 
 const playActions = new Set(['game_chat','end_speech','use_skill','pass','vote','sheriff_candidacy','decision']);
@@ -74,11 +71,11 @@ export function automaticMove(pair: Pair, menu: Action[]) {
                 input = {choice:phase === 'speech_order' ? 'clockwise' : 'reject',targets:[]};
                 label = phase === 'speech_order' ? '选择顺时针' : '拒绝决策 '+action.decision_id; break;
             case 'use_skill': {
-                if (phase !== 'night_actions' || (action.skill !== 'dream' && action.skill !== 'choose_idol')) continue;
+                if (phase !== 'night_actions' || !action.skill || !randomTargetSkills.has(action.skill)) continue;
                 const candidates = action.candidates?.filter(seat => seat !== null);
                 if (!candidates?.length) continue;
                 const target = candidates[Math.floor(Math.random()*candidates.length)];
-                input = {targets:[target]}; label = skills[action.skill].name+'选择 '+target+' 号'; break;
+                input = {targets:[target]}; label = skills[action.skill as SkillId].name+'选择 '+target+' 号'; break;
             }
             default: continue;
         }
@@ -265,7 +262,7 @@ function speechProgress(board: Board, speech: NonNullable<Board['speech']>, hist
 function deckGuide(deck: Board['configuration']['deck']) {
     const inPlay = (Object.keys(roles) as RoleId[]).filter(role => deck[role] > 0);
     const roleRules = inPlay.map(role => ({
-        role, name:roles[role].name, summary:roleGuide[role].summary, nativeSkills:nativeSkills[role],
+        role, name:roles[role].name, summary:roles[role].summary, nativeSkills:roles[role].nativeSkills,
     }));
     const skillIds = new Set(roleRules.flatMap(entry => [...entry.nativeSkills]));
     return {roles:roleRules, skills:Object.fromEntries(Array.from(skillIds, id => [id, skills[id]]))};
@@ -308,7 +305,8 @@ const tasks: Record<string,string> = {
     pass:'放弃本窗剩余技能', use_skill:'按实例的候选、数量和协助者选座',
     decision:'用 choice 答复本项邀请或裁定，按需选 targets',
     sheriff_candidacy:'报名时只表态一次，standing 填 true 上警或 false 不上警。警上发言及警选 PK 期间可填 false 退水，退水后仍无警选票。',
-    wait:'本批完成后等待新消息或新的行动机会。', recall:'query 可填 3号、窗口2、关键词、public#12、private#12 或「警选」。有更早记录时填「更早」翻页，也可换查询。窗口可查熊咆哮与狼队刀票。警选记录仅说明本席看到的候选名单变化。',
+    wait:'本批完成后等待新消息或新的行动机会。临近截止时优先完成待办。',
+    recall:'多项查询请在同一回复中分别调用 recall。query 可填 3号、窗口2、关键词、public#12、private#12 或「警选」。有更早记录时可填「更早」。窗口可查熊咆哮与狼队刀票。警选记录仅说明本席看到的候选名单变化。',
 };
 function speechTask(actions: Action[], speaker: Board['speaker'], seat: number) {
     if (speaker == null) return '';
@@ -316,8 +314,39 @@ function speechTask(actions: Action[], speaker: Board['speaker'], seat: number) 
         ? `现在是 ${speaker} 号发言。旁听时默认调用 wait 继续听，出现值得立即行动的新证据再作决定。` : '';
     if (!actions.some(a => a.action === 'end_speech')) return '';
     if (actions.some(a => a.action === 'game_chat' && a.channel === 'game'))
-        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒最后执行。';
+        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒在其他游戏行动之后执行，笔记最后保存。';
     return '本席现在可以交棒。发言已结束、也没有新的行动理由时，直接调用 end_speak。';
+}
+
+function recallValue(step:unknown) {
+    if (object(step) && step.tool === 'recall' && step.state === 'success' && object(step.value)) return step.value;
+}
+
+// Rehosting restores the receipt and the current page from separate JSON records.
+function samePayload(a:unknown, b:unknown) {
+    return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+function promptFeedback(feedback:unknown):unknown {
+    if (!object(feedback)) return feedback;
+    const {steps,modelBeforeAutomatic:prior,previousBatch} = feedback;
+    // An automatic turn with no work inherits the model steps. Keep the error and window
+    // but send the identical batch only once, including after a retry in another window.
+    const repeated = object(prior) && prior.window === feedback.window && Array.isArray(steps) &&
+        Array.isArray(prior.steps) && steps.some(recallValue) && samePayload(steps,prior.steps);
+    return {...feedback,modelBeforeAutomatic:repeated ? {...prior,steps:undefined} : prior,
+        previousBatch:promptFeedback(previousBatch)};
+}
+
+function feedbackHasPage(feedback:unknown, query:string, page:ReturnType<typeof recallPage>) {
+    if (!object(feedback)) return false;
+    const matches = (step:unknown) => {
+        const value = recallValue(step);
+        return value === page || value?.query === query &&
+            samePayload(value.entries,page.entries) && samePayload(value.snapshots,page.snapshots);
+    };
+    return [feedback,feedback.modelBeforeAutomatic].some(batch =>
+        object(batch) && Array.isArray(batch.steps) && batch.steps.some(matches));
 }
 
 export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[], gap: boolean, remaining: number,
@@ -327,6 +356,8 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
     batchesRemaining?: Record<string,number | null>) {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
+    const receipts = promptFeedback(feedback);
+    const inFeedback = page && feedbackHasPage(receipts,recall,page);
     const isWolf = hand.faction === 2;
     const mayWithdraw = (board.phase === 'sheriff_speech' || (board.phase === 'tie_speech' && board.vote?.kind === 'sheriff')) &&
         actions.some(a => a.action === 'sheriff_candidacy' && a.standing?.includes(false));
@@ -356,7 +387,7 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
         task:speechTask(actions,board.speaker,hand.seat) +
             '根据自己收到的报告和各席说过的原话寻找矛盾，判断是否修正上次立场。邀请按 decision_id 分别答复。上警后可以争取警徽、回应质疑，听到新证据也可正式退水。',
         evidenceGuide:'deckGuide 是本局公开牌组的角色和原生技能说明，具体座位身份要从本席可见的证据判断。public 与 private 的 seq 编号仅用于本人回查。chat 是具名玩家主张。私有知识中，skill_received 表示你已收到匿名赠予的一次性技能，可用「受赠」、技能名或窗口回查。skill_choice 记录你提交的技能和原选座号，实际效果可能受换位、反射或保护影响。witch_wounds 是当时获知的刀口，空数组表示空刀。cooperative_poison_result 是协作是否获批。查验记录中的座号是原先选的目标。',
-        objective, roleRule:roleGuide[role]?.summary, referencePlay:roleGuide[role]?.play, configuration: board.configuration,
+        objective, roleRule:roles[role]?.summary, referencePlay:roles[role]?.play, configuration: board.configuration,
         wolfTactics:isWolf ? wolfTactics(board.configuration) : undefined,
         deckGuide:deckGuide(board.configuration.deck), roster,
         electionRule: board.configuration.rules.sheriff ? electionExplosionRule(board.configuration.rules.sheriff_badge_explosion) : '本局未启用警长，没有警徽可吞。',
@@ -365,8 +396,9 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
         private:{...fields(hand,handFields),skills:ownSkills,knowledge:hand.knowledge?.map(anonymousGift),submitted:hand.submitted?.map(anonymousGift)},
         chat:pair.self.chat, history, historyGap:gap, notes, noteStatus, batchesRemaining,
         observedWindowGuide:'死亡与翻牌的 observed_window 是公开播报前最近一次连续可见的开窗；null 表示归属未知。警选的 added、removed 是本席观察到的名单差异，离开名单的原因可能未知。',
-        recalled:page?.entries, recalledSnapshots:page?.snapshots ?? recalledSnapshots,
-        recallPage:page ? {query:recall,hasEarlier:!!page.next,nextBefore:page.next} : undefined, feedback:feedback || undefined,
+        recalled:inFeedback ? undefined : page?.entries,
+        recalledSnapshots:inFeedback && page?.snapshots ? undefined : page?.snapshots ?? recalledSnapshots,
+        recallPage:page ? {query:recall,hasEarlier:!!page.next,nextBefore:page.next} : undefined, feedback:receipts || undefined,
         options:actions.map(a => {
             let task = tasks[a.action];
             if (mayWithdraw && a.action === 'sheriff_candidacy')

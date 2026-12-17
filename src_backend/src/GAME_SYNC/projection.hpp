@@ -17,16 +17,9 @@ namespace game_sync {
         static game_def::Json room(const game_logic::Game& game);
         /** @brief Build only the participant's own state. @param game Match. @param actor Current playing seat. @param out Private snapshot to extend. @param cache Optional worker cache for streaming knowledge separately. */
         static void player(const game_logic::Game& game, game_logic::SeatId actor, game_def::Json& out, KnowledgeCache* cache = nullptr);
-        /** @brief Access settled events on their owner worker. @param game Match. @return FIFO whose front is removed after successful logging. */
-        static auto& pending_events(game_logic::Game& game) noexcept { return game.events_; }
-        /** @brief Read the current deadline. @param game Match. @return Deadline or empty after settlement. */
-        static auto deadline(const game_logic::Game& game) { return game.state_.phase.deadline; }
         /** @brief Encode committed events without leaking causes or intents. @param event Rule notification. @return Payload for the event's authorized audience. */
-        static game_def::Json encode(const RuleEvent& event);
+        static game_def::Json encode(const game_logic::RuleEvent& event);
         /** @brief Describe results. @param game Settled game. @return Reason and authorized reveals. */
         static game_def::Json outcome(const game_logic::Game& game);
-
-    private:
-        static game_def::Json skill_action(const game_logic::Game&, game_logic::SeatId, const std::shared_ptr<game_logic::SkillState>&);
     };
 } // namespace game_sync

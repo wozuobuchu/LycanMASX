@@ -480,7 +480,8 @@ test('two real invitations stay separate when a target leaves while a helper is 
     const activeCard=helper.locator('.turn-card');
     const doomed=await activeCard.getAttribute('data-decision');
     await tabs.getByRole('tab',{selected:false}).click();
-    assert.notEqual(await activeCard.getAttribute('data-decision'),doomed);
+    const surviving=await activeCard.getAttribute('data-decision');
+    assert.notEqual(surviving,doomed);
     await invitation.click();
     assert.equal(await activeCard.getAttribute('data-decision'),doomed);
     await helper.setViewportSize({width:320,height:720});
@@ -532,8 +533,12 @@ test('two real invitations stay separate when a target leaves while a helper is 
     await button(target,'房间管理').click();
     target.once('dialog',d=>d.accept()); await button(target,'离开房间').click();
     await target.getByRole('heading',{name:'游戏大厅'}).waitFor(); resume();
-    await helper.locator('[data-submit-state="failed"]').waitFor({timeout:15000});
+    // The intercepted reply never reached the server. The newer snapshot retires its unused sequence.
+    await helper.locator('[data-submit-state="action_invalidated"]').waitFor({timeout:15000});
     assert.equal(await helper.locator('[data-action="decision"]').count(),1);
     assert.equal(await form.count(),0);
+    assert.equal(await activeCard.getAttribute('data-decision'),surviving);
+    await button(activeCard,'确认答复').click();
+    await helper.locator('[data-submit-state="accepted"]').waitFor();
     assert.equal(intercepted,1);
 });

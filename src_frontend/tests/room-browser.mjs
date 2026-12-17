@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const catalog = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
 export async function toggleCardLock(page, role, copy = 1) {
@@ -87,7 +90,7 @@ export async function createTable(context, origin, endpoint, playerOptions = {},
     try { await options.first().waitFor({state:'attached'}); }
     catch (error) { throw new Error('Room catalogue unavailable: ' + (await host.locator('main').innerText()).slice(-2500), {cause:error}); }
     const presets = await options.evaluateAll(nodes => nodes.map(n=>n.value));
-    assert.ok(presets.includes('six_player_open') && presets.includes('awakened_witch') && presets.length >= 32);
+    assert.deepEqual(presets, Object.keys(catalog.presets));
     await button(host,'关闭配置').click();
     return {host,pages,room,presets};
 }

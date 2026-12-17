@@ -1,4 +1,6 @@
+#include "../src/GAME_LOGIC/rules/action_rules.hpp"
 #include "rule_match.hpp"
+#include "test_catalog.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,15 +59,41 @@ namespace {
             }
     }
 
+    void witch_self_save() {
+        for (const auto policy : {SelfSavePolicy::forbidden, SelfSavePolicy::first_night_only, SelfSavePolicy::allowed}) {
+            for (int night : {1, 2}) {
+                auto definition = make_definition({TemplateId::standard, 12}).value();
+                definition.game_template.rules.witch_self_save = policy;
+                Match match(std::move(definition));
+                const auto witch = match.who("witch");
+                match.until("night_actions", "wolves", night);
+                match.use(match.who("werewolf"), SkillId::wolf_attack, witch);
+                match.until("night_actions", "witch", night);
+
+                const bool allowed = policy == SelfSavePolicy::allowed || (policy == SelfSavePolicy::first_night_only && night == 1);
+                const auto before = match.self(witch);
+                check(before.at("rescue_targets") == Json::array({witch}), "self-save policy hid the wound");
+                const auto& actions = before.at("actions");
+                const auto offer = std::find_if(actions.begin(), actions.end(), [](const Json& action) { return action.value("skill", "") == "antidote"; });
+                check((offer != actions.end()) == allowed, "self-save offer ignored the room rule");
+                if (allowed) check(offer->at("candidates") == Json::array({witch}), "wrong self-save candidate");
+                const auto result = submit(match, witch, select_instance(owned_skill(match, witch, "antidote", "role"), witch));
+                check(result.error == (allowed ? CommandError::none : CommandError::invalid_target), "self-save validation disagreed with the offer");
+                if (!allowed) check(!result.state_changed && match.self(witch) == before, "rejected self-save changed private state");
+                match.until("day_speech");
+                check(match.alive(witch) == allowed && owned_skill(match, witch, "antidote", "role").at("remaining") == (allowed ? 0 : 1), "incorrect self-save outcome or cost");
+            }
+        }
+    }
+
     void ineffective_prince_vote() {
         auto definition = *make_definition({TemplateId::eternal_order, 12});
-        auto registry = std::make_shared<SkillRegistry>(*definition.skills);
+        TestCatalog scenario;
         unsigned calls = 0;
-        registry->at(SkillId::restart_vote).handler = [&calls](auto, auto, auto) {
+        scenario.replace(SkillId::restart_vote) = [&calls](SkillContext&) {
             ++calls;
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
-        definition.skills = std::move(registry);
         Match match(std::move(definition));
         const auto prince = match.who("order_prince"), target = match.who("villager");
         match.until("exile_vote");
@@ -76,8 +104,7 @@ namespace {
         check(calls == 1 && owned_skill(match, prince, "restart_vote", "role").at("remaining") == 1, "expected one ineffective flip and an unspent skill");
         check(!match.alive(target), "the original exile vote must take effect as soon as the ineffective flip resolves");
         const auto verdict = match.events("vote_result").back();
-        check(verdict.at("window_id") == std::to_string(original_vote) && verdict.at("seats") == Json::array({target}),
-              "the exile result must refer to the original ballot");
+        check(verdict.at("window_id") == std::to_string(original_vote) && verdict.at("seats") == Json::array({target}), "the exile result must refer to the original ballot");
     }
 
     void merchant_guard() {
@@ -112,7 +139,7 @@ namespace {
         for (auto& card : definition.game_template.deck)
             if (card.role_id == RoleId::werewolf && card.count == 3) card.count = 1;
         definition.game_template.deck.push_back({RoleId::time_wolf_consort, 2});
-        derive_windows(definition.game_template, definition.roles);
+        derive_windows(definition.game_template);
         Match match(std::move(definition));
         const auto witch = match.who("witch"), first = match.who("villager"), second = match.who("villager", 1);
         match.until("night_actions", "redirect");
@@ -199,6 +226,15 @@ namespace {
         const auto& message = *result.message;
         const std::array expected{match.seats.at(seer), match.seats.at(guard)};
         check(message.recipient_count == expected.size() && std::is_permutation(expected.begin(), expected.end(), message.recipients.begin()), "the collaboration discussion did not reach exactly its two helpers");
+
+        auto route = message;
+        const ActionRules rules(*match.game);
+        const auto wolf = match.who("werewolf", 1);
+        check(rules.audience(wolf, {}, route) == CommandError::none && route.channel == ChatChannel::faction && !route.decision_id, "switching to wolf chat retained the invitation");
+        check(route.recipient_count >= 2 && std::none_of(route.recipients.begin(), route.recipients.begin() + route.recipient_count, [&](PlayerId recipient) { return std::ranges::find(expected, recipient) != expected.end(); }), "wolf chat retained helper recipients");
+        check(rules.audience(seer, id, route) == CommandError::none && route.recipient_count == expected.size() && std::is_permutation(expected.begin(), expected.end(), route.recipients.begin()), "switching back to helper chat retained wolf recipients");
+        check(rules.audience(witch, id, route) == CommandError::forbidden && route.recipient_count == 0 && !route.decision_id && route.channel == ChatChannel::spectator && route.recipients == decltype(route.recipients){}, "denied chat retained a previous route");
+        check(route.sender == message.sender && route.text == message.text && route.seat == message.seat && route.game_id == message.game_id && route.window_id == message.window_id, "audience query changed the message payload");
     }
 
     void alchemist_information() {
@@ -255,34 +291,32 @@ namespace {
 
     void ineffective_explosion() {
         auto definition = *make_definition({TemplateId::standard, 12});
-        auto registry = std::make_shared<SkillRegistry>(*definition.skills);
+        TestCatalog scenario;
         unsigned calls = 0;
-        registry->at(SkillId::self_destruct).handler = [&calls](auto, auto, auto) {
+        scenario.replace(SkillId::self_destruct) = [&calls](SkillContext&) {
             ++calls;
-            return CommandResult{CommandError::none, false};
+            return SkillResult::ineffective;
         };
-        definition.skills = std::move(registry);
         Match match(std::move(definition));
         match.until("day_speech");
         const auto wolf = match.who("werewolf"), window_speaker = match.room().at("speaker").get<SeatId>();
         const auto window = match.game->window();
-        const auto deadline = Projection::deadline(*match.game);
+        const auto deadline = match.game->deadline();
         match.act(wolf, UseSkill{{}, SkillId::self_destruct, {}});
         check(calls == 1 && match.alive(wolf) && match.events("public_skill_used").empty(), "expected one ineffective self-destruction");
-        check(match.game->phase() == Phase::day_speech && match.game->window() == window && Projection::deadline(*match.game) == deadline && match.room().at("speaker") == window_speaker, "an ineffective explosion skipped the day's remaining speeches and exile vote");
+        check(match.game->phase() == Phase::day_speech && match.game->window() == window && match.game->deadline() == deadline && match.room().at("speaker") == window_speaker, "an ineffective explosion skipped the day's remaining speeches and exile vote");
     }
 
     void ineffective_election_explosion() {
         for (bool carry : {false, true}) {
             auto definition = *make_definition({TemplateId::white_wolf_king_guard, 12});
             const auto id = carry ? SkillId::self_destruct_attack : SkillId::self_destruct;
-            auto registry = std::make_shared<SkillRegistry>(*definition.skills);
+            TestCatalog scenario;
             unsigned calls = 0;
-            registry->at(id).handler = [&](auto, auto, auto) {
+            scenario.replace(id) = [&](SkillContext&) {
                 ++calls;
-                return CommandResult{CommandError::none, false};
+                return SkillResult::ineffective;
             };
-            definition.skills = std::move(registry);
             Match match(std::move(definition));
             const auto victim = match.who("villager"), wolf = match.who("werewolf");
             match.until("night_actions", "wolves");
@@ -293,10 +327,10 @@ namespace {
             match.until("sheriff_speech");
             const auto before = match.room();
             const auto window = match.game->window();
-            const auto deadline = Projection::deadline(*match.game);
+            const auto deadline = match.game->deadline();
             const auto actor = carry ? match.who("white_wolf_king") : wolf;
             match.act(actor, UseSkill{{}, id, carry ? SeatTargets{{victim}, 1} : SeatTargets{}});
-            check(calls == 1 && match.room() == before && Projection::deadline(*match.game) == deadline && match.events("death").empty() && match.events("public_skill_used").empty(), "ineffective election explosion committed the dawn or changed the ballot");
+            check(calls == 1 && match.room() == before && match.game->deadline() == deadline && match.events("death").empty() && match.events("public_skill_used").empty(), "ineffective election explosion committed the dawn or changed the ballot");
             check(match.game->process_command({1, window, match.seats.at(actor), match.seq, match.now, EndSpeech{}}).error == CommandError::duplicate_action, "acknowledged explosion sequence was reusable");
             match.until("day_speech");
             check(!match.alive(victim), "ineffective explosion discarded pending dawn damage");
@@ -305,13 +339,12 @@ namespace {
 
     void custom_collaboration() {
         auto definition = *make_definition({TemplateId::standard, 12});
-        for (auto& role : definition.roles)
-            if (role.id == RoleId::witch) role.initial_skills = {SkillId::antidote, SkillId::cooperative_poison};
-        auto limits = std::make_shared<SkillParameters>(*definition.skills->at(SkillId::cooperative_poison).parameters);
-        limits->target_cooldown_nights = 1;
-        definition.game_template.skill_overrides.push_back({RoleId::witch, SkillId::cooperative_poison, limits});
+        TestCatalog scenario;
+        scenario.role(RoleId::witch).initial_skills = {SkillId::antidote, SkillId::cooperative_poison};
+        auto& limits = scenario.skill(SkillId::cooperative_poison);
+        limits.target_cooldown_nights = 1;
         definition.game_template.rules.cooperative_refund_on_rejection = false;
-        derive_windows(definition.game_template, definition.roles);
+        derive_windows(definition.game_template);
         Match match(std::move(definition));
         const auto witch = match.who("witch"), helper = match.who("seer"), target = match.who("villager");
         match.until("night_actions", "witch");
@@ -367,7 +400,7 @@ namespace {
 
 int main(int argc, char** argv) {
     try {
-        rule_test::check(argc == 2 && game_logic::SkillCatalog::initialize(), "expected one scenario and an initialized skill registry");
+        rule_test::check(argc == 2, "expected one scenario");
         const std::string_view scenario = argv[1];
         if (scenario == "merchant_inspection")
             merchant_double_target(false);
@@ -386,6 +419,8 @@ int main(int argc, char** argv) {
             helper_chat();
         else if (scenario == "alchemist_information")
             alchemist_information();
+        else if (scenario == "witch_self_save")
+            witch_self_save();
         else if (scenario == "standard_seer") {
             standard_seer(TemplateId::standard);
             standard_seer(TemplateId::eternal_order);

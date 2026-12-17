@@ -1,14 +1,13 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import ridge from '../../assets/moonridge.svg?no-inline';
-    import { templates } from '../data/templates';
+    import { presetName } from './game-labels';
     import type { Session } from './session.svelte';
     import { isAdminId } from '../protocol/messages';
     import InfoCells from './InfoCells.svelte';
     let {session}: {session:Session} = $props();
     const labels: Record<string,string> = {seatable:'可入座', spectate_only:'仅观战', full:'已满'};
     const statusLabels = {idle:'空闲', playing:'游戏中', unavailable:'不可用'};
-    const title = (preset:string|null) => preset ? templates[preset as keyof typeof templates]?.name ?? preset : '自定义板';
     onMount(() => {
         void session.directory();
         const timer = setInterval(() => { if (document.visibilityState === 'visible') void session.directory(); }, 1500);
@@ -40,7 +39,7 @@
         {#each session.rooms as room (room.id)}
             {@const status = room.state === 'full' ? 'unavailable' : room.running ? 'playing' : 'idle'}
             <div class="room-line" data-room-id={room.id}><div class="room-summary">
-                <div class="room-title"><strong>{title(room.preset)}</strong>
+                <div class="room-title"><strong>{presetName(room.preset)}</strong>
                     <span class="room-status" data-status={status}>
                         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
                             {#if status === 'idle'}<circle cx="6" cy="6" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8" />

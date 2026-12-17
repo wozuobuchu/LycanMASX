@@ -1,5 +1,4 @@
 #pragma once
-#include "../src/GAME_LOGIC/skills/skill_registry.hpp"
 #include "../src/GAME_LOGIC/templates/template_catalog.hpp"
 #include "../src/GAME_SYNC/projection.hpp"
 #include <cstdio>
@@ -32,7 +31,7 @@ namespace rule_test {
         Json room() { return Projection::room(*game); }
         Json events(std::string_view name) {
             Json result = Json::array();
-            for (const auto& event : Projection::pending_events(*game)) {
+            for (const auto& event : game->pending_events()) {
                 auto body = Projection::encode(event);
                 if (body.at("event").get_ref<const std::string&>() == name) result.push_back(std::move(body));
             }
@@ -56,7 +55,7 @@ namespace rule_test {
         }
         bool alive(SeatId s) { return room()["participants"].at(s).at("alive").get<bool>(); }
         void tick() {
-            auto deadline = Projection::deadline(*game);
+            auto deadline = game->deadline();
             if (!deadline) throw std::runtime_error("finished early");
             replay += " tick:" + std::to_string(game->window());
             now = *deadline;

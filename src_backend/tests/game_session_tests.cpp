@@ -1,5 +1,7 @@
+#include "GAME_NET/connection.hpp"
 #include "GAME_NET/session_service.hpp"
 #include "GAME_RT/olroom.hpp"
+#include "GAME_SYNC/frames.hpp"
 #include "template_requests.hpp"
 
 #include <algorithm>
@@ -10,7 +12,7 @@
 namespace allocation_test {
     void fail_after(std::size_t successful_allocations) noexcept;
     void disarm() noexcept;
-}
+} // namespace allocation_test
 
 namespace game_sync {
     // The room worker and request parser share game time. Session leases keep their real clock.
@@ -429,6 +431,23 @@ namespace {
     }
 
     void permission_scenario() {
+        // Invalid request IDs stop parsing after the operation has been decoded for the error response.
+        for (unsigned i = 0; i < static_cast<unsigned>(Operation::invalid); ++i) {
+            const auto op = static_cast<Operation>(i);
+            Request parsed_op;
+            std::string error;
+            const Json message{{"op", operation_name(op)}, {"request_id", "bad"}};
+            require(!parse_request(message.dump(), error, &parsed_op) && parsed_op.operation == op, "operation key round trip failed");
+        }
+        for (const auto name : {"", "invalid", "SIZE", "register_", "Register", "switch_roo"}) {
+            Request parsed_op;
+            std::string error;
+            require(!parse_request(Json{{"op", name}}.dump(), error, &parsed_op) && parsed_op.operation == Operation::invalid, "unknown operation resolved");
+        }
+        Request rejected;
+        rejected.operation = Operation::SIZE;
+        require(!permits(RequestPermission::ADMIN, rejected.operation), "operation sentinel granted");
+        require(!make_response_json(rejected, "invalid_request").contains("op"), "operation sentinel serialized");
         require(User{}.permission == RequestPermission::NONE, "default identity has authority");
         require(!permits(static_cast<RequestPermission>(4), Operation::register_user) && !permits(static_cast<RequestPermission>(255), Operation::close_room), "invalid level granted");
         Client invalid(200);
@@ -649,9 +668,7 @@ namespace {
             require(receipt.at("request_id") == "41", "registration lost request ID");
             const bool success = receipt.at("ok").get<bool>();
             if (!success) {
-                require(receipt.at("error") == "resource_error" && !receipt.contains("token") &&
-                            !candidate.endpoint->is_authenticated() && !candidate.session,
-                        "failed registration committed the identity");
+                require(receipt.at("error") == "resource_error" && !receipt.contains("token") && !candidate.endpoint->is_authenticated() && !candidate.session, "failed registration committed the identity");
                 require(control(candidate, registration).at("ok") == true, "registration could not retry");
             }
             require(is_current(candidate.session, candidate.endpoint) && candidate.token.size() == MAX_TOKEN_BYTES, "missing registered session or token");
@@ -935,6 +952,200 @@ namespace {
             wait_for([&] { return room_handle.room.expired(); });
         }
     }
+    void control_cleanup() {
+        SessionService::cleanup();
+        SessionService::cleanup();
+        require(SessionService::initialize(), "cleanup before startup broke initialization");
+        Client client(12345);
+        require(control(client, {{"op", "register"}, {"display_name", "active"}}).at("ok") == true, "cannot admit after pre-start cleanup");
+        auto command = std::make_shared<game_net::ControlRequest>();
+        command->request = parsed({{"op", "register"}, {"display_name", "pending"}});
+        command->endpoint = std::make_shared<Endpoint>();
+        command->endpoint->connection_id = 12346;
+        std::weak_ptr<game_net::ControlRequest> retained = command;
+        std::atomic<int> ready{};
+        std::atomic<bool> go{};
+        std::vector<std::jthread> producers;
+        for (int i = 0; i < 8; ++i)
+            producers.emplace_back([&, command] {
+                ++ready;
+                go.wait(false);
+                for (int n = 0; n < 512 && SessionService::request_push(command); ++n) {
+                }
+            });
+        while (ready != 8)
+            std::this_thread::yield();
+        require(SessionService::request_push(command), "initial control enqueue failed");
+        go = true;
+        go.notify_all();
+        SessionService::cleanup();
+        producers.clear();
+        require(!SessionService::request_push(command), "post-stop admission");
+        command.reset();
+        SessionService::cleanup();
+        require(retained.expired() && client.session->connection_id.load() == 0, "shutdown retained queued command or lease");
+    }
+    void closed_takeover() {
+        require(SessionService::initialize(), "session initialization");
+        Client original(11200), dead(11201);
+        require(control(original, {{"op", "register"}, {"display_name", "owner"}}).at("ok") == true, "registration");
+        enqueue_control(dead, {{"op", "reconnect"}, {"user_id", std::to_string(original.session->user->user_id)}, {"token", original.token}});
+        dead.endpoint->request_close();
+        SessionService::poll();
+        require(!dead.endpoint->is_authenticated() && is_current(original.session, original.endpoint) && original.endpoint->connected.load(), "closed candidate displaced live owner");
+        require(control(original, {{"op", "logout"}}).at("ok") == true, "owner no longer usable");
+    }
+    void recovery_receipt() {
+        UserConnection transport;
+        transport.endpoint = std::make_shared<Endpoint>();
+        auto session = std::make_shared<SessionState>();
+        session->user = std::make_shared<User>();
+        session->connection_id = transport.endpoint->connection_id = 1;
+        transport.entry_pending = true;
+        require(transport.apply({.message = "room_closed", .session = session, .finishes_entry = true}), "final failure ignored");
+        require(!transport.entry_pending && transport.endpoint->room_ready.load(), "final failure required another control poll");
+        transport.membership = std::make_shared<Membership>();
+        transport.membership->state = MembershipState::joined;
+        require(!transport.apply({.session = session, .membership = std::make_shared<Membership>(), .binding_update = BindingUpdate::clear}) && transport.membership, "obsolete clear changed new lease");
+        auto previous = transport.membership;
+        previous->state = MembershipState::removed;
+        auto next = std::make_shared<Membership>();
+        next->session = session;
+        next->state = MembershipState::removed;
+        require(transport.apply({.session = session, .membership = next, .binding_update = BindingUpdate::bind, .finishes_entry = true}), "committed bind missing");
+        require(!transport.apply({.session = session, .membership = previous, .binding_update = BindingUpdate::clear}), "late old room removal forwarded");
+        require(transport.apply({.session = session, .membership = next, .binding_update = BindingUpdate::clear}) && !transport.membership, "new removal masked by old room");
+        require(!transport.apply({.session = session, .membership = previous, .binding_update = BindingUpdate::clear}), "old clearance forwarded after releasing current binding");
+        session->connection_id = 2;
+        transport.entry_pending = true;
+        require(!transport.apply({.session = session, .finishes_entry = true}) && transport.entry_pending, "late completion changed new transaction");
+    }
+    void receipt_failures() {
+        const Json body{{"ok", true}, {"user_id", "12345"}, {"room_id", "1234567890123456789"}};
+        auto endpoint = std::make_shared<Endpoint>();
+        allocation_test::fail_after(0);
+        auto result = send_json(endpoint, body, {.finishes_entry = true});
+        allocation_test::disarm();
+        require(result == Endpoint::PushResult::encoding_failed && endpoint->outbox_closed(), "lost final entry receipt left transport busy");
+        Request request;
+        request.operation = Operation::join_room;
+        request.request_id = UINT64_MAX;
+        for (std::size_t i = 0; i < 64; ++i) {
+            auto target = std::make_shared<Endpoint>();
+            allocation_test::fail_after(i);
+            result = send_control(target, {.finishes_entry = true}, [&] { return response_bytes(request, {.room_id = UINT64_MAX, .user_id = UINT64_MAX}); });
+            allocation_test::disarm();
+            if (result == Endpoint::PushResult::queued) {
+                Delivery success;
+                require(target->try_pop_delivery(success) && success.finishes_entry && Json::parse(success.message)["request_id"] == std::to_string(UINT64_MAX), "final response correlation");
+                break;
+            }
+            require(i != 63 && target->outbox_closed() && result == Endpoint::PushResult::encoding_failed, "critical builder did not retire transport");
+        }
+        for (auto change : {BindingUpdate::clear, BindingUpdate::bind}) {
+            auto target = std::make_shared<Endpoint>();
+            send_json(target, Json(std::string(MAX_MESSAGE_BYTES, 'x')), {.binding_update = change});
+            require(target->outbox_closed() && target->pending_bytes() == 0, "oversized binding change ignored");
+        }
+        auto optional = std::make_shared<Endpoint>();
+        allocation_test::fail_after(0);
+        result = send_json(optional, body);
+        allocation_test::disarm();
+        require(result == Endpoint::PushResult::encoding_failed && !optional->outbox_closed() && optional->pending_bytes() == 0, "best-effort notification terminated connection");
+        for (std::size_t i = 0; i < Endpoint::DELIVERY_CAPACITY; ++i)
+            require(optional->try_push_delivery({.message = "busy"}) == Endpoint::PushResult::queued, "hint setup");
+        require(optional->try_push_delivery({.message = "hint", .mode = DeliveryMode::hint}) == Endpoint::PushResult::full && !optional->outbox_closed(), "ordinary hint closed a saturated connection");
+        require(send_control(optional, {.finishes_entry = true}, [] { return "control"; }) == Endpoint::PushResult::full && optional->outbox_closed(), "full critical receipt did not retire the endpoint");
+        optional->close_outbox();
+        require(!optional->pending_bytes(), "dropped receipts retained budget");
+    }
+    void release_active_page() {
+        UserConnection state;
+        state.endpoint = std::make_shared<Endpoint>();
+        auto msg = game_sync::snapshot({{"event", "private_snapshot"}, {"game_id", "3"}, {"room_id", "9"}, {"version", "7"}, {"text", std::string(4 * MAX_MESSAGE_BYTES, 'a')}});
+        std::weak_ptr<const FrozenMessage> retained = msg;
+        require(state.endpoint->try_push_delivery({.frames = std::make_shared<const FrameGroup>(1, msg)}) == Endpoint::PushResult::queued, "page admission");
+        msg.reset();
+        Delivery delivery;
+        require(state.endpoint->try_pop_delivery(delivery), "missing page group");
+        state.output.frames = std::move(delivery.frames);
+        state.output.credit = std::move(delivery.credit);
+        require(state.output.next()->size() <= MAX_MESSAGE_BYTES && state.endpoint->pending_bytes() == MAX_MESSAGE_BYTES, "page progress");
+        allocation_test::fail_after(0);
+        state.disconnect();
+        allocation_test::disarm();
+        require(retained.expired() && !state.endpoint->pending_bytes(), "active page survived disconnect");
+    }
+    void closing_restore() {
+        require(SessionService::initialize() && olroom::GameThreadMachine::initialize(), "closing restore startup");
+        Client owner(16000), replacement(16001);
+        require(control(owner, {{"op", "register"}, {"display_name", "old"}}).at("ok") == true, "register");
+        require(control(owner, {{"op", "create_room"}}).at("ok") == true, "create");
+        stall_room(owner);
+        const auto first = owner.gate;
+        start_reconnect(replacement, owner);
+        // Park the worker again just after the recovery receipt, before the next scan can retire the room.
+        owner.gate = std::make_shared<DeliveryGate>();
+        owner.gate->armed.store(true);
+        enqueue_room(owner, {{"op", "room_snapshot"}});
+        owner.membership->room.lock()->request_close();
+        first->released.store(true);
+        wait_for([&] { return owner.gate->blocked.load(); });
+        const auto reply = await_response(replacement, Operation::reconnect);
+        require(reply.at("error") == "room_closed", "missing recovery rejection");
+        require(control(replacement, {{"op", "create_room"}}).at("ok") == true, "closed recovery left an active membership until retirement");
+        owner.gate->released.store(true);
+        require(control(replacement, {{"op", "logout"}}).at("ok") == true, "closing recovery logout");
+    }
+    void repeat_takeover() {
+        require(SessionService::initialize() && olroom::GameThreadMachine::initialize(), "takeover startup");
+        Client owner(14000);
+        require(control(owner, {{"op", "register"}, {"display_name", "original"}}).at("ok") == true, "takeover register");
+        require(control(owner, {{"op", "create_room"}}).at("ok") == true, "takeover create");
+        fill_stalled_room(owner);
+        std::unique_ptr<Client> pending;
+        for (std::uint64_t i = 1; i <= 64; ++i) {
+            auto candidate = std::make_unique<Client>(14000 + i);
+            start_reconnect(*candidate, owner);
+            if (pending) {
+                std::weak_ptr<Endpoint> old = pending->endpoint;
+                pending.reset();
+                require(old.expired(), "superseded unqueued recovery retained endpoint");
+            }
+            pending = std::move(candidate);
+        }
+        for (std::size_t i = 0; i < Endpoint::DELIVERY_CAPACITY; ++i)
+            require(pending->endpoint->try_push_delivery({.message = "occupied"}) == Endpoint::PushResult::queued, "fill before committed bind");
+        owner.gate->released.store(true);
+        wait_for([&] { return pending->endpoint->outbox_closed(); });
+        require(owner.membership->state.load() == MembershipState::joined, "failed delivery rolled back committed membership");
+        std::weak_ptr<Endpoint> old = pending->endpoint;
+        pending->endpoint->close_outbox();
+        require(pending->endpoint->pending_bytes() == 0, "failed recovery retained budget");
+        pending.reset();
+        Client retry(15000);
+        require(control(retry, {{"op", "reconnect"}, {"user_id", std::to_string(owner.session->user->user_id)}, {"token", owner.token}}).at("ok") == true && retry.membership == owner.membership, "recovery after lost final bind");
+        wait_for([&] { return old.expired(); });
+        std::weak_ptr<Membership> member = retry.membership;
+        require(control(retry, {{"op", "logout"}}).at("ok") == true, "final logout");
+        owner.membership.reset();
+        retry.membership.reset();
+        owner.endpoint->close_outbox();
+        wait_for([&] { return member.expired(); });
+    }
+    void discarded_binding() {
+        using Result = Endpoint::PushResult;
+        UserConnection transport;
+        transport.endpoint = std::make_shared<Endpoint>();
+        auto slots = std::make_shared<Calibration>();
+        auto payload = std::make_shared<const std::string>("queued snapshot");
+        std::weak_ptr<const std::string> retained = payload;
+        require(transport.endpoint->try_push_delivery({.message = "binding", .binding_update = BindingUpdate::bind, .calibration = slots}) == Result::queued, "bind enqueue failed");
+        require(transport.endpoint->publish_latest(slots->snapshot, {.shared_message = std::move(payload)}) == Result::queued, "snapshot enqueue failed");
+        transport.disconnect();
+        transport.disconnect();
+        require(transport.endpoint->pending_bytes() == 0 && retained.expired(), "disconnect before bind retained worker snapshot");
+    }
     void outbox_scenario() {
         Endpoint endpoint;
         using Result = Endpoint::PushResult;
@@ -1066,14 +1277,12 @@ namespace {
         require(last.at("ok") == true && last.at("window_id") != wolves_window, "on-time final pass was not accepted");
         const auto view = match_snapshot(*seer, game_id);
         if (view.at("window_id") != last.at("window_id"))
-            throw std::runtime_error("the final wolf pass opened window " + last.at("window_id").dump() +
-                                     " but the seer's first subsequent snapshot was already in window " + view.at("window_id").dump());
+            throw std::runtime_error("the final wolf pass opened window " + last.at("window_id").dump() + " but the seer's first subsequent snapshot was already in window " + view.at("window_id").dump());
         const auto& actions = view.at("actions");
         const auto inspect = std::ranges::find_if(actions, [](const auto& action) { return action.value("skill", "") == "inspect_alignment"; });
         require(inspect != actions.end(), "seer must receive a live inspection action");
         require(view.at("remaining_ms").get<std::int64_t>() > 70000, "queue delay shortened the new 75-second inspection window");
-        const Json use{{"action", "use_skill"}, {"game_id", game_id}, {"window_id", view.at("window_id")}, {"sequence", "1"},
-                       {"skill_instance_id", inspect->at("skill_instance_id")}, {"targets", {inspect->at("candidates").at(0)}}};
+        const Json use{{"action", "use_skill"}, {"game_id", game_id}, {"window_id", view.at("window_id")}, {"sequence", "1"}, {"skill_instance_id", inspect->at("skill_instance_id")}, {"targets", {inspect->at("candidates").at(0)}}};
         require(room_request(*seer, {{"op", "game_request"}, {"data", use}}).at("ok") == true, "seer could not use the inspection window");
     }
 
@@ -1183,7 +1392,21 @@ namespace {
 int main(int argc, char* argv[]) {
     int result = 0;
     try {
-        if (argc == 2 && std::string_view(argv[1]) == "queued_window_time") {
+        if (argc == 2 && std::string_view(argv[1]) == "closing_restore")
+            closing_restore();
+        else if (argc == 2 && std::string_view(argv[1]) == "repeat_takeover")
+            repeat_takeover();
+        else if (argc == 2 && std::string_view(argv[1]) == "control_cleanup")
+            control_cleanup();
+        else if (argc == 2 && std::string_view(argv[1]) == "closed_takeover")
+            closed_takeover();
+        else if (argc == 2 && std::string_view(argv[1]) == "recovery_receipt")
+            recovery_receipt();
+        else if (argc == 2 && std::string_view(argv[1]) == "receipt_failures") {
+            receipt_failures();
+            discarded_binding();
+            release_active_page();
+        } else if (argc == 2 && std::string_view(argv[1]) == "queued_window_time") {
             queued_window_time();
         } else if (argc == 2 && std::string_view(argv[1]) == "settlement_close_race") {
             settlement_close_race();

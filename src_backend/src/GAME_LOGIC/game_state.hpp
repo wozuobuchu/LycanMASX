@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "game_types.hpp"
-#include "rules/resolution_state.hpp"
 
 namespace game_logic {
     /** @brief Election type, independent of tie rounds or restarted voting windows. */
@@ -68,7 +67,10 @@ namespace game_logic {
         SkillOrigin origin = SkillOrigin::role;
         std::optional<SeatId> granted_by;
         bool anonymous_source = false;
-        std::shared_ptr<const SkillParameters> parameters; // Frozen limits travel with gifts and borrowed abilities.
+        // A borrowed native seer retains its original restriction. Gifts and copies do not inherit it.
+        bool native_unique_targets = false;
+        /** @brief Check lifetime target consumption for this particular binding. */
+        bool once_per_target() const { return native_unique_targets || skill_definition(skill_id).once_per_target; }
         // Runtime balance initialized from effective max_uses_per_game; null means unlimited.
         std::optional<std::uint16_t> remaining_uses;
         // Uses consumed in last_used_window, checked against effective max_uses_per_window.
@@ -146,11 +148,7 @@ namespace game_logic {
         VictoryGroup victory_group = VictoryGroup::none;
         LifeState life = LifeState::alive;
         Availability availability = Availability::present;
-        DeathCause death_cause = DeathCause::none;
-        // A confirmed public follow sets an upper bound until earlier dawn hits settle.
-        std::optional<std::uint64_t> death_order;
         bool death_announced = false;
-        bool death_at_night = false;
         bool role_revealed = false;
         bool can_vote = true;
         bool can_speak = true;
@@ -206,13 +204,12 @@ namespace game_logic {
         bool discarded = false;
     };
 
-    /** @brief Active phase timing; no deadline means no timer has been established. */
+    /** @brief Public phase and counters preserved across window resets. */
     struct PhaseState {
         Phase phase = Phase::preparation;
         WindowId window_id{};
         std::uint16_t day = 0;
         std::uint16_t night = 0;
-        std::optional<TimePoint> deadline;
     };
 
     /** @brief Terminal result supports multiple winning factions and individual winners. */
@@ -230,9 +227,6 @@ namespace game_logic {
         PhaseState phase;
         std::vector<PlayerState> players;
         SheriffState sheriff;
-        std::optional<VoteState> voting;
-        std::optional<SpeechState> speaking;
-        ResolutionState resolution;
         std::optional<GameOutcome> outcome;
     };
 } // namespace game_logic

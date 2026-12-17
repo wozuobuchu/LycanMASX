@@ -1,20 +1,21 @@
+import { isNote, toolFamily } from './tool-policy.ts';
+
 export const MAX_WINDOW_REQUESTS = 10;
 export const MAX_CONSECUTIVE_FAILURES = 3;
 export const RETRY_CUTOFF_MS = 8000;
+// Public speech only. Adjust the interval here and rebuild the frontend.
+export const LISTEN_COOLDOWN_MS = 20_000;
+export const LISTEN_CUTOFF_MS = 8_000;
 
 export type Purpose = 'first'|'reserved'|'followup'|'correction'|'replacement';
-export type RequestBudget = {count:number; failures:number; purpose:Purpose; toolMarginMs?:number};
+export type RequestBudget = {count:number; failures:number; purpose:Purpose; listening?:boolean};
 
 export function hasBatchLimit(tool: string) {
     return tool !== 'wait' && tool !== 'end_speak' && tool !== 'pass';
 }
 
 export function toolGroup(tool: string) {
-    if (tool === 'append_note' || tool === 'update_note') return 'notes';
-    if (tool.startsWith('use_skill_')) return 'use_skill';
-    if (tool.startsWith('reply_')) return 'reply';
-    if (tool.startsWith('collaboration_chat_')) return 'collaboration_chat';
-    return tool;
+    return isNote(tool) ? 'notes' : toolFamily(tool);
 }
 
 export function requestPurpose(count:number, failures:number, reserved:boolean, replacement:boolean): Purpose {
@@ -32,12 +33,13 @@ export function exhausted({count,failures}:Pick<RequestBudget,'count'|'failures'
     return '';
 }
 
-export function dispatchMargin({purpose,toolMarginMs = 0}:RequestBudget) {
-    const requestMargin = purpose === 'first' || purpose === 'reserved' ? 0 : RETRY_CUTOFF_MS;
-    return Math.max(requestMargin,toolMarginMs);
+export function dispatchMargin({purpose,listening}:RequestBudget) {
+    if (listening) return LISTEN_CUTOFF_MS;
+    return purpose === 'first' || purpose === 'reserved' ? 0 : RETRY_CUTOFF_MS;
 }
 
 /** The budget describes the seat immediately before this request is charged. */
 export function canDispatch(budget:RequestBudget, remainingMs:number) {
-    return !exhausted(budget) && remainingMs > dispatchMargin(budget);
+    const margin = dispatchMargin(budget);
+    return !exhausted(budget) && (budget.listening ? remainingMs >= margin : remainingMs > margin);
 }

@@ -1,6 +1,11 @@
+#include "../src/GAME_LOGIC/rules/action_rules.hpp"
+#include "../src/GAME_LOGIC/views.hpp"
+#include "../src/GAME_NET/template_config.hpp"
 #include "../src/GAME_SYNC/projection.hpp"
 #include "../src/GAME_SYNC/room_feed.hpp"
+#include "test_catalog.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <new>
 #include <stdexcept>
@@ -12,42 +17,57 @@ namespace allocation_test {
 
 namespace {
     using namespace game_logic;
+    using game_net::encode_config;
+    using game_net::preset_configurations;
+    using game_net::preset_index;
+    using rule_test::TestCatalog;
     using namespace game_sync;
     constexpr PlayerId FIRST_PLAYER = 100;
     void require(bool ok, const char* why) {
         if (!ok) throw std::runtime_error(why);
     }
     TemplateKey key(TemplateId id) {
-        for (const auto& preset : TEMPLATE_CATALOG)
-            if (preset.id == id) return {id, preset.player_count};
-        throw std::runtime_error("unknown test preset");
+        const auto& preset = TEMPLATE_CATALOG.at(static_cast<std::size_t>(id) - 1);
+        return {id, preset.player_count};
+    }
+    void preset_lookup() {
+        const auto& configs = preset_configurations();
+        for (std::size_t i = 0; i < TEMPLATE_CATALOG.size(); ++i) {
+            auto definition = make_definition(key(TEMPLATE_CATALOG[i].id)).value();
+            auto& game = definition.game_template;
+            std::ranges::reverse(game.deck);
+            const auto config = encode_config(definition);
+            require(config == configs[i], "preset ID changed the encoded configuration");
+            // The same deck may have multiple named rule sets. The first exact match wins.
+            const auto expected = static_cast<std::size_t>(std::ranges::find(configs, config) - configs.begin());
+            require(preset_index(game, config) == expected, "deck lookup changed catalog precedence");
+            game.rules.public_ballots = false;
+            require(preset_index(game, encode_config(definition)) == configs.size(), "edited preset still advertised as built in");
+        }
     }
     void callbacks() {
         auto definition = *make_definition(key(TemplateId::six_player_open));
         definition.game_template.deck.front().count = 0;
         require(validate_definition(definition) == CommandError::invalid_template, "invalid deck accepted");
         definition = *make_definition(key(TemplateId::six_player_open));
-        auto registry = std::make_shared<SkillRegistry>(*definition.skills);
-        registry->at(SkillId::shoot).handler = {};
-        definition.skills = registry;
+        TestCatalog scenario;
+        scenario.skill(SkillId::shoot).apply = nullptr;
         require(validate_definition(definition) == CommandError::invalid_template, "missing callback accepted");
-        registry->at(SkillId::shoot) = SkillCatalog::registry()->at(SkillId::shoot);
-        registry->at(SkillId::shoot).charge = SkillCharge::SIZE;
+        scenario.skill(SkillId::shoot) = Skill<SkillId::shoot>::definition;
+        scenario.skill(SkillId::shoot).charge = SkillCharge::SIZE;
         require(validate_definition(definition) == CommandError::invalid_template, "invalid skill charge accepted");
-        definition = *make_definition(key(TemplateId::six_player_open));
-        registry = std::make_shared<SkillRegistry>(*definition.skills);
-        registry->at(SkillId::inspect_alignment).handler = [](auto, auto, auto) -> CommandResult { throw std::runtime_error("callback failure"); };
-        definition.skills = registry;
+        scenario.skill(SkillId::shoot) = Skill<SkillId::shoot>::definition;
+        scenario.replace(SkillId::inspect_alignment) = [](SkillContext&) -> SkillResult { throw std::runtime_error("callback failure"); };
         SeatMap seats;
         for (SeatId i = 0; i < 6; ++i)
             seats[i] = FIRST_PLAYER + i;
         CommandError error{};
         auto game = Game::create(definition, seats, 200, 45, TimePoint{}, error);
         require(game && error == CommandError::none, "trusted creation failed");
-        const auto first_deadline = *Projection::deadline(*game);
+        const auto first_deadline = *game->deadline();
         const auto now = first_deadline + std::chrono::hours{1};
         game->advance_time(now);
-        require(game->phase() == Phase::night_actions && Projection::deadline(*game) == now + (first_deadline - TimePoint{}), "late timeout shortened the next night window");
+        require(game->phase() == Phase::night_actions && game->deadline() == now + (first_deadline - TimePoint{}), "late timeout shortened the next night window");
         for (SeatId i = 0; i < 6; ++i) {
             game_def::Json self{{"actions", game_def::Json::array()}};
             Projection::player(*game, i, self);
@@ -60,23 +80,110 @@ namespace {
         require(game->status() == GameStatus::aborted && Projection::outcome(*game).at("reason") == "resource_failure", "callback failure escaped");
 
         definition = *make_definition(key(TemplateId::cursed_fox_crow));
-        registry = std::make_shared<SkillRegistry>(*definition.skills);
+        scenario.skill(SkillId::inspect_alignment) = Skill<SkillId::inspect_alignment>::definition;
+        const auto failure = game->last_failure();
+        require(failure && failure->kind == FailureKind::skill_callback && failure->skill == SkillId::inspect_alignment && failure->game_id == 200 && failure->phase == Phase::night_actions && failure->actor && failure->location.line(), "lost callback failure context");
+
         bool opening_passive_ran = false;
-        registry->at(SkillId::cursed_fox_survival).handler = [&](auto opening_game, auto, auto) {
+        scenario.replace(SkillId::cursed_fox_survival) = [&](SkillContext& context) {
             opening_passive_ran = true;
-            opening_game->abort(EndReason::resource_failure);
-            return CommandResult{CommandError::none, false};
+            context.game.abort(EndReason::resource_failure);
+            return SkillResult::ineffective;
         };
-        definition.skills = registry;
         for (SeatId seat = 0; seat < definition.game_template.player_count; ++seat)
             seats[seat] = FIRST_PLAYER + seat;
         const auto aborted = Game::create(definition, seats, 201, 45, TimePoint{}, error);
         require(opening_passive_ran && !aborted && error == CommandError::resource_error, "creation published a match aborted by its opening passive");
     }
+    void failure_boundaries() {
+        SeatMap seats;
+        for (SeatId i = 0; i < 6; ++i)
+            seats[i] = FIRST_PLAYER + i;
+        for (const auto reason : {EndReason::victory, EndReason::round_limit_draw, EndReason::SIZE, static_cast<EndReason>(0xff)}) {
+            CommandError error{};
+            auto game = Game::create(*make_definition(key(TemplateId::six_player_open)), seats, 206, 45, TimePoint{}, error);
+            require(game && error == CommandError::none, "abort setup failed");
+            game->abort(reason);
+            game->abort(EndReason::room_closed);
+            const auto outcome = game->outcome_view();
+            require(outcome && outcome->reason == EndReason::administrator_abort, "invalid abort reason reached the encoder");
+            require(Projection::outcome(*game).at("reason") == "administrator_abort", "inconsistent abort projection");
+        }
+        for (const auto& [kind, callback_result] : {
+                 std::pair{FailureKind::allocation, SkillResult::failed},
+                 std::pair{FailureKind::progression, SkillResult::failed},
+                 std::pair{FailureKind::skill_callback, SkillResult::failed},
+                 std::pair{FailureKind::skill_callback, SkillResult::SIZE}
+             }) {
+            auto definition = *make_definition(key(TemplateId::six_player_open));
+            TestCatalog scenario;
+            scenario.replace(SkillId::inspect_alignment) = [kind, callback_result](SkillContext& context) {
+                if (kind == FailureKind::progression) context.game.advance_time(TimePoint::max());
+                return callback_result;
+            };
+            CommandError error{};
+            auto game = Game::create(definition, seats, 207, 45, TimePoint{}, error, LockedCard{0, RoleId::seer});
+            require(game && error == CommandError::none, "diagnostic setup failed");
+            const auto now = game->deadline().value();
+            game->advance_time(now);
+            const auto window = game->window();
+            const PlayerCommand invalid{207, window, FIRST_PLAYER, 1, now, EndSpeech{}};
+            require(game->process_command(invalid).error == CommandError::wrong_phase && !game->last_failure(), "ordinary rejection recorded as fault");
+            const PlayerCommand inspect{207, window, FIRST_PLAYER, 1, now, UseSkill{{}, SkillId::inspect_alignment, SeatTargets{{1}, 1}}};
+            if (kind == FailureKind::allocation) allocation_test::fail_next_allocation();
+            const auto result = game->process_command(inspect);
+            const auto fault = game->last_failure();
+            require(result.error == CommandError::resource_error && game->status() == GameStatus::aborted && fault && fault->kind == kind && fault->actor == 0 && fault->game_id == 207 && fault->window == window && fault->phase == Phase::night_actions && fault->location.line() != 0, "fault lost its original context");
+            require(fault->step == (kind == FailureKind::allocation ? FlowStep::command : FlowStep::close_night_step), "wrong failure step");
+            require(!game->deadline() && Projection::outcome(*game).at("reason") == "resource_failure", "fault changed termination contract");
+        }
+    }
+
+    void election_progress() {
+        auto definition = *make_definition(key(TemplateId::six_player_open));
+        definition.game_template.rules.sheriff_enabled = true;
+        SeatMap seats;
+        for (SeatId s = 0; s < 6; ++s)
+            seats[s] = FIRST_PLAYER + s;
+        CommandError error{};
+        auto game = Game::create(definition, seats, 555, 33, TimePoint{}, error);
+        require(game && error == CommandError::none, "election creation failed");
+        TimePoint now{};
+        for (int i = 0; i < 20 && game->phase() != Phase::sheriff_signup; ++i) {
+            now = game->deadline().value();
+            game->advance_time(now);
+        }
+        require(game->phase() == Phase::sheriff_signup, "expected signup");
+        const auto signup = game->window();
+        std::uint64_t sequence = 0;
+        const auto answer = [&](SeatId seat, bool standing) {
+            const auto result = game->process_command({555, game->window(), seats.at(seat), ++sequence, now, SheriffCandidacy{standing}});
+            require(result.error == CommandError::none, "candidacy rejected");
+        };
+        const ActionRules rules(*game);
+        require(rules.needs_response(0), "signup did not wait for first response");
+        answer(0, false);
+        require(!rules.needs_response(0) && rules.menu(0).candidacy == Candidacy::signup, "signup correction blocked the window");
+        answer(0, true);
+        for (SeatId seat = 1; seat < 5; ++seat)
+            answer(seat, seat == 1);
+        require(game->window() == signup, "repeated answer counted as another voter");
+        game->set_availability(seats.at(5), Availability::disconnected);
+        require(game->window() == signup, "temporary disconnect waived a response");
+        game->set_availability(seats.at(5), Availability::present);
+        answer(5, false);
+        require(game->phase() == Phase::sheriff_speech && game->window() > signup, "answered seats blocked signup");
+        answer(1, false);
+        const auto view = Projection::room(*game);
+        require(!game->last_failure(), "normal election reported an internal fault");
+        require(game->phase() == Phase::speech_order && view.at("sheriff") == 0, "withdrawal did not elect remaining candidate");
+    }
+
     void round_limit(bool final_vote) {
         const auto definition = *make_definition(key(TemplateId::six_player_open));
         SeatMap seats;
-        for (SeatId i = 0; i < 6; ++i) seats[i] = FIRST_PLAYER + i;
+        for (SeatId i = 0; i < 6; ++i)
+            seats[i] = FIRST_PLAYER + i;
         CommandError error{};
         auto game = Game::create(definition, seats, 200, 45, TimePoint{}, error);
         require(game && error == CommandError::none, "round limit game creation failed");
@@ -89,14 +196,15 @@ namespace {
         require(!wolves.empty(), "missing wolves");
         if (final_vote) {
             std::vector<PlayerId> leaving;
-            for (std::size_t i = 1; i < wolves.size(); ++i) leaving.push_back(seats.at(wolves[i]));
+            for (std::size_t i = 1; i < wolves.size(); ++i)
+                leaving.push_back(seats.at(wolves[i]));
             game->remove_members(leaving, TimePoint{});
         }
         bool final_day = false;
         for (unsigned step = 0; step < 3000 && game->status() == GameStatus::running; ++step) {
             const auto room = Projection::room(*game);
             require(room.at("night") <= 16, "opened a 17th night");
-            const auto deadline = Projection::deadline(*game).value();
+            const auto deadline = game->deadline().value();
             if (room.at("day") == 16 && game->phase() == Phase::exile_vote) {
                 final_day = true;
                 if (final_vote) {
@@ -111,7 +219,7 @@ namespace {
             }
             game->advance_time(deadline);
         }
-        require(final_day && game->status() == GameStatus::finished && !Projection::deadline(*game), "final day failed to settle");
+        require(final_day && game->status() == GameStatus::finished && !game->deadline(), "final day failed to settle");
         const auto outcome = Projection::outcome(*game);
         require(outcome.at("reason") == (final_vote ? "victory" : "round_limit_draw") && outcome.at("cards").size() == seats.size(), "incorrect final outcome");
         require(outcome.at("winning_players").empty() == !final_vote && outcome.at("winning_factions").empty() == !final_vote, "wrong winners");
@@ -126,7 +234,8 @@ namespace {
         SeatMap seats;
         for (SeatId seat = 0; seat < definition.game_template.player_count; ++seat)
             seats.emplace(seat, FIRST_PLAYER + seat);
-        auto& wolf = *std::ranges::find(definition.roles, RoleId::werewolf, &RoleDefinition::id);
+        TestCatalog scenario;
+        auto& wolf = scenario.role(RoleId::werewolf);
         wolf.victory_group = VictoryGroup::villager;
         for (const auto mode : {VictoryMode::eliminate_opposing_faction, VictoryMode::eliminate_wolves_or_good_group}) {
             definition.game_template.rules.victory_mode = mode;
@@ -135,12 +244,13 @@ namespace {
             require(!game && error == CommandError::invalid_template, "creation accepted wolves counted as villagers");
         }
         wolf.victory_group = VictoryGroup::werewolf;
-        auto& seer = *std::ranges::find(definition.roles, RoleId::seer, &RoleDefinition::id);
+        auto& seer = scenario.role(RoleId::seer);
         seer.victory_group = VictoryGroup::werewolf;
         require(validate_definition(definition) == CommandError::invalid_template, "good role counted as a wolf");
         seer.victory_group = VictoryGroup::villager;
         require(validate_definition(definition) == CommandError::none, "good role could not use the villager group");
-        auto& fox = *std::ranges::find(definition.roles, RoleId::cursed_fox, &RoleDefinition::id);
+        definition = *make_definition(key(TemplateId::cursed_fox_crow));
+        auto& fox = scenario.role(RoleId::cursed_fox);
         fox.victory_group = VictoryGroup::deity;
         require(validate_definition(definition) == CommandError::invalid_template, "independent role counted as a deity");
     }
@@ -164,9 +274,8 @@ namespace {
         definition.game_template.rules.night_windows.clear();
         require(validate_definition(definition) == CommandError::invalid_template, "empty schedule enabled");
         definition = *make_definition(key(TemplateId::salon_night));
-        auto registry = std::make_shared<SkillRegistry>(*definition.skills);
-        registry->erase(SkillId::devour_skill);
-        definition.skills = registry;
+        TestCatalog scenario;
+        scenario.skill(SkillId::devour_skill).apply = nullptr;
         require(validate_definition(definition) == CommandError::invalid_template, "missing extension callback enabled");
         definition = *make_definition(key(TemplateId::standard));
         definition.factions[0].kind = FactionKind::werewolf;
@@ -175,38 +284,39 @@ namespace {
         std::erase(definition.game_template.rules.night_windows, NightStep::witch);
         require(validate_definition(definition) == CommandError::invalid_template, "gift window dependency not checked");
         definition = *make_definition(key(TemplateId::standard));
-        auto custom_parameters = std::make_shared<SkillParameters>(*definition.skills->at(SkillId::poison).parameters);
-        definition.game_template.skill_overrides.push_back({RoleId::witch, SkillId::poison, custom_parameters});
+        auto detached = skill_definition(SkillId::poison);
         SeatMap seats;
         for (SeatId seat = 0; seat < 12; ++seat)
             seats.emplace(seat, FIRST_PLAYER + seat);
         CommandError creation_error{};
         const auto frozen = Game::create(definition, seats, 1, 77, TimePoint{}, creation_error);
-        require(frozen && creation_error == CommandError::none, "trusted override rejected");
-        custom_parameters->max_uses_per_game = std::uint16_t{9};
+        require(frozen && creation_error == CommandError::none, "static definition rejected");
+        detached.max_uses_per_game = std::uint16_t{9};
+        require(detached.max_uses_per_game != skill_definition(SkillId::poison).max_uses_per_game, "mutable catalog alias");
         bool tested = false;
         for (SeatId seat = 0; seat < 12; ++seat) {
             game_def::Json self{{"actions", game_def::Json::array()}};
             game_sync::Projection::player(*frozen, seat, self);
             for (const auto& skill : self.at("skills"))
                 if (skill.at("skill") == "poison") {
-                    require(skill.at("remaining") == 1, "frozen override lost initial resources");
+                    require(skill.at("remaining") == 1, "external copy changed initial resources");
                     tested = true;
                 }
         }
-        require(tested, "witch missing from trusted override");
+        require(tested, "witch missing from preset");
     }
     void remaining_night_actions(bool target_leaves) {
         auto definition = *make_definition(key(TemplateId::six_player_open));
-        for (auto& role : definition.roles)
-            if (role.id == RoleId::seer || role.id == RoleId::hunter) role.initial_skills.push_back(SkillId::inspect_role);
+        TestCatalog scenario;
+        for (const auto role : {RoleId::seer, RoleId::hunter})
+            scenario.role(role).initial_skills.push_back(SkillId::inspect_role);
         SeatMap seats;
         for (SeatId seat = 0; seat < 6; ++seat)
             seats[seat] = FIRST_PLAYER + seat;
         CommandError error{};
         auto game = Game::create(std::move(definition), seats, 91, 45, TimePoint{}, error);
         require(game && error == CommandError::none, "multi-skill table setup failed");
-        const auto now = *Projection::deadline(*game);
+        const auto now = *game->deadline();
         game->advance_time(now);
         for (const auto& [seat, id] : seats) {
             game_def::Json self{{"actions", game_def::Json::array()}};
@@ -225,7 +335,7 @@ namespace {
                 require(game->process_command({91, game->window(), id, 4, now, UseSkill{{}, SkillId::inspect_role, target}}).error == CommandError::duplicate_action, "departure reopened the declined inspection");
                 require(game->process_command({91, game->window(), id, 5, now, UseSkill{{}, SkillId::inspect_alignment, target}}).error == CommandError::none, "pass blocked replacement of the submitted inspection");
             }
-            game->advance_time(*Projection::deadline(*game));
+            game->advance_time(*game->deadline());
             self = {{"actions", game_def::Json::array()}};
             Projection::player(*game, seat, self);
             require(!self.at("knowledge").empty() && self.at("knowledge").back().at("target") == target.seats[0], "pass cancelled committed inspection");
@@ -244,7 +354,7 @@ namespace {
         require(game && error == CommandError::none, "duel table setup failed");
         const auto advance_to = [&](Phase phase) {
             for (int i = 0; i < 64 && game->phase() != phase; ++i) {
-                const auto deadline = Projection::deadline(*game);
+                const auto deadline = game->deadline();
                 require(deadline.has_value(), "duel unexpectedly ended match");
                 now = *deadline;
                 game->advance_time(now);
@@ -319,12 +429,12 @@ namespace {
         };
         const auto notice = [&](const PendingNotice& n) { return payload(std::string(std::get<MemberNotice>(n.body).name)); };
         try {
-            feed.flush_events(events, rule, notice);
+            feed.flush_events(events, [&] { events.pop_front(); }, rule, notice);
             require(false, "journal failed to surface allocation failure");
         } catch (const std::bad_alloc&) {
             require(feed.shared->water == 1 && original->water == 0 && events.size() == 2, "failed suffix was consumed or numbered");
         }
-        feed.flush_events(events, rule, notice);
+        feed.flush_events(events, [&] { events.pop_front(); }, rule, notice);
         try {
             feed.finish([]() -> Payload { throw std::bad_alloc(); });
         } catch (const std::bad_alloc&) {
@@ -380,8 +490,10 @@ namespace {
 } // namespace
 int main() {
     try {
-        require(SkillCatalog::initialize(), "skill registry startup");
+        preset_lookup();
         callbacks();
+        failure_boundaries();
+        election_progress();
         victory_group_validation();
         definition_errors();
         round_limit(false);

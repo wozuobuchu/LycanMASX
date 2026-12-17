@@ -5,14 +5,14 @@
 #include <queue>
 #include <vector>
 
-#include "../skills/skill_definition.hpp"
+#include "../skills/skill.hpp"
 
 namespace game_logic {
 
     /** @brief Current-stage work item; its invocation owns only a weak handle to the skill instance. */
     struct PendingSkill {
         std::shared_ptr<const SkillInvocation> invocation;
-        // Snapshot from the registered definition; higher values resolve first.
+        // Snapshot from the static definition; higher values resolve first.
         SkillPriority priority = 0;
         // Smaller values break ties first; assigned by rule order, never network arrival order.
         std::uint64_t order = 0;
@@ -34,9 +34,40 @@ namespace game_logic {
         SeatTargets actors;
     };
 
+    enum class Continuation { day,
+                              night,
+                              resume_speech,
+                              exile,
+                              SIZE };
+
+    enum class Explosion { none,
+                           ordinary,
+                           cancel_election };
+
+    /** @brief Public effects requested by one immediate skill, applied after its callback returns. */
+    struct FollowUp {
+        SeatTargets public_targets;
+        SeatTargets victims;
+        DeathCause cause = DeathCause::none;
+        std::optional<Continuation> interrupt;
+        Explosion explosion = Explosion::none;
+        bool disable_death_skills = false;
+    };
+
+    // Keep the accepted invocation and its cost until any prerequisite passives finish.
+    struct SkillExecution {
+        std::shared_ptr<const SkillInvocation> invocation;
+        std::shared_ptr<SkillState> instance;
+        SkillResult result = SkillResult::ineffective;
+        std::uint16_t cost = 0;
+        FollowUp effect;
+    };
+
     /** @brief Working data for the current settlement only; processed invocations are not retained as logs. */
     struct ResolutionState {
         std::priority_queue<PendingSkill, std::vector<PendingSkill>, PendingSkillLater> pending_skills;
-        std::vector<PendingDecision> decisions;
+        bool in_callback = false;
+        SkillExecution immediate;
+        Continuation continuation = Continuation::day;
     };
 } // namespace game_logic

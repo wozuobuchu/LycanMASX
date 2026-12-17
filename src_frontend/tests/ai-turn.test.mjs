@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {roleGuide} from '../src/data/role-abilities.ts';
-import {skills} from '../src/data/skills.ts';
+import { roles, skills } from '../src/data/catalog.ts';
 import {EventEmitter} from 'node:events';
 import {finishBoard,watchRoom,mockMove,summarizeModelDecisions} from './hosted-room.mjs';
 import {verifyElection} from './election-evidence.mjs';
-import {canDispatch, requestPurpose} from '../src/ai/budget.ts';
-import {advanceBatch, executeBatch, startBatch} from '../src/ai/batch.ts';
+import {canDispatch, LISTEN_COOLDOWN_MS, requestPurpose} from '../src/ai/budget.ts';
+import {listeningDelay, observeListening, restoreListening} from '../src/ai/listening.ts';
+import {advanceBatch, batchOutcome, executeBatch, releasedNotes, startBatch} from '../src/ai/batch.ts';
+import {toolPolicy} from '../src/ai/tool-policy.ts';
 import {decide} from '../src/ai/model.ts';
 import {refreshMoveDeadlines,requestMove} from '../src/ai/scheduler.ts';
 import {actionsFor,automaticMove,decisionBasis,evidenceWaters,historyAtDecision,moveArgs,observation,recallPage,relevantChat} from '../src/ai/turn.ts';
@@ -136,14 +137,66 @@ function mockDecisionRequest(t, onRequest) {
         return Response.json({id:'mock',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
             message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:move.tool,arguments:JSON.stringify(move.args)}}]}}]});
     });
-    return async (p,rows=[],gap=false,query='',{provider='deepseek',localActions=[],notes=[]}={})=>{
+    return async (p,rows=[],gap=false,query='',{provider='deepseek',localActions=[],notes=[],feedback,page}={})=>{
         const options=[...actionsFor(p),...localActions];
         const result=await decide({provider,model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
-            observation:observation(p,options,rows,gap,20000,query,'',{},notes)});
+            observation:observation(p,options,rows,gap,20000,query,feedback,{},notes,undefined,page)});
         assert.equal(result.ok,true,result.detail);
         return delivered;
     };
 }
+
+test('the model receives each recall page once, including snapshots, retries and restored cursors',async t=>{
+    const request=mockDecisionRequest(t), p=player([decision('1')]);
+    const rows=Array.from({length:30},(_,i)=>({stream:'public',event:{event:'chat',window_id:'8',seq:String(i+1),text:'原话'+i}}));
+    const frames=[{window:'8',version:'17',candidates:[1,3]}];
+    const query='窗口8', page={query,gap:true,...recallPage(rows,query,undefined,frames)};
+    const step=value=>({tool:'recall',state:'success',value});
+    const feedback={window:'8',steps:[step({query:'警选',gap:false,...recallPage(rows,'警选',undefined,frames)}),
+        step(page),{tool:'append_note',state:'success'}]};
+    for(const receipt of [feedback,{...JSON.parse(JSON.stringify(feedback)),detail:'请求超时'}]){
+        const view=await request(p,[],true,query,{feedback:receipt,page});
+        assert.equal('recalled' in view,false);
+        assert.equal('recalledSnapshots' in view,false);
+        assert.deepEqual(view.feedback,JSON.parse(JSON.stringify(receipt)));
+        assert.deepEqual(view.recallPage,{query,hasEarlier:true,nextBefore:page.next});
+        assert.equal(view.historyGap,true);
+    }
+    const automatic={window:'8',automatic:true,steps:[{tool:'pass',state:'success'}],modelBeforeAutomatic:feedback};
+    const afterPass=await request(p,[],true,query,{feedback:automatic,page});
+    assert.deepEqual(afterPass.feedback,JSON.parse(JSON.stringify(automatic)));
+    assert.equal('recalled' in afterPass,false);
+    assert.equal('recalledSnapshots' in afterPass,false);
+    assert.deepEqual(afterPass.recallPage.nextBefore,page.next);
+    const older={query,gap:true,...recallPage(rows,query,page.next,frames)};
+    const otherFrames={...page,snapshots:[{...frames[0],version:'16'}]};
+    for(const steps of [[{tool:'append_note',state:'success'}],[step(older)],[step(otherFrames)],[{...step(page),state:'failed'}]]){
+        const view=await request(p,[],true,query,{feedback:{window:'8',steps},page});
+        assert.deepEqual(view.recalled,page.entries);
+        assert.deepEqual(view.recalledSnapshots,page.snapshots);
+        assert.deepEqual(view.recallPage.nextBefore,page.next);
+    }
+});
+
+test('automatic fallback and next-window retries deliver the previous recall batch only once',async t=>{
+    const request=mockDecisionRequest(t), p=player([decision('1')]);
+    const query='窗口7', rows=[{stream:'public',event:{event:'chat',window_id:'7',seq:'1',text:'只出现一次的原话'}}];
+    const page={query,gap:false,...recallPage(rows,query,undefined,[{window:'7',version:'13'}])};
+    const steps=[{tool:'recall',state:'success',value:page},{tool:'append_note',state:'success'}];
+    const before={window:'7',steps,detail:'厂商请求失败'};
+    const automatic={window:'7',steps,automatic:true,detail:'本席保持沉默',modelBeforeAutomatic:before};
+    const retry=JSON.parse(JSON.stringify({window:'8',detail:'请求超时',previousBatch:automatic}));
+    for(const feedback of [automatic,retry]){
+        const original=structuredClone(feedback);
+        const view=await request(p,[],false,'',{feedback});
+        const receipt=view.feedback.previousBatch ?? view.feedback;
+        assert.deepEqual(receipt.steps,JSON.parse(JSON.stringify(steps)));
+        assert.equal(receipt.modelBeforeAutomatic.detail,before.detail);
+        assert.equal(JSON.stringify(view).split(rows[0].event.text).length-1,1);
+        assert.equal(JSON.stringify(view).split('"version":"13"').length-1,1);
+        assert.deepEqual(feedback,original,'prompt compaction must not change saved feedback');
+    }
+});
 
 test('every seat receives the configured election explosion rule from the match snapshot',async t=>{
     const request=mockDecisionRequest(t);
@@ -458,7 +511,7 @@ test('speech requests include the public native skills of the active deck on eve
     const guide=first.deckGuide;
     assert.deepEqual(guide.roles.map(entry=>entry.role).sort(),['seer','villager','werewolf','wolf_king']);
     const wolfKing=guide.roles.find(entry=>entry.role==='wolf_king');
-    assert.deepEqual(wolfKing,{role:'wolf_king',name:'狼王',summary:roleGuide.wolf_king.summary,
+    assert.deepEqual(wolfKing,{role:'wolf_king',name:'狼王',summary:roles.wolf_king.summary,
         nativeSkills:['wolf_attack','self_destruct','shoot']});
     assert.deepEqual(guide.roles.find(entry=>entry.role==='villager').nativeSkills,[]);
     assert.deepEqual(guide.skills,{wolf_attack:skills.wolf_attack,self_destruct:skills.self_destruct,
@@ -479,7 +532,7 @@ test('speech requests include the public native skills of the active deck on eve
 
 test('personal prompt uses the current role guide and only the skills actually held',()=>{
     const p=player();
-    for (const [role,guide] of Object.entries(roleGuide)) {
+    for (const [role,guide] of Object.entries(roles)) {
         p.self.current_game.role=role;
         const input=inspect(p);
         assert.equal(input.roleRule,guide.summary);
@@ -550,6 +603,82 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     }
 });
 
+test('listeners coalesce public speech across handoffs and restore only their own unspent cooldown',()=>{
+    const p=player([{action:'sheriff_candidacy',standing:[false]}]), board=p.room.current_game;
+    Object.assign(board,{phase:'sheriff_speech',speaker:0,candidates:[0,2,3]});
+    const rows=[], observe=prior=>observeListening(p,rows,prior);
+    const push=(event,live=true,stream='public')=>rows.push({stream,live,event:{seq:String(rows.length+1),window_id:p.room.window_id,...event}});
+    const line={event:'chat',channel:'game',sender:'33',seat:3,text:'发言'};
+    push(line,false);
+    const first=observe();
+    const opened=()=>push({event:'window_opened',phase:board.phase,day:board.day,night:board.night,speaker:board.speaker});
+    opened();
+    push({...line,sender:p.self.user_id,seat:2});
+    push({...line,channel:'spectator'});
+    push({...line,channel:'faction'},true,'private');
+    board.candidates.reverse();
+    const idle=observe(first);
+    assert.equal(listeningDelay(idle,0),undefined);
+    push(line);
+    const ready=observe(idle);
+    assert.equal(listeningDelay(ready,0),0);
+    const paid={...ready,pending:false,lastSent:1000};
+    assert.equal(listeningDelay(observe(paid),100000),undefined);
+    push(line);
+    const waiting=observe(paid);
+    p.room.window_id=board.window_id='9';board.speaker=3;
+    opened();
+    push(line);
+    const restored=restoreListening(JSON.parse(JSON.stringify(observe(waiting))));
+    assert.equal(listeningDelay(restored,1000+LISTEN_COOLDOWN_MS-1),1);
+    assert.equal(listeningDelay(restored,1000+LISTEN_COOLDOWN_MS),0);
+    assert.equal(listeningDelay(restored,100000),0);
+    assert.equal(listeningDelay(observe(),1000),0,'an independent listener can act immediately');
+    assert.equal(restoreListening({...restored,through:'invalid'}),undefined);
+    board.speaker=2;opened();
+    assert.equal(observe(restored),undefined);
+    board.speaker=3;p.room.window_id=board.window_id='11';opened();
+    assert.equal(observe().pending,false,'old speeches do not wake a former speaker');
+    assert.equal(observe(restored).pending,false,'an offline turn clears earlier evidence');
+    push(line,false);
+    assert.equal(listeningDelay(observe(restored),1001),0,'the first line after an offline turn bypasses the old cooldown');
+    push(line);
+    board.speaker=0;p.room.window_id=board.window_id='12';opened();
+    assert.equal(observe().pending,true,'speech and handoff can first arrive together');
+    board.phase='tie_speech';board.vote={kind:'sheriff',round:2,candidates:[0,2]};
+    assert.equal(observe(restored).pending,false);
+    board.phase='sheriff_vote';
+    assert.equal(observe(restored),undefined);
+});
+
+test('a listener wakes on actual reveals, deaths, candidate and interrupt permission changes',()=>{
+    const duel={action:'use_skill',skill:'duel',skill_instance_id:'1',candidates:[0,3],min_targets:1,max_targets:1};
+    const p=player([duel]), board=p.room.current_game;
+    p.room.public_seq='4';
+    Object.assign(board,{phase:'day_speech',speaker:0});
+    const initial=observeListening(p,[]);
+    board.speaker=3;board.window_id=p.room.window_id='9';
+    duel.candidates.reverse();duel.skill_instance_id='2';
+    assert.equal(observeListening(p,[],initial).pending,false);
+    for(const change of [
+        ()=>board.participants[0].role='seer',
+        ()=>board.participants[0].alive=false,
+        ()=>duel.candidates.pop(),
+        ()=>p.self.actions.push({action:'use_skill',skill:'self_destruct'}),
+        ()=>p.self.actions.pop(),
+        ()=>board.candidates.push(1),
+        ()=>p.self.actions.push({action:'sheriff_candidacy',standing:[false]}),
+    ]){
+        const before=observeListening(p,[]);
+        change();
+        assert.equal(observeListening(p,[],before).pending,true);
+    }
+    const missed={stream:'public',live:false,event:{event:'chat',channel:'game',sender:'44',seat:0,seq:'5'}};
+    assert.equal(observeListening(p,[missed],observeListening(p,[])).pending,true);
+    board.phase='night_actions';
+    assert.equal(observeListening(p,[missed],initial),undefined);
+});
+
 test('each dispatch purpose uses the same clock, failure and per-window limits',()=>{
     assert.equal(requestPurpose(0,0,false,false),'first');
     assert.equal(requestPurpose(1,0,false,false),'followup');
@@ -565,6 +694,11 @@ test('each dispatch purpose uses the same clock, failure and per-window limits',
         assert.equal(at(9,2,0),false);
         assert.equal(at(10,0,60000),false);
         assert.equal(at(0,3,60000),false);
+        const listener={purpose,count:1,failures:0,listening:true};
+        assert.equal(canDispatch(listener,7999),false);
+        assert.equal(canDispatch(listener,8000),true);
+        assert.equal(canDispatch(listener,8001),true);
+        assert.equal(canDispatch({...listener,count:10},8000),false);
     }
 });
 
@@ -586,10 +720,10 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
         controller.abort();
         if(original)Object.defineProperty(globalThis,'Worker',original);else delete globalThis.Worker;
     });
-    const start=(remaining,onStart=()=>true)=> {
+    const start=(remaining,onStart=()=>true,budget={count:1,failures:1,purpose:'correction'})=> {
         const end=performance.now()+remaining;
         return requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'clock',reasoningEffort:'off'},
-            ()=>end,controller.signal,()=>'retry',onStart,{count:1,failures:1,purpose:'correction'});
+            ()=>end,controller.signal,()=>'retry',onStart,budget);
     };
     assert.equal(await start(8000),null);
     assert.equal(workers.length,0);
@@ -615,6 +749,20 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
     assert.equal(await held,null);
     assert.equal(count,9);
     assert.equal(worker.sent,undefined);
+    const listening={count:0,failures:0,purpose:'first',listening:true};
+    assert.equal(await start(7999,undefined,listening),null);
+    const onTime=start(8000,undefined,listening);
+    const exact=workers.at(-1);
+    exact.onmessage({data:{ready:true}});
+    assert.equal(exact.sent,true);
+    exact.onmessage({data:{dispatched:true}});
+    exact.onmessage({data:{ok:true,calls:[ballotCall]}});
+    assert.equal((await onTime).ok,true);
+    const late=start(8001,undefined,{...listening,purpose:'reserved'});
+    const delayed=workers.at(-1);
+    t.mock.timers.tick(2);
+    assert.equal(await late,null);
+    assert.equal(delayed.sent,undefined);
     // Fetch may already be running when a disconnect beats the Worker's confirmation to the page.
     const disconnect=new AbortController(), end=performance.now()+12000;
     const lostAck=requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'disconnect',reasoningEffort:'off'},
@@ -860,31 +1008,66 @@ test('the fixture gives each newly observed game window its own time to act',asy
     assert.equal(await finishBoard(host,server,{lastActivity:0}),'victory');
 });
 
+test('every tool has a local execution policy and only notebook writes survive a closed window',async()=>{
+    const groups=[['recall'],['speak','faction_chat','collaboration_chat_21'],['use_skill_7','vote','sheriff_candidacy','reply_32'],
+        ['pass'],['wait'],['end_speak'],['update_note','append_note']];
+    const names=groups.flat();
+    for(const [priority,tools] of groups.entries())for(const tool of tools){
+        const policy=toolPolicy(tool);
+        assert.equal(policy.priority,priority,tool);
+        assert.equal(policy.allowAfterWindow,['append_note','update_note'].includes(tool),tool);
+        assert.equal(policy.executor,priority===6?'note':tool==='recall'||tool==='wait'?tool:'game',tool);
+    }
+    assert.equal(toolPolicy('unrecognized').allowAfterWindow,false);
+    const calls=names.map((tool,index)=>({tool,index,id:String(index),batchId:'saved',args:{allowAfterWindow:true},allowAfterWindow:true}));
+    const live=names.map(action=>({action}));
+    const saved=JSON.parse(JSON.stringify(startBatch('1',calls,live)));
+    const ran=[];
+    const steps=await executeBatch(saved,()=>({window:'2',permissions:{live,passCompleted:false}}),async call=>{
+        ran.push(call.tool);
+        return {state:'success',detail:'ok'};
+    },()=>{},async()=>{});
+    assert.deepEqual(ran,['update_note','append_note']);
+    assert.ok(steps.slice(0,-2).every(step=>step.state==='expired'));
+});
+
+test('the provider receives instructions to batch separate recall queries and act on their results',async t=>{
+    let wire;
+    const request=mockDecisionRequest(t,body=>wire=body);
+    const p=player([{action:'vote',candidates:[1,null]}]);
+    await request(p,[],false,'',{localActions:[{action:'recall'}]});
+    const system=wire.messages.find(m=>m.role==='system').content;
+    assert.match(system,/同一回复中，recall、.*可重复调用/);
+    assert.match(system,/同一回复中一次性提交.*全部 recall.*每个查询各调用一次/);
+    assert.match(system,/feedback\.steps.*value.*收到结果后直接行动.*分多轮反复回查.*超时/);
+    assert.match(wire.tools.find(t=>t.function.name==='recall').function.description,/同一回复中分别调用 recall/);
+});
+
 test('serialized and online batches consume the same receipts before moving to the next window or permission',()=>{
     const calls=['end_speak','sheriff_candidacy','speak','append_note'].map((tool,index)=>({tool,index,id:'call_'+index,batchId:'reply',args:{}}));
     const offered=calls.map(c=>({action:c.tool}));
-    const permissions={live:offered,notesReady:true,passCompleted:false};
+    const permissions={live:offered,passCompleted:false};
     const start=startBatch('11',calls,offered,{privateSeq:'31',waitBasis:'31'});
     const run=(reload,cross)=>{
         let progress=start, receipt, next;
         const executed=[];
         do {
             if(reload)progress=JSON.parse(JSON.stringify(progress));
-            const window=cross && receipt?.sequence==='41'?'12':'11';
+            const window=cross && executed.includes(2)?'12':'11';
             next=advanceBatch(progress,{window,permissions},receipt);
             progress=next.progress;
             if(next.effect==='execute'){
-                assert.equal(advanceBatch(progress,{window,permissions,replayPending:true}).effect,'wait');
+                assert.equal(advanceBatch(progress,{window,permissions,replayPending:true}).effect,next.call.tool==='append_note'?'execute':'wait');
                 executed.push(next.call.index);
                 receipt={state:'success',detail:'ok',sequence:next.call.tool==='speak'?'41':undefined};
-            }
+            } else if(next.effect==='apply')receipt=next.receipt;
         } while(next.effect!=='done');
         return {steps:progress.completed.map(s=>[s.index,s.state,s.sequence]),executed};
     };
     for(const cross of [true,false])assert.deepEqual(run(true,cross),run(false,cross));
-    assert.deepEqual(run(true,true).executed,[3,2]);
-    assert.deepEqual(run(true,true).steps.map(s=>s[1]),['success','success','skipped','skipped']);
-    assert.deepEqual(run(true,false).executed,[3,2,1,0]);
+    assert.deepEqual(run(true,true).executed,[2,3]);
+    assert.deepEqual(run(true,true).steps.map(s=>s[1]),['success','expired','expired','success']);
+    assert.deepEqual(run(true,false).executed,[2,1,0,3]);
     const vote={action:'vote'}, call={tool:'vote',batchId:'reply',index:0,id:'vote',args:{target:3}};
     const ballot=startBatch('11',[call],[vote]);
     const change=advanceBatch(ballot,{window:'11',permissions:{...permissions,live:[]}});
@@ -899,17 +1082,17 @@ test('a sorted batch stops on its first failure and the window budget counts mod
     const submitted=[];
     const run=(calls,execute)=>{
         const live=calls.map(c=>({action:c.tool}));
-        return executeBatch(startBatch('1',calls,live),()=>({window:'1',permissions:{live,notesReady:true,passCompleted:false}}),execute,()=>{},async()=>{});
+        return executeBatch(startBatch('1',calls,live),()=>({window:'1',permissions:{live,passCompleted:false}}),execute,()=>{},async()=>{});
     };
     const steps=await run(calls,async c=>{
         submitted.push(c.tool);
         return c.tool==='use_skill_2' ? {state:'failed',detail:'invalid_target'} : {state:'success',detail:'已完成'};
     });
-    assert.deepEqual(submitted,['recall','append_note','speak','use_skill_2']);
-    assert.deepEqual(steps.map(s=>s.index),[3,4,2,1,5,6,7,0]);
-    assert.deepEqual(steps.map(s=>s.state),['success','success','success','failed','skipped','skipped','skipped','skipped']);
-    assert.equal(steps[3].detail,'invalid_target');
-    assert.match(steps[4].detail,/前项未成功，未执行.*choice 未提供，应填写 accept 或 reject/);
+    assert.deepEqual(submitted,['recall','speak','use_skill_2']);
+    assert.deepEqual(steps.map(s=>s.index),[3,2,1,5,6,7,0,4]);
+    assert.deepEqual(steps.map(s=>s.state),['success','success','failed','skipped','skipped','skipped','skipped','skipped']);
+    assert.equal(steps[2].detail,'invalid_target');
+    assert.match(steps[3].detail,/前项未成功，未执行.*choice 未提供，应填写 accept 或 reject/);
     for (const waitOffered of [true,false]) {
         const batch=['end_speak','wait','speak'].map((tool,index)=>({tool,index,id:String(index),args:{},
             error:tool==='wait' && !waitOffered ? '未提供此工具' : undefined}));
@@ -917,5 +1100,75 @@ test('a sorted batch stops on its first failure and the window budget counts mod
         assert.deepEqual(ordered.map(s=>[s.tool,s.state]),[
             ['speak','success'],['wait',waitOffered ? 'success' : 'failed'],['end_speak',waitOffered ? 'success' : 'skipped'],
         ]);
+    }
+});
+
+test('recordings prefer the game action to successful recall, wait and notebook tools',()=>{
+    const step=(tool,state='success')=>({tool,state,detail:tool});
+    assert.equal(batchOutcome([step('recall'),step('vote','expired'),step('append_note')]),'已过期');
+    assert.equal(batchOutcome([step('faction_chat'),step('wait'),step('update_note')]),'faction_chat');
+    assert.equal(batchOutcome([step('recall','failed'),step('vote','skipped'),step('append_note','skipped')]),'recall');
+    assert.equal(batchOutcome([step('vote'),step('update_note','failed')]),'vote');
+});
+
+test('a late receipt can release only the original validated note tail, never another game command',async()=>{
+    const calls=['append_note','vote','update_note','pass','append_note'].map((tool,index)=>
+        ({tool,index,id:String(index),batchId:'wire',args:{},error:index===2?'笔记过长':undefined}));
+    const batch=startBatch('1',calls,calls.map(c=>({action:c.tool})));
+    batch.noteVersion=3;
+    const context=()=>({window:'1',permissions:{live:batch.offered,passCompleted:false}});
+    const steps=await executeBatch(batch,context,async()=>({state:'unconfirmed',detail:'等待确认'}),()=>{},async()=>{});
+    assert.equal(releasedNotes(batch,steps,true),undefined);
+    steps[0].state='failed';
+    assert.equal(releasedNotes(batch,steps,true),undefined);
+    steps[0].state='success';
+    assert.equal(releasedNotes(batch,steps,false),undefined);
+    const tail=releasedNotes(batch,steps,true);
+    assert.equal(tail.noteVersion,3);
+    const applied=[];
+    const result=await executeBatch(tail,context,async call=>{
+        applied.push(call.index);
+        return {state:'success',detail:'已保存'};
+    },()=>{},async()=>{});
+    assert.deepEqual(applied,[0]);
+    assert.deepEqual(result.map(s=>s.state),['success','expired','success','failed','skipped']);
+    assert.equal(result[3].detail,'笔记过长');
+});
+
+test('handoff, expiry and genuine errors keep the original note order and step identity',async()=>{
+    const calls=['update_note','append_note','end_speak','wait','append_note','pass','vote','speak','recall']
+        .map((tool,index)=>({tool,index,id:String(index),batchId:'reply',args:{}}));
+    const live=calls.map(c=>({action:c.tool}));
+    for(const fault of ['none','expired','single','invalid_target','version','length']){
+        let closed=false;
+        const applied=[];
+        const batch=startBatch('1',structuredClone(calls),live);
+        if(fault==='length')batch.remaining.find(c=>c.index===1).error='最多 200 个码点';
+        const steps=await executeBatch(batch,()=>({window:'1',closed,permissions:{live,passCompleted:false}}),async c=>{
+            applied.push(c.index);
+            if(c.tool==='vote' && fault==='expired')return {state:'expired',detail:'deadline_passed'};
+            if(c.tool==='vote' && fault==='single')return {state:'expired',detail:'本项已过期'};
+            if(c.tool==='vote' && fault==='invalid_target')return {state:'failed',detail:fault};
+            if(c.tool==='end_speak')closed=true;
+            if(c.index===1 && fault==='version')return {state:'failed',detail:'笔记版本已更新'};
+            return {state:'success',detail:'ok'};
+        },()=>{},async()=>{});
+        assert.deepEqual(steps.map(s=>s.index),[8,7,6,5,3,2,0,1,4]);
+        if(fault==='invalid_target'){
+            assert.deepEqual(applied,[8,7,6]);
+            assert.ok(steps.slice(3).every(s=>s.state==='skipped'));
+        }else if(fault==='expired'){
+            assert.deepEqual(applied,[8,7,6,0,1,4]);
+            assert.ok(steps.slice(2,6).every(s=>s.state==='expired'));
+            assert.ok(steps.slice(6).every(s=>s.state==='success'));
+        }else if(fault==='single'){
+            assert.equal(steps[2].state,'expired');
+            assert.ok(steps.slice(3).every(s=>s.state==='success'));
+        }else if(fault==='none')assert.ok(steps.every(s=>s.state==='success'));
+        else {
+            assert.ok(steps.slice(0,7).every(s=>s.state==='success'));
+            assert.deepEqual(steps.slice(7).map(s=>s.state),['failed','skipped']);
+            assert.ok(!applied.includes(4));
+        }
     }
 });

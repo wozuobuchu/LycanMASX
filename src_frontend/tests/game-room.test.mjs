@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { roles } from '../src/data/roles.ts';
-import { roleGuide } from '../src/data/role-abilities.ts';
-import { skills } from '../src/data/skills.ts';
+import { roles, templates, skills } from '../src/data/catalog.ts';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { gameServer } from './game-server.mjs';
@@ -502,9 +500,9 @@ test('public deck shows every card and the active rules to players and spectator
         const detail = page.getByRole('dialog',{name:'预言家',exact:true});
         await detail.locator('.role-art').waitFor();
         assert.equal(await detail.getByTitle('初始阵营').innerText(),'好人阵营');
-        assert.equal(await detail.locator('.ability').innerText(),roleGuide.seer.summary);
+        assert.equal(await detail.locator('.ability').innerText(),roles.seer.summary);
         assert.equal(await detail.locator('dd').innerText(),skills.inspect_alignment.effect);
-        assert.equal(await detail.locator('.reference-play').innerText(),roleGuide.seer.play);
+        assert.equal(await detail.locator('.reference-play').innerText(),roles.seer.play);
         assert.equal(await button(detail,'锁定这张牌').count(),page === host ? 1 : 0);
         if (page === spectator) await button(detail,'关闭角色详情').tap();
         else await page.keyboard.press('Escape');
@@ -654,6 +652,12 @@ test('every room configuration seats and readies its players using the release U
     await button(host,'配牌与房规').click();
     await host.getByText('编辑角色张数',{exact:true}).click();
     const wolves = host.getByRole('spinbutton',{name:'狼人',exact:true});
+    await wolves.waitFor();
+    const options = await host.getByLabel('板型',{exact:true}).locator('option:not([value=""])')
+        .evaluateAll(items => items.map(item => [item.value, item.text]));
+    assert.deepEqual(Object.fromEntries(options), Object.fromEntries(Object.entries(templates).map(([key, item]) => [key, item.name])));
+    const labels = await host.locator('.role-counts label').allTextContents();
+    assert.deepEqual(labels.sort(), Object.values(roles).map(role => role.name).sort());
     await wolves.fill('-1');
     await button(host,'应用配牌与房规').click();
     await host.getByRole('dialog',{name:'配牌与房规'}).getByRole('status').filter({hasText:'deck.werewolf'}).waitFor();

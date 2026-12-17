@@ -1,4 +1,5 @@
 import type { GameClient } from './client.ts';
+import { speechSkills } from '../data/catalog.ts';
 import type { HistoryEntry } from '../storage/recordings.ts';
 import { bytes, compareSeq, GameError, isId, localId, object, UINT64_MAX, type Action, type Fields, type Hand, type Pair, type Reply, type RequestIdentity } from './messages.ts';
 
@@ -19,8 +20,7 @@ type Intent = {id:string; key:string; action:Action; args:Fields; room:string; g
     step?:StepRef; independentHandoff?:boolean; code?:string; closed?:boolean; verified?:CommandReceipt; protocolCheck?:ProtocolCheck};
 type ReceiptState = Exclude<State,'queued'|'sending'|'checking'>;
 export const actionKey = (a: Action) => [a.action,a.skill_instance_id,a.decision_id,a.channel].filter(v => v !== undefined).join('/');
-const speechInterrupts = new Set(['self_destruct','self_destruct_attack','duel']);
-export const canInterruptSpeech = (a: Action) => a.action === 'use_skill' && speechInterrupts.has(a.skill ?? '');
+export const canInterruptSpeech = (a: Action) => a.action === 'use_skill' && speechSkills.has(a.skill ?? '');
 function validSeats(value: unknown, seats: (number | null)[] = [], min = 0, max = 0) {
     return Array.isArray(value) && value.length >= min && value.length <= max && new Set(value).size === value.length
         && value.every(seat => typeof seat === 'number' && seats.includes(seat));
@@ -347,6 +347,7 @@ export class ActionQueue {
         const {client} = this;
         const pair = client.feed?.pair;
         if (pair && this.closeConfirmedSignup(intent,pair)) return;
+        if (pair && this.hosted && !sameWindow(intent,pair)) { this.finish(intent,'failed','stale_window'); return; }
         if (!pair || !sameWindow(intent,pair) || !allowed(pair,intent.action,intent.args)) { this.finish(intent,'failed','wrong_phase'); return; }
         const a = intent.action;
         if (a.action !== 'spectator_chat' && client.feed?.deadline != null && performance.now() >= client.feed.deadline) {

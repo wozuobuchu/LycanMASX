@@ -1,6 +1,6 @@
 <script lang="ts">
     import { playerAvatarHref, cardBack, seatStates } from '../data/game-art';
-    import { roles, type RoleId } from '../data/roles';
+    import { roles, type RoleId } from '../data/catalog';
     import type { Member, Pair, Participant } from '../protocol/messages';
     import type { Session } from './session.svelte';
     import type { TableTurn } from './table-turn.svelte';

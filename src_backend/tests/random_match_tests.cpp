@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <fstream>
 #include <random>
 
 namespace {
@@ -45,7 +46,7 @@ namespace {
         r.sheriff_badge_explosion = pick(random, 2) ? BadgeExplosionPolicy::single : BadgeExplosionPolicy::double_explosion;
         constexpr std::array SELF_SAVE{"", "forbidden", "first_night_only", "allowed"};
         config["rules"] = {{"victory", r.victory_mode == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group"}, {"witch_self_save", SELF_SAVE.at(static_cast<std::size_t>(r.witch_self_save))}, {"guard_and_save", r.simultaneous_guard_save == GuardSavePolicy::die ? "die" : "survive"}, {"first_night_charm", r.first_night_charm}, {"first_night_attacks", r.first_night_attacks}, {"public_ballots", r.public_ballots}, {"sheriff", r.sheriff_enabled}, {"sheriff_badge_explosion", r.sheriff_badge_explosion == BadgeExplosionPolicy::single ? "single" : "double"}, {"reveal_eliminated_roles", r.reveal_eliminated_roles}};
-        derive_windows(t, def.roles);
+        derive_windows(t);
         check(validate_definition(def) == CommandError::none, "generated legal deck rejected");
         return def;
     }
@@ -94,8 +95,7 @@ namespace {
         if (offer.contains("selected_skills")) {
             const auto& options = offer.at("selected_skills");
             const auto& selected = options.at(pick(random, options.size())).get_ref<const std::string&>();
-            for (const auto& [id, skill] : *SkillCatalog::registry())
-                if (skill.key == selected) use.selected_skill = id;
+            use.selected_skill = skill_by_key(selected);
             check(use.selected_skill.has_value(), "unknown advertised gift");
         }
         return use;
@@ -109,7 +109,25 @@ namespace {
         check(result.error == expected && !result.state_changed && before == m.self(seat) && public_before == m.room(), "rejection changed sequence, resources or state");
     }
 
-    bool play(std::string_view group, std::uint64_t seed, Json& configuration) {
+    // Optional deterministic transcript for comparisons on the same toolchain.
+    void trace_window(std::ofstream& trace, Match& match, std::size_t& cursor) {
+        if (!trace.is_open()) return;
+        Json row{{"room", match.room()}, {"commands", match.replay}};
+        if (auto deadline = match.game->deadline()) row["deadline"] = deadline->time_since_epoch().count();
+        for (const auto& [seat, id] : match.seats)
+            row["seats"].push_back(match.self(seat));
+        const auto& events = match.game->pending_events();
+        while (cursor < events.size())
+            row["events"].push_back(Projection::encode(events[cursor++]));
+        trace << row.dump() << '\n';
+    }
+
+    enum class Result { victory,
+                        draw,
+                        capped };
+
+    Result play(std::string_view group, std::uint64_t seed, Json& configuration, std::ofstream& trace, std::uint64_t windows) {
+        std::size_t cursor = 0;
         Random random(seed);
         Match m(random_definition(random, seed, configuration), seed);
         Json dealt = Json::object();
@@ -124,7 +142,8 @@ namespace {
         check(configuration.at("deck") == dealt, "deal differs from configured counts");
         std::set<SeatId> removed;
         const auto removal_step = 4 + pick(random, 9);
-        for (unsigned step = 0; step < MAX_WINDOWS && m.game->status() == GameStatus::running; ++step) {
+        for (std::uint64_t step = 0; step < windows && m.game->status() == GameStatus::running; ++step) {
+            trace_window(trace, m, cursor);
             const auto window = m.game->window();
             const auto view = m.room();
             const auto& players = view.at("participants");
@@ -193,13 +212,28 @@ namespace {
                 check(m.game->window() > window || m.game->status() != GameStatus::running, "deadline did not advance match");
             }
         }
+        trace_window(trace, m, cursor);
         if (m.game->status() == GameStatus::running) {
             const auto view = m.room();
             std::printf("capped seed=%llu window=%s phase=%s\n", static_cast<unsigned long long>(seed), view.at("window_id").get_ref<const std::string&>().c_str(), view.at("phase").get_ref<const std::string&>().c_str());
-            return false;
+            return Result::capped;
         }
-        check(Projection::outcome(*m.game).at("reason") == "victory", "unexpected terminal reason");
-        return true;
+        check(m.game->status() == GameStatus::finished && !m.game->last_failure(), "unexpected abort");
+        const auto outcome = Projection::outcome(*m.game);
+        if (outcome.at("reason") == "round_limit_draw") {
+            check(m.room().at("night") == MAX_GAME_ROUNDS && m.room().at("day") == MAX_GAME_ROUNDS && outcome.at("winning_players").empty() && outcome.at("winning_factions").empty() && outcome.at("cards").size() == m.seats.size(), "the drawn match did not reach a valid round-limit outcome");
+            bool wolves = false, good = false;
+            for (const auto& [seat, id] : m.seats) {
+                if (!m.alive(seat)) continue;
+                const auto faction = m.self(seat).at("faction");
+                wolves |= faction == WOLF_FACTION;
+                good |= faction == GOOD_FACTION;
+            }
+            check(wolves && good, "both sides must survive a draw");
+            return Result::draw;
+        }
+        check(outcome.at("reason") == "victory" && outcome.at("winning_factions").size() == 1, "unexpected terminal reason");
+        return Result::victory;
     }
 
     std::uint64_t number(std::string_view value) {
@@ -212,10 +246,11 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::uint64_t seed = DEFAULT_SEED, cases = DEFAULT_CASES;
+    std::uint64_t seed = DEFAULT_SEED, cases = DEFAULT_CASES, windows = MAX_WINDOWS;
     Json configuration;
+    std::ofstream trace;
     try {
-        check(argc >= 2 && argc % 2 == 0, "expected group [--seed N] [--cases N]");
+        check(argc >= 2 && argc % 2 == 0, "expected group [--seed N] [--cases N] [--windows N] [--trace path]");
         const std::string_view group = argv[1];
         check(group == "templates" || group == "actions" || group == "disruptions", "unknown group");
         for (int i = 2; i < argc; i += 2) {
@@ -224,16 +259,24 @@ int main(int argc, char** argv) {
                 seed = number(argv[i + 1]);
             else if (key == "--cases")
                 cases = number(argv[i + 1]);
-            else
+            else if (key == "--windows")
+                windows = number(argv[i + 1]);
+            else if (key == "--trace") {
+                trace.exceptions(std::ios::failbit | std::ios::badbit);
+                trace.open(argv[i + 1]);
+            } else
                 throw std::runtime_error("unknown option");
         }
-        check(cases > 0 && cases - 1 <= UINT64_MAX - seed && SkillCatalog::initialize(), "invalid range or registry unavailable");
-        std::uint64_t finished = 0;
+        check(windows > 0 && cases > 0 && cases - 1 <= UINT64_MAX - seed, "invalid range");
+        std::uint64_t victories = 0, draws = 0;
         for (std::uint64_t i = 0; i < cases; ++i, ++seed) {
             configuration = Json::object();
-            finished += play(group, seed, configuration);
+            const auto result = play(group, seed, configuration, trace, windows);
+            victories += result == Result::victory;
+            draws += result == Result::draw;
         }
-        std::printf("%s cases=%llu victory=%llu capped=%llu\n", argv[1], static_cast<unsigned long long>(cases), static_cast<unsigned long long>(finished), static_cast<unsigned long long>(cases - finished));
+        if (trace.is_open()) trace.close();
+        std::printf("%s cases=%llu victory=%llu draw=%llu capped=%llu\n", argv[1], static_cast<unsigned long long>(cases), static_cast<unsigned long long>(victories), static_cast<unsigned long long>(draws), static_cast<unsigned long long>(cases - victories - draws));
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "group=%s seed=%llu configuration=%s: %s\n", argc > 1 ? argv[1] : "", static_cast<unsigned long long>(seed), configuration.dump().c_str(), e.what());

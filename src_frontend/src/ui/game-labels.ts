@@ -1,5 +1,4 @@
-import { skills } from '../data/skills.ts';
-import { roles } from '../data/roles.ts';
+import { skills, roles, templates } from '../data/catalog.ts';
 import { badgeExplosion } from '../data/sheriff-badge.ts';
 export const phaseNames: Record<string,string> = {
     preparation:'准备',dealing:'发牌',night_actions:'夜间行动',night_resolution:'夜间结算',sheriff_signup:'上警报名',sheriff_speech:'警上发言',
@@ -29,8 +28,12 @@ export function ruleValueName(value: boolean | string) {
     if (typeof value === 'boolean') return value ? '开启' : '关闭';
     return ruleValues[value] ?? value;
 }
-export const roleName = (role:unknown) => roles[role as keyof typeof roles]?.name ?? String(role);
-export const skillName = (skill:unknown) => skills[skill as keyof typeof skills]?.name ?? String(skill);
+function catalogName(catalog: Record<string, {name:string}>, key: unknown) {
+    return typeof key === 'string' && Object.hasOwn(catalog, key) ? catalog[key].name : String(key);
+}
+export const roleName = (role:unknown) => catalogName(roles, role);
+export const presetName = (key:string|null) => key === null ? '自定义板' : catalogName(templates, key);
+export const skillName = (skill:unknown) => catalogName(skills, skill);
 export const seatName = (n:unknown) => n == null ? '无' : n + ' 号';
 export const seatList = (v:unknown) => Array.isArray(v) ? v.map(seatName).join('、') || '无' : '无';
 export const sourceName = (source:unknown) => ({role:'原生',granted:'受赠',copied:'模仿',template_specific:'板型',borrowed:'借用'}[String(source)] ?? String(source));

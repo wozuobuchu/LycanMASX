@@ -1,26 +1,25 @@
 import assert from 'node:assert/strict';
-import {roleGuide} from '../src/data/role-abilities.ts';
-import {skills as skillCatalog} from '../src/data/skills.ts';
+import { roles, skills as skillCatalog } from '../src/data/catalog.ts';
 import { readFile, readdir } from 'node:fs/promises';
 
 const backend = new URL('../../src_backend/', import.meta.url);
 
 // Check what the browser renders against the published dictionary and deck tables.
 export async function checkGuide(page) {
-    const [protocol, basic, extended] = await Promise.all(
-        ['BACKEND_PROTOCOL.md', 'src/GAME_LOGIC/README.md', 'src/GAME_LOGIC/RULES.md']
+    const [protocol, rules, published] = await Promise.all(
+        ['BACKEND_PROTOCOL.md', 'src/GAME_LOGIC/RULES.md', '../docs/game-catalog.json']
             .map(file => readFile(new URL(file, backend), 'utf8'))
     );
+    const facts = JSON.parse(published);
     const expectedRoles = new Map([...protocol.matchAll(/^\| `(\w+)` \| ([^|]+?) \| (好人|狼人|咒狐) \| ([^|]+?) \|/gm)]
         .map(([, key, name, faction, skills]) => [key, { name, faction, skills: [...skills.matchAll(/`(\w+)`/g)].map(m => m[1]) }]));
     const expectedSkills = new Map([...protocol.matchAll(/^\| `(\w+)` \| ([^|]+?) \| (主动技能|决策响应|自动触发) \|/gm)]
         .map(([, key, name, trigger]) => [key, { name, trigger }]));
     const expectedTemplates = new Map([...protocol.matchAll(/^\| `(\w+)` \| ([^|]+?) \| (\d+) \|\s*$/gm)]
-        .map(([, key, name, players]) => [key, { name: name.replace(/^6人/, '六人'), players: Number(players) }]));
-    const deckLists = new Map([
-        ...[...basic.matchAll(/^\| `(\w+)`(?:（默认）)? \| \d+ \| ([^|]+?) \|/gm)].map(m => [m[1], m[2]]),
-        ...[...extended.matchAll(/^\| [^|`]+ \| `(\w+)` \| ([^|`]+?) \|\s*$/gm)].map(m => [m[1], m[2]]),
-    ]);
+        .map(([, key, name, players]) => [key, { name, players: Number(players) }]));
+    const deckLists = new Map([...rules.matchAll(/^\| [^|`]+ \| `(\w+)` \| ([^|`]+?) \|\s*$/gm)]
+        .map(([, key, deck]) => [key, deck]));
+    assert.deepEqual(new Set(deckLists.keys()), new Set(expectedTemplates.keys()));
 
     const cards = page.locator('.role-card');
     const portraitFiles = new Set(await readdir(new URL('../assets/roles/', import.meta.url)));
@@ -39,7 +38,7 @@ export async function checkGuide(page) {
             portraits: [...art.querySelectorAll('img')].map(img => ({ src: img.getAttribute('src'), width: img.naturalWidth })),
         };
     }));
-    assert.equal(renderedRoles.length, 50);
+    assert.equal(renderedRoles.length, expectedRoles.size);
     assert.deepEqual(new Set(renderedRoles.map(role => role.key)), new Set(expectedRoles.keys()));
     const guideUrl = page.url();
     for (const role of renderedRoles) {
@@ -72,7 +71,7 @@ export async function checkGuide(page) {
         assert.ok(await detail.evaluate(el => el.matches(':modal')));
         assert.equal(page.url(), guideUrl);
         assert.equal(await detail.locator('.ability').innerText(), role.ability);
-        assert.equal(await detail.locator('.reference-play').innerText(), roleGuide[role.key].play);
+        assert.equal(await detail.locator('.reference-play').innerText(), roles[role.key].play);
         assert.equal(await detail.getByTitle('初始阵营').innerText(), role.faction);
         const glyph = detail.locator('.role-emblem use');
         assert.equal((await glyph.getAttribute('href')).split('#')[1], role.key);
@@ -103,7 +102,7 @@ export async function checkGuide(page) {
     await page.getByRole('link', { name: '模板图鉴' }).click();
     const entries = page.getByRole('list', { name: '模板图鉴' }).getByRole('listitem');
     await entries.first().waitFor();
-    assert.equal(await entries.count(), 32);
+    assert.equal(await entries.count(), expectedTemplates.size);
     const seen = new Set();
     for (const entry of await entries.all()) {
         const button = entry.getByRole('button');
@@ -120,13 +119,13 @@ export async function checkGuide(page) {
                 glyphWidth: item.querySelector('use').getBBox().width,
             })));
         const template = { key, name, players, deck };
-        const single = ['six_player_open', 'awakened_lonely_maiden', 'cursed_fox_crow', 'ten_knight_white_wolf_king', 'ten_miracle_merchant'];
-        const badgeRule = single.includes(key) ? '固定单爆' : '固定双爆';
+        const preset = facts.presets[key];
+        const badgeRule = preset.sheriffBadgeExplosion === 'single' ? '固定单爆' : '固定双爆';
         const rules = await detail.getByRole('list',{name:'房间规则'}).getByRole('listitem').allTextContents();
         assert.ok(rules.includes('自爆吞警徽 ' + badgeRule), key);
-        assert.ok(rules.includes(key === 'six_player_open' ? '屠城' : '屠边'), key);
-        const noSheriff = ['six_player_open', 'awakened_lonely_maiden', 'ten_miracle_merchant'];
-        assert.ok(rules.includes(noSheriff.includes(key) ? '无警长' : '有警长'), key);
+        assert.ok(rules.includes(preset.victory === 'eliminate_faction' ? '屠城' : '屠边'), key);
+        assert.ok(rules.includes(preset.sheriff ? '有警长' : '无警长'), key);
+        assert.ok(rules.includes(preset.revealEliminatedRoles ? '出局亮牌' : '出局不亮牌'), key);
         assert.equal(rules.includes('咒狐可截胜'), deck.some(role => role.key === 'cursed_fox'), key);
         seen.add(template.key);
         assert.deepEqual({ name: template.name, players: template.players }, expectedTemplates.get(template.key));
@@ -141,9 +140,9 @@ export async function checkGuide(page) {
         });
         const expectedDeck = deckLists.get(template.key).split('、').map(card => {
             const [, count, name] = /^(?:(\d+) )?(.+)$/.exec(card);
-            return (name === '白痴' ? '愚者' : name) + '×' + (count ?? '1');
+            return name + '×' + (count ?? '1');
         });
-        assert.deepEqual(labels.sort(), expectedDeck.sort(), template.key);
+        assert.deepEqual(labels, expectedDeck, template.key);
         await detail.getByRole('button', { name: '关闭模板详情' }).click();
         await detail.waitFor({ state: 'detached' });
         assert.ok(await button.evaluate(el => el === document.activeElement));

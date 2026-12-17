@@ -2,7 +2,6 @@ import { MAX_MODEL_REQUEST_MS, type DecisionRequest, type DecisionResult } from 
 import { canDispatch, dispatchMargin, exhausted, type RequestBudget } from './budget.ts';
 
 type QueuedDecision = Omit<DecisionRequest,'observation'|'timeoutMs'>;
-type Observation = string | {input:string; toolMarginMs:number};
 type Job = { config: QueuedDecision; deadline: () => number; refreshDeadline: () => void; start: () => void };
 const pending: Job[] = [];
 const active = new Set<Job>();
@@ -27,7 +26,7 @@ function drain() {
 
 /** Discard stale observations. onStart may return a refund if its permit expires before fetch. */
 export function requestMove(config: QueuedDecision, deadline: () => number, signal: AbortSignal,
-    observe: (remainingMs: number) => Observation | null, onStart: () => boolean | void | (() => void),
+    observe: (remainingMs: number) => string | null, onStart: () => boolean | void | (() => void),
     budget:RequestBudget = {count:0,failures:0,purpose:'first'}, onDispatched?: () => void): Promise<DecisionResult | null> {
     return new Promise(resolve => {
         let worker: Worker | undefined;
@@ -37,7 +36,6 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
         let grantedDeadline: number | undefined;
         let checkedDeadline: number | undefined;
         let refund: (() => void) | undefined;
-        let permit = budget;
         let startedAt: number | undefined;
         const cutoff = () => Math.min(deadline(), (startedAt ?? Infinity) + MAX_MODEL_REQUEST_MS);
         const remaining = () => Math.floor(cutoff() - performance.now());
@@ -46,20 +44,22 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
         let timer: ReturnType<typeof setTimeout> | undefined;
         let scheduledUntil: number | undefined;
         const job: Job = {config,deadline,refreshDeadline() {
-            const end = deadline(), margin = dispatchMargin(permit);
-            if (!authorized && margin && !canDispatch(permit,end-performance.now())) { finish(null); return; }
+            const end = deadline(), margin = dispatchMargin(budget), now = performance.now();
+            const pastMargin = margin > 0 && !canDispatch(budget,end-now);
+            if (!authorized && pastMargin) { finish(null); return; }
             if (authorized && !dispatched && grantedDeadline !== end) {
                 grantedDeadline = end;
                 worker?.postMessage({calibration:true,deadline:performance.timeOrigin+end});
             }
-            if (authorized && !dispatched && margin && performance.now() >= end-margin && checkedDeadline !== end) {
+            if (authorized && !dispatched && pastMargin && checkedDeadline !== end) {
                 checkedDeadline = end;
-                worker?.postMessage({checkDispatch:true,budget:permit,deadline:performance.timeOrigin+end});
+                worker?.postMessage({checkDispatch:true,budget,deadline:performance.timeOrigin+end});
                 if (done) return;
             }
             const awaitingDispatch = !dispatched && checkedDeadline !== end;
-            const until = awaitingDispatch ? Math.min(cutoff(),end-margin) : cutoff();
-            const delay = until - performance.now();
+            // A listener can still dispatch exactly at the margin. Recheck on the next tick.
+            const until = awaitingDispatch ? Math.min(cutoff(),Math.max(now+1,end-margin)) : cutoff();
+            const delay = until - now;
             if (delay <= 0) { expire(); return; }
             if (until === scheduledUntil) return;
             clearTimeout(timer);
@@ -75,10 +75,8 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
             const timeoutMs = remaining();
             if (timeoutMs < 1) { expire(); return; }
             try {
-                const prepared = observe(Math.floor(deadline() - startedAt));
-                if (prepared === null) { finish(null); return; }
-                if (typeof prepared !== 'string') permit = {...budget,toolMarginMs:prepared.toolMarginMs};
-                const observation = typeof prepared === 'string' ? prepared : prepared.input;
+                const observation = observe(Math.floor(deadline() - startedAt));
+                if (observation === null) { finish(null); return; }
                 job.refreshDeadline();
                 if (done) return;
                 if (remaining() < 1) { expire(); return; }
@@ -99,7 +97,7 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
                     if ('ready' in data) {
                         if (authorized) return;
                         const end = deadline();
-                        if (remaining() <= 0 || !canDispatch(permit,end-performance.now()) || signal.aborted) { finish(null); return; }
+                        if (remaining() <= 0 || !canDispatch(budget,end-performance.now()) || signal.aborted) { finish(null); return; }
                         const started = onStart();
                         if (started === false) { finish(null); return; }
                         if (typeof started === 'function') refund = started;
@@ -108,8 +106,8 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
                         job.refreshDeadline();
                         if (done) { refund?.(); return; }
                         try {
-                            worker!.postMessage({dispatch:true,budget:permit,deadline:performance.timeOrigin+end,
-                                dispatchBy:performance.timeOrigin+end-dispatchMargin(permit)});
+                            worker!.postMessage({dispatch:true,budget,deadline:performance.timeOrigin+end,
+                                dispatchBy:performance.timeOrigin+end-dispatchMargin(budget)});
                         } catch {
                             refund?.();
                             finish({ok:false,detail:'模型模块派发失败'});

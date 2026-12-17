@@ -5,7 +5,21 @@ import { Connection } from '../src/protocol/connection.ts';
 import { GameClient } from '../src/protocol/client.ts';
 import { saveIdentity, serverAddress, storedIdentity } from '../src/protocol/servers.ts';
 import { RoomFeed } from '../src/protocol/feed.ts';
-import { compareSeq, isId } from '../src/protocol/messages.ts';
+import { compareSeq, isId, readTemplateCatalog } from '../src/protocol/messages.ts';
+import { presetName, roleName } from '../src/ui/game-labels.ts';
+
+test('catalog keeps server keys in order and resolves all labels locally', () => {
+    const keys = {roles:['witch', 'future_role'], presets:['six_player_open', 'future_preset']};
+    assert.deepEqual(readTemplateCatalog(keys), keys);
+    const legacy = list => list.map(key => ({key, name:'old label'}));
+    const catalog = readTemplateCatalog({roles:legacy(keys.roles), presets:legacy(keys.presets)});
+    assert.deepEqual(catalog, keys);
+    assert.deepEqual(catalog.roles.map(roleName), ['女巫', 'future_role']);
+    assert.deepEqual(catalog.presets.map(presetName), ['六人明牌场', 'future_preset']);
+    assert.equal(presetName(null), '自定义板');
+    for (const roles of [undefined, [], [''], ['witch','witch'], [{name:'witch'}], [123]])
+        assert.equal(readTemplateCatalog({...keys, roles}), undefined);
+});
 
 test('server selection accepts canonical IPv4, IPv6 and DNS endpoints', () => {
     assert.equal(serverAddress('::1','28471',false),'ws://[::1]:28471/ws/game');
@@ -192,6 +206,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     publish();
     await syncs[0].promise;
     assert.equal(client.historyPending,true,'a missing private opening event requires replay even on a continuous connection');
+    assert.equal(client.windowChanging,false);
     stamp.version='3';
     batch('sync_batch','public');
     batch('sync_batch','private',{private_stream_id:'99'});
@@ -217,6 +232,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     Object.assign(stamp,{version:'6',window_id:'5'});
     batch('event_batch','public',{events:[{event:'window_opened',seq:'3',window_id:'5'}]});
     assert.equal(client.historyPending,true);
+    assert.equal(client.windowChanging,true);
     Object.assign(stamp,{version:'5',window_id:'4'});
     publish();
     assert.equal(client.historyPending,true,'an intervening old-window snapshot cannot restore its actions');
@@ -224,6 +240,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     deliver({...stamp,event:'calibration',private_stream_id:'3',version:'8'});
     publish();
     assert.equal(client.historyPending,false,'the playable pair can precede a calibration for its own window');
+    assert.equal(client.windowChanging,false);
     Object.assign(stamp,{version:'9',window_id:'6'});
     room();
     assert.equal(client.historyPending,true,'a newer public half cannot grant its predecessor permission');

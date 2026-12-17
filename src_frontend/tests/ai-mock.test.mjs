@@ -4,7 +4,7 @@ import { openReleaseBrowser } from './release-browser.mjs';
 import { addProfile } from './hosted-room.mjs';
 import { button } from './room-browser.mjs';
 import { decide } from '../src/ai/model.ts';
-import { skills } from '../src/data/skills.ts';
+import { skills } from '../src/data/catalog.ts';
 
 const qwenEndpoint = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';
 const xiaomiEndpoint = 'https://api.xiaomimimo.com/v1/chat/completions';

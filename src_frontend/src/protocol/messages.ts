@@ -32,6 +32,21 @@ export type GameEvent = Fields & { event: string; seq: Id };
 export type Batch = Envelope & { event: 'event_batch' | 'sync_batch'; game_id: Id; stream: 'public' | 'private';
     private_stream_id?: Id; water: Id; events: GameEvent[]; truncated: boolean };
 export type Member = { user_id: Id; name: string; avatar?: number; seat: number | null; ready: boolean; online: boolean };
+export type TemplateCatalog = { roles: string[]; presets: string[] };
+
+/** Keep server order. Older servers wrapped each key in an object with a display label. */
+export function readTemplateCatalog(value: unknown): TemplateCatalog | undefined {
+    function keys(entries: unknown) {
+        if (!Array.isArray(entries) || !entries.length) return;
+        const result = entries.map((item: unknown) => object(item) ? item.key : item);
+        if (!result.every((key): key is string => typeof key === 'string' && key.length > 0)) return;
+        if (new Set(result).size === result.length) return result;
+    }
+    if (!object(value)) return;
+    const roles = keys(value.roles), presets = keys(value.presets);
+    if (roles && presets) return {roles, presets};
+}
+
 export type Configuration = { deck: Record<string, number>; rules: Record<string, boolean | string> };
 export type Action = { action: string; skill?: string; skill_instance_id?: Id; decision_id?: Id; seats?: number[];
     candidates?: (number | null)[]; min_targets?: number; max_targets?: number; helpers?: number[]; helper_count?: number;

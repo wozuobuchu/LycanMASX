@@ -4,6 +4,7 @@
 #include "SYS/process_exit.hpp"
 #include "template_requests.hpp"
 
+#include <array>
 #include <boost/asio.hpp>
 #include <csignal>
 #include <cstdio>
@@ -67,23 +68,24 @@ namespace {
 
     void arm_workers(const std::shared_ptr<Gate>& gate) {
         // Eight empty rooms are assigned one per worker by the public scheduler.
-        std::vector<std::shared_ptr<olroom::RoomContext>> rooms;
+        struct Probes {
+            std::array<std::shared_ptr<olroom::RoomContext>, Machine::CNT_THREADS> rooms;
+            std::atomic<bool> ready{false};
+        };
+        const auto probes = std::make_shared<Probes>();
+        drogon::app().getLoop()->queueInLoop([probes] {
+            for (auto& room : probes->rooms) {
+                if (auto handle = Machine::create_room()) room = handle->room.lock();
+            }
+            probes->ready.store(true, std::memory_order_release);
+        });
+        // Only the test driver waits. The main loop must keep polling until it starts shutdown.
+        await([&] { return probes->ready.load(std::memory_order_acquire); }, "probe registration timeout");
+        const auto& rooms = probes->rooms;
         std::vector<std::shared_ptr<game_def::RoomRequest>> commands;
-        for (std::size_t index = 0; index < Machine::CNT_THREADS; ++index) {
-            std::optional<olroom::RoomHandle> handle;
-            await([&] {
-                bool busy = false;
-                handle = Machine::create_room(&busy);
-                return !busy;
-            },
-                  "probe room directory busy");
-            require(handle.has_value(), "probe room creation failed");
-            const auto room = handle->room.lock();
-            require(room != nullptr, "probe room disappeared");
-            rooms.push_back(room);
-        }
         for (std::size_t index = 0; index < rooms.size(); ++index) {
             const auto& room = rooms[index];
+            require(room != nullptr, "probe room creation failed");
             await([&] { return olroom::RoomContext::is_open_phase(room->get_state()); }, "probe room startup timeout");
             auto command = std::make_shared<game_def::RoomRequest>();
             auto user = std::make_shared<game_def::User>();
@@ -99,8 +101,8 @@ namespace {
             request->data = network_test::template_request();
             command->request = request;
             // The queue transfers sole ownership of this probe to the worker. Its deleter
-            // gates the worker after the real request has completed, outside any directory lock.
-            auto probe = std::shared_ptr<game_def::RoomRequest>(new game_def::RoomRequest(*command), [gate, index, sender = std::this_thread::get_id()](game_def::RoomRequest* finished) {
+            // gates the worker after the real request has completed.
+            auto probe = std::shared_ptr<game_def::RoomRequest>(new game_def::RoomRequest{.request = command->request, .session = command->session, .endpoint = command->endpoint, .membership = {}}, [gate, index, sender = std::this_thread::get_id()](game_def::RoomRequest* finished) {
                 delete finished;
                 if (std::this_thread::get_id() == sender) return;
                 thread_local WorkerExit exit_marker{index};
@@ -118,7 +120,9 @@ namespace {
         for (std::size_t worker = 0; worker < rooms.size(); ++worker) {
             game_def::Delivery receipt;
             require(commands[worker]->endpoint->try_pop_delivery(receipt) && Json::parse(receipt.message).value("ok", false), "probe room request failed");
-            auto pending = std::make_shared<game_def::RoomRequest>(*commands[worker]);
+            auto pending = std::make_shared<game_def::RoomRequest>();
+            pending->request = commands[worker]->request;
+            pending->session = commands[worker]->session;
             pending->endpoint = std::make_shared<game_def::Endpoint>();
             pending->endpoint->connection_id = commands[worker]->endpoint->connection_id;
             for (std::size_t index = 0; index < BACKLOG; ++index)
@@ -175,6 +179,9 @@ namespace {
                     emit({{"event", "advanced"}});
                 } else if (op == "metrics") {
                     emit({{"event", "metrics"}, {"peak_pending_bytes", game_def::Endpoint::peak_pending_bytes()}});
+                } else if (op == "await_no_connections") {
+                    await([] { return drogon::app().getConnectionCount() == 0; }, "half-closed transports still registered");
+                    emit({{"event", "no_connections"}});
                 } else if (op == "stop") {
                     const auto count = command.value("count", 1);
                     for (int index = 0; index < count; ++index)

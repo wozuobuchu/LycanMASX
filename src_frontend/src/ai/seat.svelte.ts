@@ -7,13 +7,16 @@ import { providers, type ToolCall } from './providers.ts';
 import { modelConfig, type Profile } from './profiles.ts';
 import { campaignEvidence, emptyNotebook, noteReceipt, remainingNoteBatches, MAX_NOTES, RecordingTimeout, type HistoryEntry, type Notebook, type Recordings } from '../storage/recordings.ts';
 import { canUseBatch, chargeBatch, refundBatch, restoreBatchIds, TOOL_BATCH_LIMIT, type BatchIds } from '../storage/batches.ts';
-import { executeBatch, startBatch, stopsBatch, type StepResult, type BatchStep, type ConfirmedAction, type PendingBatch } from './batch.ts';
+import { batchOutcome, executeBatch, orderCalls, releasedNotes, startBatch, stopsBatch, windowExpired, type StepResult, type BatchStep, type ConfirmedAction, type PendingBatch } from './batch.ts';
+import { isNote, toolPolicy } from './tool-policy.ts';
 import { actionsFor, automaticMove, decisionBasis, evidenceWaters, historyAtDecision, moveArgs, observation, recallPage, relevantChat, toolName, turnScope, type Waters } from './turn.ts';
 import { canDispatch, dispatchMargin, exhausted, hasBatchLimit, requestPurpose, toolGroup, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, type RequestBudget } from './budget.ts';
 import { refreshMoveDeadlines, requestMove } from './scheduler.ts';
+import { listeningDelay, observeListening, restoreListening, type Listening } from './listening.ts';
 
 type Receipts = {window:string; steps:BatchStep[]; automatic?:true; detail?:string; modelBeforeAutomatic?:DecisionFeedback};
-type StepCorrection = {step:StepRef; receipt:Promise<Awaited<LateReceipt> | {state:'written'; noteId:number}>};
+type StepCorrection = {step:StepRef; receipt:LateReceipt};
+type NoteTail = PendingBatch & {decisionKey?:[number,string]};
 type DecisionFeedback = {window:string; steps?:BatchStep[]; detail?:string};
 type CorrectedStep = BatchStep & {window:string};
 type Feedback = DecisionFeedback & {automatic?:true; previousBatch?:Receipts; modelBeforeAutomatic?:DecisionFeedback; corrections?:CorrectedStep[]};
@@ -29,8 +32,10 @@ function isPendingBatch(value: unknown): value is PendingBatch {
     const call = (item: unknown) => object(item) && typeof item.id === 'string' && Number.isSafeInteger(item.index) &&
         typeof item.tool === 'string' && object(item.args);
     return object(value) && Array.isArray(value.completed) && Array.isArray(value.remaining) && (value.remaining.length > 0 || value.completed.length > 0) &&
-        value.completed.every(step => call(step) && ['success','failed','unconfirmed','speech_ended','skipped','note_interrupted'].includes(step.state)) &&
+        value.completed.every(step => call(step) && ['success','expired','failed','unconfirmed','speech_ended','skipped','note_interrupted'].includes(step.state)) &&
         (value.priorFailures === undefined || Number.isSafeInteger(value.priorFailures) && Number(value.priorFailures) >= 0) &&
+        (value.decisionKey === undefined || Array.isArray(value.decisionKey) && value.decisionKey.length === 2 &&
+            Number.isSafeInteger(value.decisionKey[0]) && typeof value.decisionKey[1] === 'string') &&
         (value.evidence === undefined || object(value.evidence) && isId(value.evidence.privateSeq) && typeof value.evidence.waitBasis === 'string' &&
             (value.evidence.version === undefined || isId(value.evidence.version))) &&
         value.remaining.every(call) && (value.confirmed === undefined || object(value.confirmed) &&
@@ -38,12 +43,12 @@ function isPendingBatch(value: unknown): value is PendingBatch {
             (value.confirmed.sequence === undefined || isId(value.confirmed.sequence)));
 }
 
+function pendingNoteSteps(tail:NoteTail):BatchStep[] {
+    return [...tail.completed,...tail.remaining.map(call => ({...call,state:'note_pending' as const,detail:'笔记保存中'}))];
+}
+
 // Leave time both to dispatch a follow-up and to carry out its answer.
 const WAIT_ACTION_RESERVE_MS = 2 * RETRY_CUTOFF_MS;
-
-function isNote(tool: string) {
-    return tool === 'append_note' || tool === 'update_note';
-}
 
 function isPrivateChat(action: Action) {
     return action.action === 'game_chat' && action.channel !== 'game';
@@ -51,6 +56,10 @@ function isPrivateChat(action: Action) {
 
 function onlyFinishingActions(menu: Action[]) {
     return menu.length > 0 && menu.every(a => a.action === 'end_speech' || a.action === 'pass');
+}
+
+function successfulWait(step: BatchStep) {
+    return step.tool === 'wait' && step.state === 'success';
 }
 
 function roundOutcome(steps: BatchStep[]) {
@@ -61,13 +70,6 @@ function roundOutcome(steps: BatchStep[]) {
 function afterRound(before: number, outcome: ReturnType<typeof roundOutcome>) {
     if (outcome === 'failed') return before+1;
     return outcome === 'success' ? 0 : before;
-}
-
-function verifyNote(step: StepRef, window: string, reading: Promise<Notebook | undefined>): StepCorrection {
-    return {step,receipt:reading.then(book => {
-        const proof = book && noteReceipt(book,window,step);
-        return proof ? {state:'written',noteId:proof.noteId} : undefined;
-    })};
 }
 
 function sameOptions(offered:Action[], live:Action[]) {
@@ -93,6 +95,7 @@ function holdsPendingBatch(step: StepResult) {
 }
 
 function rejectedStep(code: string, args: Fields): StepResult {
+    if (code === 'stale_window' || code === 'deadline_passed') return {state:'expired',detail:code};
     if (code !== 'invalid_target') return {state:'failed',detail:code};
     const submitted = Object.entries(args).filter(([field]) => ['target','targets','helpers'].includes(field))
         .map(([field,value]) => field+'='+JSON.stringify(value)).join('、');
@@ -142,12 +145,17 @@ export class HostedSeat {
     private reviewed: Waters = {};
     private notebook = emptyNotebook();
     private noteStatus = '加载中';
+    private pendingNotes:NoteTail[] = [];
+    private noteQueue = Promise.resolve();
+    private expiredWindow = false;
+    private finishAutomatically: 'notes' | 'wait' | false = false;
     private feedback?: Feedback;
     private recalled?: Recall;
     private toolBatches: Record<string,BatchIds> = {};
     private followUpReserved = false;
     private replacement = false;
     private waitBasis = '';
+    private listening?: Listening;
     private seenPrivateSeq?: string;
     private waitTimer?: ReturnType<typeof setTimeout>;
     private signupConfirmed = false;
@@ -232,6 +240,8 @@ export class HostedSeat {
     }
     close() {
         this.cancel();
+        // A detached write can finish after this profile is already hosted by a new seat.
+        this.memoryScope = '';
         this.disposeEffect();
         this.session.reset();
     }
@@ -269,7 +279,7 @@ export class HostedSeat {
         try {
             const book = await archive?.notebook(game,stream);
             if (!book) throw new Error();
-            if (this.memoryScope === scope) { this.notebook = book; this.noteStatus = '就绪'; }
+            if (this.memoryScope === scope && book.version >= this.notebook.version) { this.notebook = book; this.noteStatus = '就绪'; }
             return book;
         } catch {
             if (this.memoryScope === scope) this.noteStatus = '笔记读取失败，显示最后确认的版本';
@@ -336,7 +346,7 @@ export class HostedSeat {
         const batch = this.pendingBatch;
         const canHandOff = this.attempts >= MAX_WINDOW_REQUESTS && batch && batch !== 'automatic' &&
             batch.remaining[0]?.tool === 'speak' && (this.session.queue?.pendingState === 'unknown' ||
-                batch.remaining.slice(1).every(call => call.tool === 'end_speak'));
+                batch.remaining.slice(1).every(call => call.tool === 'end_speak' || toolPolicy(call.tool).allowAfterWindow));
         this.session.queue?.reconcileObserved(pair,!!canHandOff);
     }
 
@@ -345,7 +355,7 @@ export class HostedSeat {
         const s = this.session;
         const key = actionKey(action);
         const independentHandoff = action.action === 'game_chat' && action.channel === 'game' &&
-            batch.remaining.slice(1).every(call => call.tool === 'end_speak');
+            batch.remaining.slice(1).every(call => call.tool === 'end_speak' || toolPolicy(call.tool).allowAfterWindow);
         const submission = s.queue?.submitTracked(action,args,step,independentHandoff || undefined);
         if (!submission) return {state:'failed',detail:'队列未接受本项行动'};
         batch.phase = 'wire';
@@ -406,25 +416,44 @@ export class HostedSeat {
     }
 
     private async recordDecision(archive: Recordings | null | undefined, memory: string, pair: Pair,
-        entry: Fields & {window:string; outcome:string; steps?:BatchStep[]}, corrections: StepCorrection[] = [], automaticLabel?: string) {
+        entry: Fields & {window:string; outcome:string; steps?:BatchStep[]}, corrections: StepCorrection[] = [], automaticLabel?: string,
+        batch?:NoteTail) {
         const game = pair.room.game_id!, stream = pair.self.private_stream_id;
         const onError = () => { if (this.memoryScope === memory) this.session.gap = true; };
-        const key: [number,string] = [Date.now(),localId()];
-        void archive?.decision(game,stream,entry,key,false).catch(onError);
+        const key: [number,string] = batch?.decisionKey ?? [Date.now(),localId()];
+        // A pre-upgrade write may already be durable even if a newly prioritized action blocked the tail.
+        const legacy = entry.steps?.find(step => step.index === batch?.legacyNoteIndex && isNote(step.tool) && step.state === 'skipped');
+        if (legacy?.batchId && archive) {
+            const book = await archive.notebook(game,stream).catch(() => undefined);
+            const proof = book && noteReceipt(book,entry.window,{batchId:legacy.batchId,index:legacy.index});
+            if (proof && entry.steps) {
+                entry.steps = entry.steps.map(step => step === legacy ?
+                    {...step,state:'success',detail:'笔记已保存',value:{id:proof.noteId}} : step);
+                this.patchNoteFeedback(memory,entry.window,legacy.batchId,entry.steps);
+            }
+        }
+        void archive?.decision(game,stream,entry,key,!!batch?.decisionKey).catch(onError);
         const correct = async (late:StepCorrection) => {
             const receipt = await late.receipt;
             if (!receipt || !entry.steps) return;
             const matches = (step: BatchStep) => step.batchId === late.step.batchId && step.index === late.step.index;
-            const unresolved = entry.steps.find(step => matches(step) && (receipt.state === 'written' ?
-                step.state === 'note_interrupted' : step.state === 'unconfirmed' || step.state === 'speech_ended'));
+            const unresolved = entry.steps.find(step => matches(step) && (step.state === 'unconfirmed' || step.state === 'speech_ended'));
             if (!unresolved) return;
-            const correction: StepResult = receipt.state === 'written' ? {state:'success',detail:'笔记已保存',value:{id:receipt.noteId}} :
-                receipt.state === 'accepted' ? {state:'success',detail:'已受理'} : rejectedStep(receipt.code,unresolved.args);
-            if (receipt.state !== 'written') correction.lateReceipt = {previous:unresolved.state,...receipt};
-            const patch = (items: BatchStep[]) => items.map(step => matches(step) ? {...step,...correction} : step);
-            const corrected = patch(entry.steps);
-            const outcome = automaticLabel ? automaticLabel+'，'+correction.detail :
-                (corrected.find(stopsBatch) ?? corrected.at(-1))!.detail;
+            const correction: StepResult = receipt.state === 'accepted' ? {state:'success',detail:'已受理'} : rejectedStep(receipt.code,unresolved.args);
+            correction.lateReceipt = {previous:unresolved.state,...receipt};
+            const sameWindow = this.memoryScope === memory && this.budgetWindow === entry.window;
+            const resolved = {...unresolved,...correction};
+            if (windowExpired(correction)) delete resolved.nextAction;
+            let corrected = entry.steps.map(step => matches(step) ? resolved : step);
+            const tail:NoteTail | undefined = batch && releasedNotes(batch,corrected,!sameWindow || this.speechEnded ||
+                this.expiredWindow || corrected.some(windowExpired) || performance.now() >= (this.session.deadline ?? 0));
+            if (tail) {
+                tail.decisionKey = key;
+                corrected = pendingNoteSteps(tail);
+                if (this.memoryScope === memory) this.pendingNotes.push(tail);
+            }
+            const patch = (items: BatchStep[]) => items.some(matches) ? corrected : items;
+            const outcome = automaticLabel ? automaticLabel+'，'+correction.detail : batchOutcome(corrected);
             const correctedDetail = (detail?:string) => entry.kind === 'automatic' && detail === entry.reason+'，'+entry.outcome
                 ? entry.reason+'，'+outcome : detail;
             let feedback = this.feedback;
@@ -443,14 +472,14 @@ export class HostedSeat {
                 feedback ??= {window:this.budgetWindow};
                 const patchModel = (model?:DecisionFeedback) => model?.steps?.some(matches) ? {...model,steps:patch(model.steps)} : model;
                 const previous = feedback.previousBatch;
-                const notice = {...unresolved,...correction,window:entry.window};
+                const notice = {...resolved,window:entry.window};
                 this.setFeedback(memory,{...feedback,modelBeforeAutomatic:patchModel(feedback.modelBeforeAutomatic),
                     previousBatch:previous && {...previous,modelBeforeAutomatic:patchModel(previous.modelBeforeAutomatic)}},
                     [...(feedback.corrections ?? []),notice]);
             }
             entry = {...entry,outcome,steps:corrected};
-            const sameWindow = this.memoryScope === memory && this.budgetWindow === entry.window;
-            if (sameWindow && receipt.state !== 'written') {
+            if (sameWindow) {
+                if (windowExpired(correction)) this.expiredWindow = true;
                 const group = toolGroup(unresolved.tool);
                 if (receipt.state === 'accepted' && entry.kind !== 'automatic') this.chargeToolBatch(unresolved.tool,late.step.batchId);
                 if (receipt.state === 'failed' && !corrected.some(step => toolGroup(step.tool) === group &&
@@ -470,21 +499,25 @@ export class HostedSeat {
                     this.failureRounds.set(late.step.batchId,result);
                 }
             }
-            if (sameWindow) {
-                this.saveBudget();
-                this.update(this.session.pair);
-            }
-            await archive?.decision(game,stream,entry,key).catch(onError);
+            if (sameWindow || tail && this.memoryScope === memory) this.saveBudget();
+            void archive?.decision(game,stream,entry,key).catch(onError);
+            if (tail) void this.finishPendingNotes(tail,this.writeNotes(tail,archive,pair,memory),archive,pair,memory,entry);
+            if (sameWindow) this.update(this.session.pair);
         };
         for (const late of corrections) void correct(late);
     }
 
     private saveBudget(reserved = this.followUpReserved) {
         this.followUpReserved = reserved;
+        if (!this.memoryScope) return;
         try {
             sessionStorage.setItem('lycan:requests:'+this.memoryScope,JSON.stringify({
                 window:this.budgetWindow,count:this.attempts,failures:this.failures,signupConfirmed:this.signupConfirmed,
-                toolBatches:this.toolBatches,
+                failureHistory:this.pendingNotes.some(tail => tail.window === this.budgetWindow) ?
+                    {base:this.restoredFailures,rounds:[...this.failureRounds]} : undefined,
+                toolBatches:this.toolBatches,listening:this.listening,pendingNotes:this.pendingNotes[0],
+                queuedNotes:this.pendingNotes.length > 1 ? this.pendingNotes.slice(1) : undefined,
+                expiredWindow:this.expiredWindow,finishAutomatically:this.finishAutomatically,
                 continuation:reserved,replacement:this.replacement,recalled:this.recalled,waitBasis:this.waitBasis || undefined,seenPrivateSeq:this.seenPrivateSeq,
                 pendingBatch:this.pendingBatch,pendingBatchWindow:this.pendingBatch ? this.pendingBatchWindow : undefined,
                 pendingAutomaticStep:this.pendingBatch === 'automatic' ? this.pendingAutomaticStep : undefined,passSequence:this.passSequence,
@@ -521,6 +554,13 @@ export class HostedSeat {
         } : undefined;
         if (!batch) { this.pendingBatch = undefined; this.saveBudget(); return; }
         batch.window = window;
+        // Pre-upgrade checkpoints interleaved notes with lookups. Never move an outstanding wire receipt.
+        if (batch.phase === 'note') {
+            batch.legacyNoteIndex = batch.remaining[0]?.index;
+            batch.phase = 'ready';
+        }
+        if (batch.phase !== 'wire' && !batch.confirmed && !write && batch.phase)
+            batch.remaining = orderCalls(batch.remaining);
         const first = batch.remaining[0];
         const batchId = first?.batchId ?? batch.completed[0]?.batchId ?? localId();
         for (const call of [...batch.completed,...batch.remaining]) call.batchId ??= batchId;
@@ -615,62 +655,103 @@ export class HostedSeat {
         },corrections,label);
     }
 
-    // Local I/O may outlive the batch. A write must recheck its permit just before issuing the put.
-    private async withArchiveTime<T>(work: (permitted: () => boolean) => Promise<T>, active: () => boolean,
+    // Bound the time spent waiting for local I/O without cancelling an ongoing notebook write.
+    private async withArchiveTime<T>(work: () => Promise<T>, active: () => boolean,
         reserveMs = RETRY_CUTOFF_MS): Promise<T | undefined> {
         const timeForArchive = () => (this.session.deadline ?? 0) - performance.now() - reserveMs;
-        let open = true;
-        const permitted = () => open && active() && timeForArchive() > 0;
-        if (!permitted()) return;
+        if (!active() || timeForArchive() <= 0) return;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let refresh: (() => void) | undefined;
         const interrupted = new Promise<undefined>(resolve => {
             refresh = function refreshDeadline() {
                 clearTimeout(timer);
                 const delay = timeForArchive();
-                if (!active() || delay <= 0) { open = false; resolve(undefined); }
+                if (!active() || delay <= 0) resolve(undefined);
                 else timer = setTimeout(refreshDeadline,Math.ceil(delay));
             };
             this.changed = refresh;
             refresh();
         });
-        try { return await Promise.race([work(permitted),interrupted]); }
-        catch (e) { if (permitted() && !(e instanceof RecordingTimeout)) throw e; }
+        try { return await Promise.race([work(),interrupted]); }
+        catch (e) { if (active() && timeForArchive() > 0 && !(e instanceof RecordingTimeout)) throw e; }
         finally {
-            open = false; clearTimeout(timer);
+            clearTimeout(timer);
             if (this.changed === refresh) this.changed = undefined;
         }
     }
 
-    private async writeNote(call:ToolCall, batch:PendingBatch, game:string, stream:string, active:() => boolean, corrections:StepCorrection[]): Promise<StepResult> {
-        const archive = this.session.client?.recordings ?? null, memory = this.memoryScope;
-        try {
-            if (!archive) throw new Error('笔记存储不可用');
+    // The tail contains only local writes. Keep the original version and step IDs across reloads.
+    private writeNotes(tail:PendingBatch, archive:Recordings | null | undefined, pair:Pair, memory:string) {
+        const game = pair.room.game_id!, stream = pair.self.private_stream_id, window = tail.window!;
+        let version = tail.noteVersion;
+        const write = async (call:ToolCall): Promise<StepResult> => {
+            if (!archive) return {state:'failed',detail:'笔记存储不可用'};
             const step = {batchId:call.batchId!,index:call.index};
-            batch.phase = 'note';
-            batch.noteVersion ??= this.notebook.version;
-            this.checkpoint(batch);
-            let startedWrite = false;
-            const saved = await this.withArchiveTime(permitted => {
-                startedWrite = true;
-                return archive.writeNote(game,stream,batch.window!,batch.noteVersion!,String(call.args.text),
-                    call.tool === 'update_note' ? Number(call.args.note_id) : undefined,permitted,step);
-            },active);
-            if (!saved) {
-                // A put issued before interruption may have committed. Read back its authoritative version.
-                if (!startedWrite) return {state:'note_interrupted',detail:'已为游戏行动预留时间，跳过笔记'};
-                corrections.push(verifyNote(step,batch.window!,this.loadNotes(archive,game,stream,memory)));
-                return {state:'note_interrupted',detail:'笔记保存结果待核对，已结束等待'};
+            try {
+                version ??= (await archive.notebook(game,stream)).version;
+                let saved:Notebook;
+                try {
+                    saved = await archive.writeNote(game,stream,window,version,String(call.args.text),
+                        call.tool === 'update_note' ? Number(call.args.note_id) : undefined,undefined,step);
+                } catch (error) {
+                    // IndexedDB may have committed before its completion notification timed out.
+                    if (!(error instanceof RecordingTimeout)) throw error;
+                    saved = await archive.notebook(game,stream);
+                    if (!noteReceipt(saved,window,step)) throw error;
+                }
+                version++;
+                if (this.memoryScope === memory) { this.notebook = saved; this.noteStatus = '就绪'; }
+                return {state:'success',detail:'笔记已保存',value:{id:noteReceipt(saved,window,step)!.noteId}};
+            } catch (error) {
+                const detail = error instanceof Error ? error.message : '笔记写入失败';
+                if (this.memoryScope === memory) {
+                    if (detail.includes('版本已更新')) void this.loadNotes(archive,game,stream,memory);
+                    else if (!detail.startsWith('本窗') && !detail.startsWith('笔记已满'))
+                        this.noteStatus = '笔记写入失败，显示最后确认的版本';
+                }
+                return {state:'failed',detail};
             }
-            this.notebook = saved;
-            return {state:'success',detail:'笔记已保存',value:{id:noteReceipt(saved,batch.window!,step)!.noteId}};
-        } catch (e) {
-            const detail = e instanceof Error ? e.message : '笔记写入失败';
-            if (detail.includes('版本已更新')) void this.loadNotes(archive,game,stream,memory);
-            else if (!detail.startsWith('本窗') && !detail.startsWith('笔记已满'))
-                this.noteStatus = '笔记写入失败，显示最后确认的版本';
-            return {state:'failed',detail};
-        }
+        };
+        // Each remaining call checks its own policy, even if the window changed during an earlier write.
+        const context = () => ({
+            window:this.session.pair?.room.window_id ?? null,
+            closed:memory !== this.memoryScope || this.speechEnded || this.expiredWindow ||
+                !this.session.pair?.room.running || performance.now() >= (this.session.deadline ?? 0),
+            permissions:{live:[],passCompleted:false},
+        });
+        // Late wire receipts can release an older batch while a newer one is being saved.
+        const work = this.noteQueue.then(() => executeBatch(tail,context,write,()=>{},async()=>{}));
+        this.noteQueue = work.then(()=>{},()=>{});
+        return work;
+    }
+
+    private async finishPendingNotes(tail:NoteTail, work:Promise<BatchStep[]>, archive:Recordings | null | undefined,
+        pair:Pair, memory:string, entry:Fields & {window:string}, corrections:StepCorrection[] = []) {
+        const steps = await work;
+        const outcome = batchOutcome(steps), priorFailures = tail.priorFailures ?? 0;
+        const result = roundOutcome(steps);
+        void this.recordDecision(archive,memory,pair,{...entry,outcome,steps,priorFailures,failures:afterRound(priorFailures,result)},corrections,undefined,tail);
+        if (this.memoryScope !== memory || !this.pendingNotes.includes(tail)) return;
+        this.pendingNotes = this.pendingNotes.filter(item => item !== tail);
+        const batchId = tail.remaining[0].batchId!;
+        const same = entry.window === this.budgetWindow;
+        if (same && this.failureRounds.has(batchId)) this.failureRounds.set(batchId,result);
+        this.patchNoteFeedback(memory,entry.window,batchId,steps);
+        this.saveBudget();
+    }
+
+    private patchNoteFeedback(memory:string, window:string, batchId:string, steps:BatchStep[]) {
+        if (this.memoryScope !== memory) return;
+        const matches = (step:BatchStep) => step.batchId === batchId;
+        const patch = <T extends DecisionFeedback>(item:T):T => item.steps?.some(matches) ? {...item,steps} : item;
+        const update = <T extends Feedback>(item:T) => ({...patch(item),
+            modelBeforeAutomatic:item.modelBeforeAutomatic && patch(item.modelBeforeAutomatic)});
+        const feedback = this.feedback ?? {window:this.budgetWindow};
+        const previous = feedback.previousBatch;
+        // Deliver late failures even if an intervening action has already replaced the original feedback.
+        const errors = steps.filter(step => isNote(step.tool) && step.state === 'failed');
+        this.setFeedback(memory,{...update(feedback),previousBatch:previous && update(previous)},
+            errors.length ? [...feedback.corrections ?? [],...errors.map(step => ({...step,window}))] : feedback.corrections);
     }
 
     private async recall(call:ToolCall, batch:PendingBatch, active:() => boolean): Promise<StepResult> {
@@ -679,7 +760,7 @@ export class HostedSeat {
         const last = this.recalled;
         const paging = term === '更早' || term === last?.query;
         if (!batch.recall && paging && !last?.next) return {state:'failed',detail:'没有更早的回查记录'};
-        if (!active() || batch.window !== this.budgetWindow) return {state:'failed',detail:'回查窗口已结束'};
+        if (!active() || batch.window !== this.budgetWindow) return {state:'expired',detail:'回查窗口已结束'};
         const batchId = call.batchId!;
         if (!canUseBatch(this.toolBatches.recall,batchId)) return {state:'failed',detail:'本窗已用完两批回查'};
         const source = s.pair!;
@@ -701,8 +782,8 @@ export class HostedSeat {
             frames ? reader.recordings?.evidence(source,frames,id) : undefined,
             reader.history(source).catch(() => undefined),
         ]),active) ?? [];
-        if (!active()) return {state:'failed',detail:s.historyPending && s.pair?.room.window_id === batch.window
-            ? '对局记录正在同步，请在同步后重新回查' : '回查窗口已结束'};
+        if (!active()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
+            ? {state:'failed',detail:'对局记录正在同步，请在同步后重新回查'} : {state:'expired',detail:'回查窗口已结束'};
         const known = (look?.frames ?? frames)?.filter(frame => compareSeq(frame.version,cut.version)<=0);
         const snapshots = query === '警选' && known ? campaignEvidence(known) : known;
         const gap = s.gap || !!s.recoveryError || !reader.recordings || !!look?.gap || !archived;
@@ -740,7 +821,11 @@ export class HostedSeat {
         const stream = pair.self.private_stream_id;
         const memory = JSON.stringify([s.endpoint,identity,pair.self.user_id,pair.room.room_id,game,stream]);
         const board = pair.room.current_game!;
-        if (memory !== this.memoryScope) {
+        const newMemory = memory !== this.memoryScope;
+        if (newMemory) {
+            this.listening = undefined;
+            this.pendingNotes = [];
+            this.noteQueue = Promise.resolve();
             this.memoryScope = memory; this.reviewed = {}; this.notebook = emptyNotebook();
             try { this.feedback = JSON.parse(sessionStorage.getItem('lycan:batch:'+memory) ?? 'null') ?? undefined; }
             catch { this.feedback = undefined; }
@@ -754,11 +839,21 @@ export class HostedSeat {
             this.toolBatches = {};
             this.seenPrivateSeq = this.pendingBatchWindow = undefined;
             this.pendingAutomaticStep = undefined;
+            this.expiredWindow = this.finishAutomatically = false;
             this.replacement = this.followUpReserved = this.signupConfirmed = false;
             this.budgetWindow = window; this.passSequence = undefined; this.restoredFailures = 0; this.failureRounds.clear(); this.autoRetryAt.clear();
             this.consumed.clear(); this.submittedSkills.clear(); this.attempts = 0;
             try {
                 const saved = JSON.parse(sessionStorage.getItem('lycan:requests:'+memory) ?? 'null');
+                if (newMemory) this.listening = restoreListening(saved?.listening);
+                if (newMemory) for (const tail of [saved?.pendingNotes,...(Array.isArray(saved?.queuedNotes) ? saved.queuedNotes : [])]) {
+                    if (!isPendingBatch(tail) || !isId(tail.window) || !tail.remaining.length ||
+                        !tail.remaining.every(call => isNote(call.tool) && call.batchId)) continue;
+                    this.pendingNotes.push(tail);
+                    const archive = s.client.recordings;
+                    void this.finishPendingNotes(tail,this.writeNotes(tail,archive,pair,memory),archive,pair,memory,
+                        {kind:'restored',window:tail.window!,version:tail.evidence?.version,seat:pair.self.current_game.seat});
+                }
                 if (isId(saved?.window) && (saved.pendingBatch === 'automatic' || isPendingBatch(saved.pendingBatch))) {
                     this.pendingBatch = saved.pendingBatch;
                     if (typeof saved.pendingAutomaticStep?.batchId === 'string' && saved.pendingAutomaticStep.index === 0)
@@ -768,6 +863,9 @@ export class HostedSeat {
                         Number.isSafeInteger(saved.failures) && saved.failures >= 0) this.pendingBatch.priorFailures = saved.failures;
                 }
                 if (saved?.window === window && Number.isSafeInteger(saved.count) && saved.count >= 0) {
+                    this.expiredWindow = saved.expiredWindow === true;
+                    this.finishAutomatically = saved.finishAutomatically === 'wait' ? 'wait' :
+                        saved.finishAutomatically === 'notes' || saved.finishAutomatically === true ? 'notes' : false;
                     this.attempts = saved.count;
                     if (object(saved.toolBatches))
                         this.toolBatches = Object.fromEntries(Object.entries(saved.toolBatches)
@@ -776,12 +874,20 @@ export class HostedSeat {
                         this.toolBatches.recall = restoreBatchIds(saved.recallBatches,this.attempts);
                         const prior = this.feedback?.window === window && !this.feedback.automatic ? this.feedback.steps : [];
                         for (const step of prior ?? []) {
-                            if (step.state === 'success' && step.batchId && step.tool !== 'recall' && !isNote(step.tool))
+                            if (step.state === 'success' && step.batchId && toolPolicy(step.tool).executor === 'game')
                                 this.chargeToolBatch(step.tool,step.batchId);
                         }
                     }
                     this.replacement = saved.replacement === true;
                     if (Number.isSafeInteger(saved.failures) && saved.failures >= 0) this.restoredFailures = saved.failures;
+                    // The uncompleted round can still reset or increment failures before later rounds.
+                    const history = saved.failureHistory;
+                    if (this.pendingNotes.some(tail => tail.window === window) && Number.isSafeInteger(history?.base) && history.base >= 0 &&
+                        Array.isArray(history.rounds) && history.rounds.every((row:unknown) => Array.isArray(row) &&
+                            typeof row[0] === 'string' && ['failed','success','incomplete'].includes(row[1]))) {
+                        this.restoredFailures = history.base;
+                        for (const [id,result] of history.rounds) this.failureRounds.set(id,result);
+                    }
                     this.signupConfirmed = saved.signupConfirmed === true;
                     if (isId(saved.passSequence)) { this.passSequence = saved.passSequence; this.consumed.set('pass',undefined); }
                     if (typeof saved.waitBasis === 'string') this.waitBasis = saved.waitBasis;
@@ -808,7 +914,7 @@ export class HostedSeat {
             if (!this.requestStarted && this.pendingActions?.some(a => a.action === 'sheriff_candidacy')) this.cancel();
         }
         const deadline = () => s.deadline ?? 0;
-        const requestBudget = ():RequestBudget => ({count:this.attempts,failures:this.failures,
+        const requestBudget = ():RequestBudget => ({count:this.attempts,failures:this.failures,listening:!!this.listening,
             purpose:requestPurpose(this.attempts,this.failures,this.followUpReserved,this.replacement)});
         const budget = () => canDispatch(requestBudget(),deadline()-performance.now());
         const replace = () => {
@@ -835,10 +941,19 @@ export class HostedSeat {
             this.cancel();
         }
         if (historyPending || s.queue?.hasPending || s.deadline === null) return;
+        // Freeze the same evidence cut as the prompt, including when replacing an unsent prompt.
+        const listening = observeListening(pair,s.history,this.listening);
+        if (listening !== this.listening) {
+            this.listening = listening;
+            this.saveBudget();
+        }
         const restored = this.recoverProgress(pair);
         if (s.queue?.takeReopenedAction(pair)) replace();
         const permit = requestBudget();
-        const skipReason = this.blocked === 'model' ? '模型停用（'+this.modelError+'）' : exhausted(permit);
+        if (!restored && this.expiredWindow) return;
+        const skipReason = this.blocked === 'model' ? '模型停用（'+this.modelError+'）' :
+            this.finishAutomatically === 'wait' ? '临近截止且无新消息，再次选择等待' :
+            this.finishAutomatically === 'notes' ? '最后 8 秒仅收到笔记' : exhausted(permit);
         if (!restored && skipReason) {
             clearTimeout(this.waitTimer);
             if (performance.now() < s.deadline) void this.skipRemaining(pair,skipReason);
@@ -869,20 +984,36 @@ export class HostedSeat {
         }
         const privateDiscussion = actionsFor(pair).some(a => a.channel === 'faction' || a.channel === 'collaboration');
         const rows = s.history;
-        const observed = waitEvidence(pair,rows);
+        const newRejection = this.feedback?.corrections?.some(step => step.window === window && step.state === 'failed' && !isNote(step.tool));
+        const waited = this.feedback?.window === window && !this.feedback.detail &&
+            this.feedback.steps?.some(successfulWait) &&
+            this.feedback.steps.some(step => isNote(step.tool) && (step.state === 'failed' || step.state === 'note_pending'));
+        // A discarded answer still needs a decision on the current options, even without another public line.
+        const continuation = this.replacement || this.followUpReserved || this.failures > 0 && !waited || newRejection;
+        // A Worker startup timeout can leave the original evidence unsent even on a retry.
+        const cooldown = listening && listeningDelay(listening,performance.timeOrigin+performance.now());
         // An ordinary retry needs time to start its Worker before the eight-second cutoff.
         const dispatchReserve = RETRY_CUTOFF_MS + dispatchMargin(permit);
+        let deadlineWake = false;
         if (!restored) {
-            const newRejection = this.feedback?.corrections?.some(step => step.window === window && step.state === 'failed');
-            if (this.waitBasis === observed && !newRejection) {
+            if (listening && !continuation) {
+                if (cooldown !== 0) {
+                    this.status = '等待新事件';
+                    if (cooldown !== undefined && canDispatch(permit,deadline()-performance.now()-cooldown))
+                        this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(cooldown));
+                    return;
+                }
+            }
+            if (!listening && this.waitBasis && this.waitBasis === waitEvidence(pair,rows) && !newRejection) {
                 if (passive) { this.status = '等待新事件'; return; }
                 const delay = deadline() - performance.now() - WAIT_ACTION_RESERVE_MS;
                 if (delay > 0) {
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
                     return;
                 }
+                deadlineWake = true;
             }
-            if (this.noteStatus === '加载中') {
+            if (!this.pendingNotes.length && this.noteStatus === '加载中') {
                 const delay = deadline() - performance.now() - dispatchReserve;
                 if (delay > 0) {
                     this.status = '等待读取笔记';
@@ -902,7 +1033,7 @@ export class HostedSeat {
         const archive = client.recordings;
         const config = modelConfig(this.profile);
         const started = performance.now();
-        const currentTurn = () => !controller.signal.aborted && s.online && (!this.blocked || !!restored?.batch.automatic) && !!s.pair?.room.running &&
+        const currentTurn = () => !this.expiredWindow && !controller.signal.aborted && s.online && (!this.blocked || !!restored?.batch.automatic) && !!s.pair?.room.running &&
             turnScope(s.pair) === turn && s.endpoint === endpoint &&
             s.client?.credentials?.recordingKey === identity && performance.now() < deadline();
         const active = () => currentTurn() && !s.historyPending;
@@ -929,10 +1060,9 @@ export class HostedSeat {
                 } catch { /* Use delivered events. */ }
             }
             let input: string | null = null;
+            let noteVersion: number | undefined;
             let queuedMs: number | undefined;
-            const canFollowUp = (remaining: number) => canDispatch({purpose:'followup',count:this.attempts+1,failures:0},remaining);
-            const canWait = (remaining: number) => passive ||
-                (privateDiscussion && remaining > WAIT_ACTION_RESERVE_MS && canFollowUp(remaining));
+            const hasFollowUpSlot = this.attempts+1 < MAX_WINDOW_REQUESTS;
             const delivered = evidenceWaters(history);
             if (!dispatchable()) return;
             const result = await requestMove({...config,kind:'decision'},deadline,controller.signal,remainingMs => {
@@ -941,19 +1071,18 @@ export class HostedSeat {
                 const groups = new Set([...offered.map(a => toolGroup(toolName(a))).filter(hasBatchLimit),...Object.keys(this.toolBatches),'recall']);
                 const batchesRemaining: Record<string,number | null> = Object.fromEntries([...groups].map(group =>
                     [group,TOOL_BATCH_LIMIT - (this.toolBatches[group]?.length ?? 0)]));
-                batchesRemaining.notes = this.noteStatus === '就绪' ? remainingNoteBatches(book,window) : null;
-                if (canFollowUp(remainingMs) && batchesRemaining.notes !== null && batchesRemaining.notes > 0) {
+                batchesRemaining.notes = !this.pendingNotes.length && this.noteStatus === '就绪' ? remainingNoteBatches(book,window) : null;
+                if ((!passive || hasFollowUpSlot) && batchesRemaining.notes !== null && batchesRemaining.notes > 0) {
+                    noteVersion = book.version;
                     if (book.notes.length < MAX_NOTES) menu.push({action:'append_note'});
                     if (book.notes.length) menu.push({action:'update_note'});
                 }
-                if (canWait(remainingMs)) menu.push({action:'wait'});
-                if (history.length && batchesRemaining.recall && canFollowUp(remainingMs)) menu.push({action:'recall'});
+                if (passive || privateDiscussion && hasFollowUpSlot) menu.push({action:'wait'});
+                if (history.length && batchesRemaining.recall && hasFollowUpSlot) menu.push({action:'recall'});
                 const last = this.recalled;
                 input = observation(pair,menu,history,s.gap || !!s.recoveryError || !!last?.gap,remainingMs,last?.query ?? '',
-                    this.feedback,this.reviewed,book.notes,undefined,last,this.noteStatus,batchesRemaining);
-                const needsFollowUp = menu.some(a => a.action === 'recall' || isNote(a.action));
-                const activeWait = !passive && menu.some(a => a.action === 'wait');
-                return {input,toolMarginMs:activeWait ? WAIT_ACTION_RESERVE_MS : needsFollowUp ? RETRY_CUTOFF_MS : 0};
+                    this.feedback,this.reviewed,book.notes,undefined,last,this.pendingNotes.length ? '保存中' : this.noteStatus,batchesRemaining);
+                return input;
             },() => {
                 if (!dispatchable()) return false;
                 const previousWater = this.reviewed;
@@ -962,16 +1091,25 @@ export class HostedSeat {
                 this.replacement = false;
                 this.requestStarted = true;
                 this.attempts++; this.calls++; this.reviewed = delivered; this.status = '思考';
+                // A handoff may cancel the Worker after fetch but before its acknowledgement.
+                // Reserve the evidence with the request slot and refund both on confirmed expiry.
+                if (listening) this.listening = {...listening,pending:false,
+                    lastSent:cooldown === 0 ? performance.timeOrigin+performance.now() : listening.lastSent};
                 this.saveBudget(false);
                 queuedMs = performance.now()-started;
                 return () => {
                     this.calls--;
                     if (this.scope !== scope || this.controller !== controller) return;
                     this.replacement = replacing;
+                    this.listening = listening;
                     this.attempts--; this.reviewed = previousWater; this.requestStarted = false;
                     this.saveBudget(reserved);
                 };
             },permit,() => {
+                if (cooldown === 0 && this.controller === controller && this.listening) {
+                    this.listening.lastSent = performance.timeOrigin+performance.now();
+                    this.saveBudget();
+                }
                 // A queued or cancelled request never delivered its prompt. A newer correction needs its own delivery.
                 const feedback = this.feedback;
                 if (this.memoryScope === memory && includedCorrections?.length && feedback?.corrections)
@@ -982,13 +1120,11 @@ export class HostedSeat {
             const elapsedMs = performance.now()-started;
             const batchId = localId();
             const entry = {batchId,requestPurpose:permit.purpose,seat:pair.self.current_game!.seat,version:pair.room.version,window,publicSeq:delivered.public,privateSeq:delivered.private,
-                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:33,input,
+                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:36,input,
                 queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
             const record = (outcome: string) => this.recordDecision(archive,memory,pair,{...entry,outcome});
-            // Keep a paid reply until paired permissions return. Failed inferences still count during replay.
-            if (result.ok && s.historyPending) await waitForReplay();
-            if (!currentTurn()) {
-                const detail = result.ok ? '原行动窗口已失效，未执行' : result.detail;
+            if (!result.ok && !currentTurn()) {
+                const detail = result.detail;
                 if (this.controller === controller && !controller.signal.aborted) {
                     this.status = detail;
                     this.setFeedback(memory,{window,detail});
@@ -1009,14 +1145,27 @@ export class HostedSeat {
                 void record(result.detail); return;
             }
             this.configurationFailures = 0;
+            // A received reply belongs to this seat even if the next paired snapshot changes the window.
+            const evidence = {version:pair.room.version,privateSeq:delivered.private ?? '0',waitBasis:waitEvidence(pair,history),
+                deadlineWake:deadlineWake || undefined,lateReply:deadline()-performance.now() <= RETRY_CUTOFF_MS};
+            const batch = startBatch(window,result.calls.map(call => ({...call,batchId})),menu,evidence);
+            if (batch.remaining.some(call => isNote(call.tool))) batch.noteVersion = noteVersion;
+            this.executing = true;
+            this.checkpoint(batch);
+            if (s.historyPending) await waitForReplay();
             // Chat can continue during inference. Reconsider only a new or changed game action;
             // the executor still validates each selected step against the latest permissions and targets.
-            if (!sameOptions(offered,actionsFor(s.pair!)) &&
+            if (currentTurn() && !sameOptions(offered,actionsFor(s.pair!)) &&
                 canDispatch({...requestBudget(),purpose:'replacement'},deadline()-performance.now())) {
                 replace();
-                void record('行动选项变化，重新评估'); return;
+                if (!batch.remaining.some(call => toolPolicy(call.tool).allowAfterWindow)) {
+                    this.pendingBatch = undefined;
+                    this.saveBudget();
+                    void record('行动选项变化，重新评估'); return;
+                }
+                return {batch,entry,replaced:true};
             }
-            return {calls:result.calls.map(call => ({...call,batchId})),entry,evidence:{version:pair.room.version,privateSeq:delivered.private ?? '0',waitBasis:waitEvidence(pair,history)}};
+            return {batch,entry,replaced:false};
         };
         const run = async () => {
             const decision = restored ? undefined : await infer();
@@ -1025,8 +1174,8 @@ export class HostedSeat {
             this.status = '执行行动';
             const corrections:StepCorrection[] = restored?.late ? [restored.late] : [];
             let declaredStanding: boolean | undefined;
-            const evidence = restored ? restored.batch.evidence : decision!.evidence;
-            const batch = restored?.batch ?? startBatch(window,decision!.calls,menu,evidence);
+            const batch = restored?.batch ?? decision!.batch;
+            const evidence = batch.evidence;
             const origin = batch.window!;
             const batchId = (batch.remaining[0] ?? batch.completed[0]).batchId!;
             const remember = (action: Action, args: Fields, sequence?: string) => {
@@ -1039,7 +1188,7 @@ export class HostedSeat {
                 }
             };
             batch.priorFailures ??= this.failures;
-            let recovered = restored?.receipt;
+            const recovered = restored?.receipt;
             if (restored) {
                 menu = batch.offered ??= [...actionsFor(pair),{action:'wait'},{action:'pass'}];
                 if (origin === window) {
@@ -1047,7 +1196,7 @@ export class HostedSeat {
                         if (step.state !== 'success') continue;
                         if (step.tool === 'recall' && isRecall(step.value)) this.recalled = step.value;
                         const action = menu.find(a => toolName(a) === step.tool);
-                        if (action && !isNote(step.tool) && !['wait','recall'].includes(step.tool)) remember(action,step.args,step.sequence);
+                        if (action && toolPolicy(step.tool).executor === 'game') remember(action,step.args,step.sequence);
                     }
                     if (restored.confirmed) {
                         const {action,args,sequence} = restored.confirmed;
@@ -1058,25 +1207,11 @@ export class HostedSeat {
                         this.chargeToolBatch(batch.remaining[0].tool,batchId);
                     }
                 }
-                const first = batch.remaining[0];
-                if (first && isNote(first.tool) && archive && (batch.phase === 'note' || this.noteStatus === '加载中')) {
-                    const step = {batchId:first.batchId!,index:first.index};
-                    const reading = archive.notebook(game,stream).catch(() => undefined);
-                    const book = await this.withArchiveTime(() => reading,active);
-                    const prior = noteReceipt(book ?? this.notebook,origin,step);
-                    if (book) { this.notebook = book; this.noteStatus = '就绪'; }
-                    if (prior) recovered = {state:'success',detail:'笔记已保存',value:{id:prior.noteId}};
-                    else if (!book && batch.phase === 'note') {
-                        recovered = {state:'note_interrupted',detail:'笔记保存结果待核对，已结束等待'};
-                        // A short clock releases the remaining game actions while the original note is being verified.
-                        corrections.push(verifyNote(step,origin,reading));
-                    }
-                }
             }
             const execute = async (call:ToolCall, progress:PendingBatch, action:Action): Promise<StepResult> => {
-                if (isNote(call.tool)) return this.writeNote(call,progress,game,stream,active,corrections);
-                if (call.tool === 'recall') return this.recall(call,progress,active);
-                if (call.tool === 'wait') return {state:'success',detail:'等待新事件'};
+                const executor = toolPolicy(call.tool).executor;
+                if (executor === 'recall') return this.recall(call,progress,active);
+                if (executor === 'wait') return {state:'success',detail:'等待新事件'};
                 const args = moveArgs(s.pair!,action,call.args);
                 if (!args) {
                     // Reuse the model's validator when a paired snapshot changes the offered arguments.
@@ -1093,19 +1228,33 @@ export class HostedSeat {
             const context = () => {
                 const live = s.pair;
                 const signup = live?.room.current_game?.phase === 'sheriff_signup' && this.signupComplete(live);
-                return {window:live?.room.window_id ?? null,closed:!currentTurn() || this.speechEnded,replayPending:s.historyPending,
-                    permissions:{live:live?.self.current_game ? this.menu(live,batchId).filter(a => batch.automatic || withinQuota(a,batchId)) : [],notesReady:this.noteStatus === '就绪',
+                return {window:live?.room.window_id ?? null,closed:!currentTurn() || this.speechEnded || decision?.replaced,replayPending:s.historyPending,
+                    permissions:{live:live?.self.current_game ? this.menu(live,batchId).filter(a => batch.automatic || withinQuota(a,batchId)) : [],
                         signup:signup ? {standing:live.self.current_game!.submitted.find(r => r.action === 'sheriff_candidacy')?.standing ?? declaredStanding} : undefined,
                         passCompleted:this.submittedSkills.size > 0 && !this.consumed.has('pass')}};
             };
-            const steps = await executeBatch(batch,context,execute,progress => this.checkpoint(progress),waitForReplay,recovered);
+            let pending: {tail:PendingBatch; work:Promise<BatchStep[]>} | undefined;
+            const finishNotes = async (tail:PendingBatch) => {
+                // Only the wait is preemptible. The write continues against the original game's notebook.
+                const work = this.writeNotes(tail,archive,pair,memory);
+                const waiting = !passive && tail.completed.some(successfulWait);
+                const written = await this.withArchiveTime(()=>work,()=>origin === window && active() && !this.speechEnded &&
+                    !this.replacement && (!waiting || evidence?.waitBasis === waitEvidence(s.pair!,s.history)),
+                    waiting ? WAIT_ACTION_RESERVE_MS : RETRY_CUTOFF_MS);
+                if (written) return written;
+                pending = {tail,work};
+                return pendingNoteSteps(tail);
+            };
+            const steps = await executeBatch(batch,context,execute,progress => this.checkpoint(progress),waitForReplay,recovered,finishNotes);
             if (controller.signal.aborted) return;
             this.pendingBatch = undefined;
             this.pendingBatchWindow = undefined;
+            if (pending) this.pendingNotes.push(pending.tail);
             const liveWindow = s.pair?.room.window_id ?? window;
             const same = origin === liveWindow;
+            if (origin === this.budgetWindow && steps.some(windowExpired)) this.expiredWindow = true;
             const failure = steps.find(stopsBatch);
-            const outcome = failure?.detail ?? steps.at(-1)?.detail ?? '待机';
+            const outcome = batchOutcome(steps);
             if (batch.automatic) {
                 const {reason,label} = batch.automatic;
                 if (same && failure?.state === 'failed' && menu[0]) this.autoRetryAt.set(JSON.stringify(menu[0]),performance.now()+1000);
@@ -1118,16 +1267,30 @@ export class HostedSeat {
                 batch.priorFailures = this.failures;
                 this.accountBatch(s.pair!,steps);
             } else this.saveBudget();
-            if (steps.some(step => step.tool === 'wait' && step.state === 'success') && !failure && same && active()) {
+            if (steps.some(successfulWait) && (!failure || isNote(failure.tool)) && same && active()) {
                 this.seenPrivateSeq = evidence?.privateSeq ?? '0';
                 this.waitBasis = evidence?.waitBasis ?? '';
-                this.saveBudget(this.followUpReserved || !passive || !evidence);
+                // A silent deadline already granted one action request. Do not immediately wake on the same wait again.
+                if (evidence?.deadlineWake && !passive && this.waitBasis === waitEvidence(s.pair!,s.history) &&
+                    steps.every(step => step.tool === 'wait' || isNote(step.tool))) {
+                    this.finishAutomatically = 'wait';
+                    this.saveBudget(false);
+                } else this.saveBudget(!listening && (this.followUpReserved || !passive || !evidence));
             }
-            if (same && steps.length && steps.every(step => isNote(step.tool)) && !failure) this.saveBudget(true);
+            if (same && currentTurn() && steps.length && steps.every(step => isNote(step.tool))) {
+                if (!passive && (evidence?.lateReply ?? deadline()-performance.now() <= RETRY_CUTOFF_MS)) {
+                    this.finishAutomatically = 'notes';
+                    this.saveBudget(false);
+                } else if (!failure) this.saveBudget(true);
+            }
             this.status = outcome;
             const entry = decision?.entry ?? {kind:'restored',seat:pair.self.current_game!.seat,version:evidence?.version,window:origin};
+            if (pending) {
+                void this.finishPendingNotes(pending.tail,pending.work,archive,pair,memory,entry,corrections);
+                return;
+            }
             void this.recordDecision(archive,memory,pair,{...entry,outcome,steps,priorFailures:batch.priorFailures,
-                failures:afterRound(batch.priorFailures,roundOutcome(steps))},corrections);
+                failures:afterRound(batch.priorFailures,roundOutcome(steps))},corrections,undefined,batch);
         };
         void run().catch(() => {
             if (!controller.signal.aborted) {

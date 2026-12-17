@@ -1,12 +1,11 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { GameError, type Configuration, type Pair } from '../protocol/messages';
+    import { GameError, readTemplateCatalog, type Configuration, type Pair, type TemplateCatalog } from '../protocol/messages';
     import type { Session } from './session.svelte';
-    import { ruleNames, ruleValueName } from './game-labels';
+    import { presetName, roleName, ruleNames, ruleValueName } from './game-labels';
     import { badgeExplosion } from '../data/sheriff-badge';
     let {session, pair}: {session:Session; pair:Pair} = $props();
-    type Item = {key:string; name:string};
-    let presets = $state<Item[]>([]), available = $state<Item[]>([]);
+    let catalog = $state<TemplateCatalog>({roles:[], presets:[]});
     let selection = $state(''), edited = $state<Configuration>({deck:{},rules:{}});
     let version = 0;
     let loading = $state(false);
@@ -19,10 +18,11 @@
     let applied = $derived(JSON.stringify(pair.room.configuration));
     let appliedPreset = $derived(pair.room.preset_key ?? '');
     $effect(() => { edited = JSON.parse(applied); selection = appliedPreset; loading = false; ++version; });
-    onMount(() => { void catalog(); });
-    async function catalog() {
-        const r = await session.command('template_catalog');
-        if (r?.catalog) {const c = r.catalog as {roles:Item[];presets:Item[]}; available = c.roles; presets = c.presets;}
+    onMount(() => { void loadCatalog(); });
+    async function loadCatalog() {
+        const reply = await session.command('template_catalog');
+        const available = readTemplateCatalog(reply?.catalog);
+        if (available) catalog = available;
     }
     async function loadPreset(key: string) {
         selection = key;
@@ -54,19 +54,19 @@
 <section class="game-box">
         <fieldset disabled={!permissions} class="game-form">
             <label>板型<select aria-label="板型" value={selection} onchange={e => loadPreset(e.currentTarget.value)}>
-                <option value="">当前配置</option>{#each presets as p}<option value={p.key}>{p.name}</option>{/each}</select></label>
+                <option value="">当前配置</option>{#each catalog.presets as key}<option value={key}>{presetName(key)}</option>{/each}</select></label>
             {#if session.sending['get_template/'+selection]}<span class="sending" role="status">读取板型</span>{/if}
-            {#if !presets.length}<button type="button" onclick={catalog}>重新读取板型</button>{/if}
+            {#if !catalog.presets.length}<button type="button" onclick={loadCatalog}>重新读取板型</button>{/if}
             <fieldset disabled={loading} class="rule-grid">{#each Object.entries(ruleNames) as [key,label]}
                 {#if choices[key]}<label>{label}<select disabled={key === 'sheriff_badge_explosion' && !edited.rules.sheriff} aria-invalid={invalidField === 'rules.'+key} bind:value={edited.rules[key]}>{#each choices[key] as v}<option value={v}>{ruleValueName(v)}</option>{/each}</select></label>
                 {:else}<label class="check"><input type="checkbox" aria-invalid={invalidField === 'rules.'+key} checked={edited.rules[key] === true} onchange={e => edited.rules[key] = e.currentTarget.checked} />{label}</label>{/if}
             {/each}</fieldset>
-            <details bind:open={countsOpen}><summary>编辑角色张数</summary><div class="role-counts">{#each available as role}
-                <label>{role.name}<input type="number" min="0" max={MAX_PLAYERS} aria-invalid={invalidField === 'deck.'+role.key} value={edited.deck[role.key] ?? 0} oninput={e => edited.deck[role.key] = e.currentTarget.valueAsNumber || 0} /></label>
+            <details bind:open={countsOpen}><summary>编辑角色张数</summary><div class="role-counts">{#each catalog.roles as key}
+                <label>{roleName(key)}<input type="number" min="0" max={MAX_PLAYERS} aria-invalid={invalidField === 'deck.'+key} value={edited.deck[key] ?? 0} oninput={e => edited.deck[key] = e.currentTarget.valueAsNumber || 0} /></label>
             {/each}</div></details>
             {#if permissions}
                 <small>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
-                <button aria-busy={!!session.sending.set_template} disabled={!presets.length || loading || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS} onclick={apply}>应用配牌与房规</button>
+                <button aria-busy={!!session.sending.set_template} disabled={!catalog.presets.length || loading || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS} onclick={apply}>应用配牌与房规</button>
             {/if}
         </fieldset>
 </section>

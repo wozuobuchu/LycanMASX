@@ -1,5 +1,5 @@
 import type { Glyph } from '../data/game-art';
-import { roles, type RoleId } from '../data/roles.ts';
+import { roles, type RoleId } from '../data/catalog.ts';
 import { object, type Fields } from '../protocol/messages.ts';
 import { choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName } from './game-labels.ts';
 

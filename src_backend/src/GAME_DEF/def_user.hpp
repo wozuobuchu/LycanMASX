@@ -10,15 +10,7 @@
 
 #include <boost/static_string.hpp>
 
-#include "../GAME_RT/olroom_class.hpp"
-
 namespace game_def {
-
-    struct SessionState;
-    struct Membership;
-    struct Endpoint;
-    struct Calibration;
-    struct OutputCursor;
 
     /** @brief Ordered authority; HOST is derived from current room ownership by its worker. */
     enum class RequestPermission : std::uint8_t {
@@ -28,29 +20,6 @@ namespace game_def {
         ADMIN,
 
         SIZE
-    };
-
-    /**
-     * @brief Connection-local user and room binding metadata, suitable for a Drogon connection context.
-     * Mutable state belongs exclusively to the owning Drogon I/O thread; room workers use independent snapshots.
-     * The selected room is non-owning; retain a temporary strong reference throughout each room operation.
-     */
-    struct UserConnection {
-        /** @brief Server-issued connection ID; zero means unassigned. Reconnects receive a new ID. */
-        std::uint64_t connection_id = 0;
-
-        std::shared_ptr<Endpoint> endpoint;
-        std::shared_ptr<SessionState> session;
-        std::shared_ptr<Membership> membership;
-        std::shared_ptr<Calibration> calibration;
-        std::shared_ptr<OutputCursor> output;
-        // Owned by this transport's I/O loop. Scheduling decisions occur between frame groups.
-        std::size_t ordinary_groups{};
-        bool prefer_timing{};
-        bool local_admin_registration{};
-        bool entry_pending{}; // Set on admission and cleared when this loop applies the final receipt.
-        // Selection is independent of membership and never falls back to another room.
-        std::optional<olroom::RoomHandle> selected_room;
     };
 
     /**

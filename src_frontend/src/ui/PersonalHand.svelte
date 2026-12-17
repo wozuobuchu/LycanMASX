@@ -1,7 +1,6 @@
 <script lang="ts">
     import { cardBack, skillGlyph } from '../data/game-art';
-    import { roles, type RoleId } from '../data/roles';
-    import { skills, type SkillId } from '../data/skills';
+    import { roles, type RoleId, skills, type SkillId } from '../data/catalog';
     import type { Pair, Action } from '../protocol/messages';
     import type { TableTurn } from './table-turn.svelte';
     import { turnLabel } from './table-turn.svelte';

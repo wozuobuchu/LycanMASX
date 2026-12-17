@@ -2,6 +2,8 @@
 #include "template_requests.hpp"
 #include "websocket_client.hpp"
 
+#include <array>
+
 namespace {
     using namespace network_test;
     using network_test::Json;
@@ -188,8 +190,8 @@ namespace {
             require(!game_net::detail::permits_local_admin(*local_request, ip), "non-loopback transport accepted");
 
         for (const auto& headers : std::vector<std::map<std::string, std::string>>{
-                 {{"Origin", "https://example.org:8443"}}, {{"Origin", "null"}}, {{"Forwarded", "for=127.0.0.1"}},
-                 {{"X-Forwarded-For", "127.0.0.1"}}, {{"Via", "1.1 proxy"}}, {{"X-Real-IP", "::1"}}}) {
+                 {{"Origin", "https://example.org:8443"}}, {{"Origin", "null"}}, {{"Forwarded", "for=127.0.0.1"}}, {{"X-Forwarded-For", "127.0.0.1"}}, {{"Via", "1.1 proxy"}}, {{"X-Real-IP", "::1"}}
+             }) {
             Client remote(port, false, headers);
             require(remote.request("register", {{"display_name", "Guest"}, {"admin", true}}).at("error") == "local_admin_required", "restricted administrator registration accepted");
             require(remote.request("register", {{"display_name", "Guest"}}).at("ok") == true, "rejection consumed ordinary registration");
@@ -369,11 +371,13 @@ namespace {
     void chat_benchmark(std::uint16_t port, Process& process) {
         constexpr int CLIENTS = 16, BURST = 16, ROUNDS = 80;
         std::vector<std::unique_ptr<Client>> clients;
-        std::vector<std::string> ids;
+        std::vector<std::string> ids, tokens;
         Json room;
         for (int i = 0; i < CLIENTS; ++i) {
             auto peer = std::make_unique<Client>(port);
-            ids.push_back(peer->request("register", {{"display_name", "bench"}}).at("user_id"));
+            const auto receipt = peer->request("register", {{"display_name", "bench"}});
+            ids.push_back(receipt.at("user_id"));
+            tokens.push_back(receipt.at("token"));
             if (!i)
                 room = peer->request("create_room").at("room_id");
             else {
@@ -416,11 +420,13 @@ namespace {
         std::vector<std::unique_ptr<Client>> resumed;
         for (int i = 0; i < CLIENTS; ++i) {
             auto peer = std::make_unique<Client>(port);
-            peer->submit("reconnect", {{"user_id", ids[i]}, {"token", "bench"}});
+            peer->submit("reconnect", {{"user_id", ids[i]}, {"token", tokens[i]}});
             resumed.push_back(std::move(peer));
         }
-        for (auto& peer : resumed)
-            require(peer->await_response("reconnect").at("room_id") == room, "batch recovery failed");
+        for (auto& peer : resumed) {
+            const auto reply = peer->await_response("reconnect");
+            require(reply.at("ok") == true && reply.at("room_id") == room, "batch recovery failed");
+        }
     }
     void lifecycle(std::uint16_t port, const Json& admin_credentials) {
         Client owner(port), other(port);
@@ -700,7 +706,7 @@ namespace {
         await_shutdown(control);
     }
 
-    void expiry_scenario(std::uint16_t port) {
+    void expiry_scenario(std::uint16_t port, Process& process) {
         Client silent(port), survivor(port), offline(port);
         const auto silent_registration = silent.request("register", {{"display_name", "Silent"}});
         const auto silent_id = silent_registration.at("user_id");
@@ -737,6 +743,16 @@ namespace {
         require(fresh.request("join_room")["ok"] == true, "expired network member prevented entry");
         require(survivor.request("logout")["ok"] == true, "healthy control session did not survive expiry scenario");
         require(fresh.request("logout")["ok"] == true, "fresh session cleanup failed");
+        // Leave both logout transports open without consuming the server's Close frame.
+        // A third peer initiates the WebSocket close itself but also withholds the TCP FIN.
+        asio::io_context io;
+        websocket::stream<asio::ip::tcp::socket> peer(io);
+        peer.next_layer().connect({asio::ip::address_v4::loopback(), port});
+        peer.handshake("127.0.0.1:" + std::to_string(port), "/ws/game");
+        constexpr std::array<unsigned char, 6> MASKED_EMPTY_CLOSE{0x88, 0x80, 0x12, 0x34, 0x56, 0x78};
+        asio::write(peer.next_layer(), asio::buffer(MASKED_EMPTY_CLOSE));
+        process.send({{"op", "await_no_connections"}});
+        process.await_event("no_connections");
     }
 
     void restart_credentials(const std::filesystem::path& executable) {
@@ -762,7 +778,16 @@ namespace {
         }
     }
 
-    void authentication_scenario(std::uint16_t port) {
+    void authentication_scenario(std::uint16_t port, Process& process) {
+        // Neither socket reaches the WebSocket controller. The peer never finishes the first
+        // header or acknowledges TCP shutdown after the second request is rejected.
+        asio::io_context io;
+        asio::ip::tcp::socket pending(io), rejected(io);
+        for (auto* socket : {&pending, &rejected})
+            socket->connect({asio::ip::address_v4::loopback(), port});
+        constexpr std::string_view HEADER = "GET /ws/game HTTP/1.1\r\nHost: localhost\r\n";
+        asio::write(pending, asio::buffer(HEADER));
+        asio::write(rejected, asio::buffer(std::string(HEADER) + "\r\n"));
         Client owner(port);
         const auto registration = owner.request("register", {{"display_name", "Owner"}});
         require(registration["ok"] == true, "authentication owner registration failed");
@@ -799,6 +824,8 @@ namespace {
         std::this_thread::sleep_for(TEST_AUTHENTICATION_TIMEOUT + 250ms);
         require(recovered.request("game_request", {{"data", Json{{"action", "spectate"}}}})["ok"] == true, "late authentication timer closed recovered connection");
         require(recovered.request("logout")["ok"] == true, "authentication scenario cleanup failed");
+        process.send({{"op", "await_no_connections"}});
+        process.await_event("no_connections");
     }
 
     void startup_failure_scenario(std::string_view scenario) {
@@ -961,9 +988,9 @@ int main(int argc, char* argv[]) {
         else if (scenario == "outbox")
             outbox_and_snapshots(ports, process);
         else if (scenario == "authentication")
-            authentication_scenario(port);
+            authentication_scenario(port, process);
         else if (scenario == "expiry")
-            expiry_scenario(port);
+            expiry_scenario(port, process);
         else {
             require(scenario == "normal", "unknown network test scenario");
             const auto& admin_credentials = ready.at("admin");

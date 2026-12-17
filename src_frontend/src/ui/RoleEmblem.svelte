@@ -1,6 +1,6 @@
 <script lang="ts">
     import { roleEmblemHref } from '../data/game-art';
-    import { roles, type RoleId } from '../data/roles';
+    import { roles, type RoleId } from '../data/catalog';
 
     let { role }: { role: RoleId } = $props();
 </script>
