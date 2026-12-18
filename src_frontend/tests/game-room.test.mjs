@@ -123,11 +123,22 @@ test('live judge banners keep actions available and reveal inspection results on
     for (let i=0; i<20 && !await host.locator('[data-phase="exile_vote"]').count(); ++i) {
         const talker=host.locator('.seat.speaking');
         if (await talker.count()) {
-            sawSpeaker=true;
             const face=host.locator('.orator');
             assert.equal(await face.getAttribute('data-speaker'),await talker.evaluate(el=>el.closest('.seat-wrap').dataset.place));
             assert.equal(await face.locator('use').getAttribute('href'),await talker.locator('.animal use').getAttribute('href'));
             assert.equal(await face.locator('.role-art').count(),0);
+            if (!sawSpeaker) {
+                const original=host.viewportSize();
+                for (const width of [1100,320]) {
+                    await host.setViewportSize({width,height:width===320 ? 568 : 520});
+                    assert.ok(await face.evaluate(el=>{
+                        const plate=el.getBoundingClientRect(), label=el.querySelector('div').getBoundingClientRect();
+                        return label.width>0 && label.top>=plate.top && label.bottom<=plate.bottom-1;
+                    }), 'Speaker name and seat should fit the glass at '+width);
+                }
+                await host.setViewportSize(original);
+                sawSpeaker=true;
+            }
         }
         const previous = await host.locator('.live-phase').getAttribute('data-window');
         await server.advance();
@@ -860,7 +871,10 @@ async function sampleCourt(page, selector, action) {
 test('opening conditions and ready responses keep seat and control geometry',async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const page=await player(context,origin,server.url,'镜岚');
+    await page.locator('.prism-depth.subtle svg').waitFor();
+    assert.equal(await page.locator('.live-lobby .atmosphere').count(),0);
     await button(page,'创建房间').click();
+    await page.locator('.prism-depth:not(.subtle) svg').waitFor();
     await page.locator('[data-sit="0"]').click();
     await button(page,'准备').waitFor();
     const trigger=button(page,'开局条件');

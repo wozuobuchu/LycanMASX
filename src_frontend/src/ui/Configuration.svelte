@@ -136,44 +136,44 @@
     .editor {flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;}
     .game-form {margin:0;gap:16px;padding:14px var(--pad) 4px;}
     .game-form label.preset {grid-template-columns:auto 1fr;gap:26px;align-items:center;font-size:16px;}
-    .preset select {background:linear-gradient(105deg,#204159,#0b1a2d);color:#dcfaff;border-left:3px solid #81e4f4;font-size:16px;}
+    .preset select {background:var(--glass);color:var(--ink);border-left:3px solid var(--accent);font-size:16px;}
     .rule-grid {border:0;margin:0;padding:0;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;}
     .group:last-child {grid-area:1/2/3;}
     .group h3 {
         display:flex;align-items:center;gap:10px;margin:0;font-size:15px;line-height:32px;
-        color:#d3f2ff;background:linear-gradient(100deg,#213d54,transparent),var(--dots);
+        color:var(--ink);background:var(--veil);
     }
-    .group h3 span {font:650 13px var(--latin);padding:5px 12px 5px 8px;color:#142137;background:#9ce7f7;clip-path:polygon(0 0,100% 0,79% 100%,0 100%);}
-    .group:last-child h3 span {background:#ffb3ce;}
+    .group h3 span {font:650 13px var(--latin);padding:5px 12px 5px 8px;color:#142137;background:var(--accent);clip-path:polygon(0 0,100% 0,79% 100%,0 100%);}
+    .group:last-child h3 span {background:var(--pink);}
     .game-form label.rule {
         display:flex;align-items:center;justify-content:space-between;min-height:50px;min-width:0;
-        padding:3px 4px 3px 8px;border-bottom:1px solid #253f53;color:#bbd4de;cursor:pointer;
+        padding:3px 4px 3px 8px;border-bottom:1px solid var(--line);color:var(--ink);cursor:pointer;
     }
-    .rule:is(:hover,:focus-within) {background:#568fc31c;}
+    .rule:is(:hover,:focus-within) {background:var(--item-hover);}
     .rule:has(:disabled) {opacity:.68;cursor:default;}
-    .rule select {width:min(56%,154px);background-color:#0a1624;border:1px solid #345268;}
+    .rule select {width:min(56%,154px);background-color:var(--field);border:1px solid var(--hairline);}
     .rule input[type=checkbox] {
         appearance:none;cursor:pointer;flex:none;display:grid;align-content:center;width:48px;height:26px;
-        margin:0;padding:3px;background:#07131f;border:1px solid #617583;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+        margin:0;padding:3px;background:var(--field);border:1px solid #617583;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
     }
     .rule input::before {content:'';width:18px;height:18px;background:#7d93a3;clip-path:polygon(4px 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);}
-    .rule input:checked {background:#286078;border-color:var(--accent);}
+    .rule input:checked {background:#466568;border-color:var(--accent);}
     .rule input:checked::before {translate:22px 0;background:var(--accent);}
     .rule input:focus-visible {outline-offset:-3px;outline:2px solid #fff;}
     @media(prefers-reduced-motion:no-preference){.rule input::before {transition:translate .16s ease-out;}}
     @media(forced-colors:active){.rule input[type=checkbox]{appearance:auto;clip-path:none;}.rule input::before{display:none;}}
     .role-counts {margin-block:10px;gap:6px;}
-    .role-counts label {grid-template-columns:1fr 56px;align-items:center;padding-left:8px;background:#0c1a28;font-weight:500;color:#adc4d5;}
-    .role-counts .included {color:#bcf6ff;background:#193849;box-shadow:inset 2px 0 var(--accent);}
+    .role-counts label {grid-template-columns:1fr 56px;align-items:center;padding-left:8px;background:var(--field);font-weight:500;color:var(--muted);}
+    .role-counts .included {color:var(--ink);background:var(--item-selected);box-shadow:inset 2px 0 var(--accent);}
     .game-form summary {display:flex;align-items:center;justify-content:space-between;min-height:44px;font-weight:600;padding-left:6px;}
     .game-form summary::after {content:'＋';font-size:20px;color:var(--accent);}
     details[open] summary::after {content:'−';}
     footer {
         flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px var(--pad);
-        background:linear-gradient(115deg,#183449,#0b1929);border-top:1px solid #41728c;
+        background:var(--sheet);border-top:1px solid var(--hairline);
     }
     footer small {color:#cae3ee;font-variant-numeric:tabular-nums;}
-    footer .invalid {color:#ffb3ce;}
+    footer .invalid {color:var(--pink);}
     footer button {min-width:38%;font-weight:700;}
     @media(max-width:640px) {
         .rule-grid {grid-template-columns:1fr;}

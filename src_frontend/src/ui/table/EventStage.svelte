@@ -59,11 +59,13 @@
 <style>
     .orator,.apparition,.impact,.corona {position:absolute;pointer-events:none;}
     .orator {left:18%; width:64%; top:21%; height:20%; padding:3px 6%; display:flex; align-items:center; gap:9px;
-        background:linear-gradient(110deg,#082930e0,#070f22de); border-block:1px solid #91f6de; clip-path:var(--cut); text-align:left;}
+        background:linear-gradient(108deg,#bfdcd646 11%,transparent 11.5% 78%,#e5f1ef17 78.5%,transparent 89%),
+            linear-gradient(96deg,#24383bc2,#1a2f37f2 48%,#243840d9 85%,transparent);
+        border-top:1px solid var(--hairline); clip-path:polygon(5% 0,100% 0,92% 91%,21% 100%,0 88%); text-align:left;}
     .orator svg {height:90%; max-width:44%; aspect-ratio:1; flex:none; clip-path:var(--cut);}
-    .orator div {min-width:0;}
+    .orator div {min-width:0;line-height:1.16;}
     .orator b,.orator strong {display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;}
-    .orator b {color:#92ffe5; font:700 14px var(--latin);}
+    .orator b {color:var(--accent); font:700 14px var(--latin);}
     .orator i {display:inline-block; background:currentColor; margin-left:2px; height:9px; width:2px; transform-origin:bottom;}
     .orator i:nth-child(2) {height:13px; animation-delay:-.55s;}
     .orator i:nth-child(3) {height:6px; animation-delay:-.2s;}
@@ -77,6 +79,20 @@
     @container table (width < 900px) {
         .orator {left:auto; right:4%; top:23%; width:44%; padding:3px 8px; gap:5px; height:54%; max-width:230px;}
         .apparition {inset:-6% 0 0 auto; width:43%; z-index:3;}
+    }
+    /* In short windows the dial can be only 148px across. Reserve two full
+       lines above the phase text and keep the avatar clear of the bevel. */
+    @media(max-height:730px) {
+        .orator {gap:5px;font-size:12px;}
+        .orator svg {clip-path:polygon(20% 0,100% 0,100% 80%,80% 100%,0 100%,0 20%);}
+        .orator b {font-size:11px;line-height:1.15;}
+        .orator i:nth-child(2) {height:11px;}
+        @container table (min-width:900px) {
+            .orator {left:13%;width:74%;top:14%;height:max(36px,22%);padding:2px 5%;}
+        }
+        @container table (width < 900px) {
+            .orator {top:19%;height:62%;}
+        }
     }
     @media(prefers-reduced-motion:no-preference) {
         .orator {animation:focus .45s ease-out;}

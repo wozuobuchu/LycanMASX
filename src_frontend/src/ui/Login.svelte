@@ -96,7 +96,7 @@
     summary {cursor:pointer; color:var(--muted);}
     summary:hover {color:var(--accent);}
     @media(prefers-reduced-motion:no-preference) {
-        .login-card {animation:open .36s ease-out;}
+        .login-card {animation:open .32s .16s ease-out backwards;}
         @keyframes open {from {opacity:0; transform:translateY(10px); clip-path:polygon(20% 0,100% 0,80% 100%,0 100%);} to {clip-path:polygon(0 0,100% 0,100% 100%,0 100%);}}
     }
     .login-version { margin-top: auto; padding-top: 16px; text-align: center; color: var(--muted); font-size: 12px; }

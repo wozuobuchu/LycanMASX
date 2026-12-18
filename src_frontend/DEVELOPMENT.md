@@ -99,8 +99,8 @@
 | [登录](src/ui/Login.svelte)和[大厅](src/ui/Lobby.svelte) | 保留选服、注册、恢复登录和凭据登录入口。首次打开[封面](src/ui/cover/Cover.svelte)可进入登录或直接看图鉴，满足条件时自动恢复已有会话。封面与登录在窄屏保持单行导航，大厅宽度不超过 400 px 时导航另起一行。昵称旁保留完整 UID，服务器地址允许换行。 |
 | [头像选择](src/ui/AvatarPicker.svelte) | 普通头像按 UID 自动选取或由玩家指定。勾选 Bot 后可选模型头像，取消勾选保留已选头像。新增头像保持[已保存的编号](src/data/avatars.ts)稳定。 |
 | [房间配置](src/ui/Configuration.svelte)和[配牌](src/ui/TableDeck.svelte) | 目录区分可入座、仅观战和已满。开局前允许编辑，张数超出 4–16 时禁用提交。开局后展示发牌时的配置。 |
-| [牌桌](src/ui/GameTable.svelte)和[座位](src/ui/TableSeat.svelte) | [议庭](src/ui/table/MirrorCourt.svelte)两翼按席号递增，9 席起在议庭净宽达到 860 px 时每翼分两列。底部[个人操作区](src/ui/table/PlayerDock.svelte)展示底牌、私有知识和行动，右侧为可收起的聊天浮窗，始终保留同一局的 Chat 实例。容器内容宽度小于 900 px 时采用顶部日月镜、可滚动的 2–4 列席位及独立行动区，底牌和聊天改用抽屉。选人不能遮挡身份和席位状态，成员管理入口与选座分开。 |
-| [法官播报](src/ui/judge-events.ts) | 公开播报显示在[日月镜](src/ui/table/CelestialMirror.svelte)内，私有消息仅进入个人操作区，标明「仅你可见」。动画期间仍可操作新窗口。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
+| [牌桌](src/ui/GameTable.svelte)和[座位](src/ui/TableSeat.svelte) | [议庭](src/ui/table/MirrorCourt.svelte)两翼按席号递增，9 席起在议庭净宽达到 860 px 时每翼分两列。底部[个人操作区](src/ui/table/PlayerDock.svelte)展示底牌、私有知识和行动，空闲时同一块区域展示最近操作或存活数。右侧未读窄签展开聊天浮窗，可固定，收起保留同一局的 Chat 实例。观战名单支持悬停预览和点击固定。两种浮窗均不参与席位分栏。容器内容宽度小于 900 px 时采用顶部日月镜、可滚动的 2–4 列席位及独立行动区，底牌和聊天改用抽屉。选人不能遮挡身份和席位状态，成员管理入口与选座分开。 |
+| [法官播报](src/ui/judge-events.ts) | 公开播报使用[非对称横幅](src/ui/JudgeBanner.svelte)，叠在[日月镜](src/ui/table/CelestialMirror.svelte)上方，私有消息仅进入个人操作区，标明「仅你可见」。动画期间仍可操作新窗口。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
 | [行动卡](src/ui/TurnCard.svelte) | 多项待办用横排标签切换，展开时保留仍合法的选择。真人报名后可重新展开改选。区分弃权、放弃、退水和交棒，回执超时时显示核对状态。 |
 | [聊天](src/ui/Chat.svelte) | 各频道独立保存未读数与草稿。多份协作邀请各用一个标签。发言保留发送时的席位，其他成员离房后仍能辨认原消息。真人发言丢失回执时，`Session` 在核对结果不明或历史合并后，调用 `ActionQueue.confirmChatEcho` 检查同局同流的发送人、原窗口、频道、文本和独立消息序号。此步骤只确认匹配回显，不发起重试。 |
 | [AI 管理](src/ui/AiManager.svelte) | 非模态抽屉最宽 680 px。房内优先显示调度名单，低高度时批量操作跟随内容滚动。窄屏从详情返回时焦点回到名单。 |
@@ -119,14 +119,14 @@
 - **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。对象条目顺序决定离线图鉴顺序。只改文案时运行 `node --run catalog:docs` 刷新表格。
 - **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴、牌桌和 AI 通过 [catalog.ts](src/data/catalog.ts) 读取同一份角色和技能信息。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
-- **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底部半身像按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在 700 px 以上采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，配牌页的单张牌详情不翻页。调整角色取景和强调色时修改 [palette.ts](src/ui/guide/palette.ts)。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
+- **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底部半身像按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在 700 px 以上采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，[配牌](src/ui/DeckCards.svelte)复用同一舞台，传入底部操作区后禁用翻页与滑动，锁定始终绑定打开时的角色和副本序号。调整角色取景和强调色时修改 [palette.ts](src/ui/guide/palette.ts)。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
 
 ### 素材与主题维护
 
-- [封面](src/ui/effects/MirrorScene.svelte)用单帧内最新指针坐标控制视差，进退场只过渡缩放和透明度。高清图解码完成并避开进退场后再切换。图鉴舞台的徽记共用聚合和扫光动画，缺图时以舞台中心定位，目录缩略图保持静止。
-- [碎镜背景](src/ui/scenes/PrismBackdrop.svelte)按需加载，只读取昼夜计数。全屏山谷倒影暂停重复的环境循环，桌心保留动态山谷与倒计时，图层隐藏时暂停持续动画。
+- [封面](src/ui/effects/MirrorScene.svelte)用单帧内最新指针坐标控制视差，进退场只改变前景标题、局部碎片和表单。保持整屏镜头、背景亮度和角色纹理稳定。高清图解码完成并避开进退场后再切换。图鉴舞台的徽记共用聚合和扫光动画，缺图时以舞台中心定位，目录缩略图保持静止。
+- [碎镜背景](src/ui/scenes/PrismBackdrop.svelte)由大厅、牌桌、复盘按需共用，以透明切面、银边、绯红小片和局部网点组成。环境只读取昼夜计数，山谷和狼留在桌心，面板覆盖或页面隐藏时暂停持续动画。
 
-- [全局主题](src/ui/app.css)定义颜色、切角、点阵、表单、侧栏与键盘焦点。[栏目标题](src/ui/components/SectionTitle.svelte)提供中英文层次。[牌桌样式](src/ui/table.css)随牌桌按需加载。应用只使用本机字体和打包资源。
+- [全局主题](src/ui/app.css)集中维护银白主操作 `--silver`、普通玻璃 `--glass`、浮窗衬底 `--sheet`、输入底色 `--field` 与标题点阵 `--veil`。正文区域避免叠加点阵。[栏目标题](src/ui/components/SectionTitle.svelte)提供中英文层次。[牌桌样式](src/ui/table.css)随牌桌按需加载。应用只使用本机字体和打包资源。
 - [日月镜演出](src/ui/table/EventStage.svelte)仅通过公开播报加载亮牌立绘。发言头像取公开参与者，发牌飞向席位的图像使用统一牌背。过期阶段及已结束的发言由 [publicCue](src/ui/judge-playback.ts) 过滤，原播报和聊天记录保留。动画均不参与行动、时间计算或服务器时限。触发减少动态效果时保留文字和静态构图，持续动画跟随页面可见性。
 - [场景](src/ui/scenes/)采用原创漫画淡彩矢量图。`ValleyScene` 只生成一份山谷与钟楼路径。天光、窗灯、月相与薄雾独立变化，日夜共用坐标系。`ArchiveScene` 在同一座山谷前叠加拱窗、窗光和地面，按视图取景。每个实例独立生成 SVG 引用 ID，多个场景可同时显示。
 - [回归测试](tests/browser.test.mjs)验证首屏包体、离线图鉴、绘制像素、焦点、头像带与失败回退。[实局验证](tests/game-room.test.mjs)覆盖投票连线、发牌、查验权限、低宽度操作和结算。改动后应分别运行 Release 构建、普通测试，并使用本机游戏夹具验证实际对局。

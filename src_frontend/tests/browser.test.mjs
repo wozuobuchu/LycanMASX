@@ -136,6 +136,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     const mainNav = page.getByRole('navigation', { name: '主导航' });
     const dialog = page.getByRole('dialog');
     assert.equal(await mainNav.locator('[aria-current="page"]').innerText(), '复盘');
+    await page.locator('.prism-depth.subtle svg').waitFor();
     for (const width of [1920, 1100, 320, 360]) {
         await t.test('nonmodal tool rail at ' + width + 'px', async () => {
             await page.setViewportSize({ width, height: 500 });

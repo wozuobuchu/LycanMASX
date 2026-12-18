@@ -17,12 +17,12 @@
 <style>
     .empty-state {
         min-height:clamp(300px,49dvh,560px); display:grid; justify-items:start; align-content:center; padding:clamp(18px,5vw,78px);
-        text-align:left; position:relative; isolation:isolate; background:#06121a;
-        border-block:1px solid #75a8be; clip-path:polygon(0 0,100% 0,100% calc(100% - 28px),calc(100% - 28px) 100%,0 100%);
+        text-align:left; position:relative; isolation:isolate; background:var(--panel);
+        border-block:1px solid var(--hairline); clip-path:polygon(0 0,100% 0,100% calc(100% - 28px),calc(100% - 28px) 100%,0 100%);
     }
     .empty-state p {max-width:26em; color:#cee6eb; text-shadow:0 1px 4px #020911;}
     .empty-state .primary {padding-inline:20px;}
     .empty-symbol {color:var(--accent);}
-    .empty-state::before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#05101af5,#081725bd 42%,#06132122);}
-    @media(max-width:600px){.empty-state::before {background:#05101ac2;}}
+    .empty-state::before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#14272ef2,#23343baf 42%,#1025311a);}
+    @media(max-width:600px){.empty-state::before {background:#13272ec2;}}
 </style>

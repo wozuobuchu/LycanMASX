@@ -122,11 +122,11 @@
 {/if}
 {#if auth}
     <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
-{:else if session.online && activeView !== 'replay'}
+{:else}
     {#await import('./scenes/PrismBackdrop.svelte') then scene}
         <scene.default day={session.pair?.room.current_game?.day} night={session.pair?.room.current_game?.night} subtle={activeView !== 'table'} covered={!!route.panel}/>
     {:catch}
-        <!-- The table also has a solid fallback when the decorative chunk is offline. -->
+        <!-- Keep the solid backdrop when the decorative chunk is offline. -->
     {/await}
 {/if}
 <header class="masthead" class:auth>

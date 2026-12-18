@@ -172,7 +172,7 @@
         display:inline-flex;flex-wrap:nowrap;max-width:48%; white-space:nowrap;overflow:auto;
         font-size:12px;line-height:16px;height:24px;vertical-align:top;scrollbar-width:thin;
     }
-    .live-phase .phase-strip {justify-content:flex-start;}
+    .live-phase .phase-strip,.live-phase .phase-details {justify-content:flex-start;}
     .members:has(.live-phase)>.assembly {height:var(--ribbon);flex:none;}
     .members:has(.live-phase)>.judge-slot,.personal-notice {
         top:var(--dial-size);width:min(100%,520px);height:var(--ribbon);inset-inline:0;margin-inline:auto;
@@ -226,6 +226,17 @@
         .player-dock .personal-sheet {gap:0 6px;}
         .personal-column .personal-tools button {margin-block:0;}
         .personal-notice {max-height:64px;bottom:100%;}
+        /* Short windows should expose the next seat without reducing the menu target. */
+        .members .live-board {padding-block:0;}
+        .members .wing {padding-block:2px;gap:5px;}
+        .members .seat-wrap {min-height:80px;}
+        .members .seat-wrap .seat {padding-block:3px;}
+        .members .seat-wrap .seat-body {min-height:32px;margin:0;}
+        .members .seat-wrap .seat .animal {width:32px;height:32px;}
+        .members .seat-wrap .seat-person strong {font-size:14px;}
+        @container tile (min-width:204px) {
+            .members .seat-wrap .seat .face {top:8px;}
+        }
     }
 }
 

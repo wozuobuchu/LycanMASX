@@ -208,7 +208,7 @@
     .ai-tabs { display:flex; gap:12px; border-bottom:1px solid var(--line); flex:none; }
     .ai-tabs button,.back,.add { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--muted); cursor:pointer; }
     .ai-tabs button { padding:6px clamp(3px,1cqw,10px); min-height:44px; border-bottom:3px solid transparent; }
-    .ai-tabs button[aria-selected=true] { border-color:var(--accent); background:linear-gradient(transparent,#81e4f416); color:var(--accent); font-weight:650; }
+    .ai-tabs button[aria-selected=true] { border-color:var(--accent); background:linear-gradient(transparent,#c0dedc1c); color:var(--accent); font-weight:650; }
     [role=tabpanel] { display:flex; flex-direction:column; min-height:0; overflow:auto; overscroll-behavior:contain; }
     /* Keep save errors and probe results in view even when the editor or roster scrolls. */
     .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0;
@@ -227,7 +227,7 @@
     .profile:hover { background:var(--item-hover); }
     .profile span { display:grid; min-width:0; overflow-wrap:anywhere; }
     .avatar { width:34px; height:34px; flex:none; } .large { width:44px; height:44px; }
-    .profile-detail { background:linear-gradient(135deg,#16304388,transparent 70%),var(--paper); border:1px solid var(--line); padding:16px; align-self:start; overflow-wrap:anywhere; }
+    .profile-detail { background:var(--glass); border:1px solid var(--line); padding:16px; align-self:start; overflow-wrap:anywhere; }
     dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
     dt { color:var(--muted); } dd { margin:0; }
     .editor { display:grid; gap:12px; } .back { display:none; }
