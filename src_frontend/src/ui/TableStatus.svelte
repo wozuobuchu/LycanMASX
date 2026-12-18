@@ -36,6 +36,8 @@
         } else if (seconds!==null && seconds>duration) duration=seconds;
     });
     const missing=$derived(room.start_requirements);
+    const controls=[['spectate','退座观战'],['ready','准备'],['unready','取消准备'],['start','开始发牌']] as const;
+    const available=$derived(controls.filter(([act])=>pair.self.actions.some(a=>a.action===act)));
     const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
 </script>
 <section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
@@ -67,15 +69,36 @@
         <span>警徽　{board.badge_discarded ? '已销毁' : seatName(board.sheriff)}</span>
         {#if typeof board.bear_roared === 'boolean'}<span>最近黎明　{board.bear_roared ? '听到了熊的咆哮' : '未听到熊的咆哮'}</span>{/if}
         {#if board.speech}<span>发言　{seatName(board.speech.current)}　下一席 {seatName(board.speech.next)}</span>{/if}
-    {:else}<span>已准备　<b>{ready} / {room.player_count}</b></span>{#if missing && !missing.satisfied}<details><summary>开局条件</summary><div>{#each Object.entries(conditions) as [key,label]}
-        {@const seats=missing[key as keyof typeof conditions]}{#if seats.length}<p>{label}　{seatList(seats)}</p>{/if}{/each}</div></details>{/if}{/if}</div>
+    {:else}
+        <span class="ready-count">已准备 <b>{ready} / {room.player_count}</b></span>
+        <button class="check-start" popovertarget="requirements">开局条件 <span aria-hidden="true">{missing?.satisfied ? '✓' : '⌃'}</span></button>
+        <div id="requirements" popover="auto" aria-label="开局条件">
+            <strong>开局条件</strong>
+            {#if !missing}<p>正在同步房间信息</p>
+            {:else if missing.satisfied}<p>全员已就绪，等待房主发牌</p>
+            {:else}
+                {#each Object.entries(conditions) as [key,label]}
+                    {@const seats=missing[key as keyof typeof conditions]}
+                    {#if seats.length}<p><b>{label}</b>{#each seats as seat}<span>{seatName(seat)}</span>{/each}</p>{/if}
+                {/each}
+            {/if}
+        </div>
+    {/if}</div>
     {#if board?.vote || board?.speech || board?.candidates?.length}<div class="phase-details">
         {#if board.speech}顺序　{seatList(board.speech.order)}{/if}
         {#if board.vote}<span>{board.vote.kind==='sheriff' ? '警长' : '放逐'}{board.vote.round ? '重投' : '投票'}　{seatList(board.vote.candidates)}</span>
         {:else if board.candidates?.length}<span>候选　{seatList(board.candidates)}</span>{/if}</div>{/if}
-    {#if !board}<div class="room-controls">{#each [['ready','准备'],['unready','取消准备'],['spectate','退座观战'],['start','开始发牌']] as [act,label]}
-        {#if pair.self.actions.some(a=>a.action===act)}<button class:accent-button={act==='start' || act==='ready'} aria-busy={!!session.sending[act]} onclick={()=>session.command(act, act==='start' && lock?.card
-            ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}>{label}</button>{/if}{/each}</div>{/if}
+    {#if !board}
+        <div class="room-controls">
+            {#each available as [act,label]}
+                <button data-op={act} class:accent-button={act==='start' || act==='ready'} aria-busy={!!session.sending[act]}
+                    onclick={()=>session.command(act, act==='start' && lock?.card
+                        ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}>{label}</button>
+            {:else}
+                <small>{pair.self.actions.some(a=>a.action==='sit') ? '选择空座入席' : '观战中'}</small>
+            {/each}
+        </div>
+    {/if}
 </section>
 
 <style>

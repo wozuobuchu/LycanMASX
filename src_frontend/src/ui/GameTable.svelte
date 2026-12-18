@@ -71,18 +71,17 @@
     let roster=$state<HTMLElement>();
     $effect(()=>{
         const el=roster;
-        if(!el || !compact || !turn.active) return;
+        if(!el || !compact) return;
         // Reserve the action card's own row while seats scroll in the remaining viewport.
         function measure() {
-            const top=Math.max(0,el!.getBoundingClientRect().top);
+            const top=el!.getBoundingClientRect().top+window.scrollY;
             el!.style.setProperty('--roster-top',top+'px');
         }
         measure();
         const observer=new ResizeObserver(measure);
         observer.observe(el.parentElement!);
         window.addEventListener('resize',measure);
-        window.addEventListener('scroll',measure,{passive:true});
-        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure);};
+        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
     });
     let drawer=$state<'hand'|'chat'|null>(null), bounds=$state<DOMRectReadOnly>(), unread=$state(0);
     let editing=$state(false), now=$state(performance.now());

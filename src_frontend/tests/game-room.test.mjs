@@ -802,6 +802,58 @@ test('every room configuration seats and readies its players using the release U
     await pages[1].waitForFunction(() => !document.querySelector('.page-heading')?.textContent.includes('房主 观战房主'));
 });
 
+// Compare paint-time geometry too: a transient scrollbar can disappear before the click resolves.
+async function sampleCourt(page, selector, action) {
+    await page.evaluate(selector => {
+        const frames=[];
+        const sample=()=>{
+            frames.push([...document.querySelectorAll(selector)].flatMap(el=>{
+                const {x,y,width,height}=el.getBoundingClientRect();
+                return [x,y,width,height,el.clientWidth,el.clientHeight];
+            }));
+            id=requestAnimationFrame(sample);
+        };
+        let id;
+        sample();
+        window.finishCourtSample=()=>{cancelAnimationFrame(id);return frames;};
+    },selector);
+    await action();
+    await page.waitForTimeout(265);
+    const frames=await page.evaluate(()=>window.finishCourtSample());
+    assert.ok(frames.length>1);
+    for(const frame of frames) {
+        assert.equal(frame.length,frames[0].length);
+        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=1,
+            'layout moved: '+selector+' coordinate '+i+' '+frames[0][i]+' -> '+value));
+    }
+}
+
+test('opening conditions and ready responses keep seat and control geometry',async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const page=await player(context,origin,server.url,'镜岚');
+    await button(page,'创建房间').click();
+    await page.locator('[data-sit="0"]').click();
+    await button(page,'准备').waitFor();
+    const trigger=button(page,'开局条件');
+    for(const [width,height] of [[1440,930],[1100,750],[320,568]]) {
+        await page.setViewportSize({width,height});
+        await page.waitForFunction(n=>!!document.querySelector('.drawer-tools')===n,width<900);
+        await page.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
+        await sampleCourt(page,'.seat-wrap,.check-start,.room-controls button,.astrolabe',async()=>{
+            await trigger.click();
+            const pop=page.locator('#requirements');
+            await pop.waitFor();
+            const rect=await pop.boundingBox();
+            assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=width+1);
+            await page.keyboard.press('Escape');
+            await pop.waitFor({state:'hidden'});
+            await button(page,'准备').click();
+            await button(page,'取消准备').click();
+            await button(page,'准备').waitFor();
+        });
+    }
+});
+
 test('room tools overlay the same table and chat signatures survive seat changes', {timeout:90000}, async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t,{hasTouch:true});
     const name='春·鹿', host=await player(context,origin,server.url,name,{avatar:'Gemini', selectAsBot:true});
@@ -1008,12 +1060,14 @@ test('sixteen occupied playing seats remain selectable at all table widths', {ti
         const hit=await gear.boundingBox(), icon=await gear.locator('svg').boundingBox();
         assert.ok(hit.width>=44 && hit.height>=44);
         assert.deepEqual([icon.width,icon.height],[20,20]);
-        await target.click(); assert.ok(await card.locator('[data-accept]').isEnabled());
+        await target.scrollIntoViewIfNeeded();
+        await sampleCourt(page,'.wing,.roster-list,.seat-wrap,.seat-hit',()=>target.click());
+        assert.ok(await card.locator('[data-accept]').isEnabled());
         assert.ok(await page.locator('.seat-wrap .face').evaluateAll(labels=>labels.every(label=>
             label.getBoundingClientRect().bottom <= label.closest('.seat').getBoundingClientRect().bottom+1
         )), 'a role label falls through the seat into the row gap');
         const accept=await card.locator('[data-accept]').boundingBox();
-        assert.ok(accept.y>=0 && accept.y+accept.height<=height+1,'confirmation is clipped at '+width+'×'+height);
+        assert.ok(accept.y>=0 && accept.y+accept.height<=height+1,'confirmation is clipped at '+width+'×'+height+': '+JSON.stringify(accept));
         if(width<900) {
             const list=await page.locator('.roster-list').boundingBox();
             assert.ok(list.height>=100 && list.y+list.height<=(await card.boundingBox()).y+1,'action card covers scrollable seats');
