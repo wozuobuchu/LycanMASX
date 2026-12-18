@@ -6,16 +6,10 @@
 </script>
 
 <svg class="astrolabe" viewBox="-180 -180 360 360" fill="none" stroke="currentColor" aria-hidden="true">
-    <circle r="153" opacity=".37" stroke-width=".7"/>
-    <circle r="132" stroke-dasharray="1 6" opacity=".65"/>
-    <circle r="146" stroke-width=".7" opacity=".62" stroke-dasharray="67 8 2 8 134 10"/>
-    <g class="crown"><g class="outer-ring">
-        <circle r="161" stroke-width=".8" stroke-dasharray="108 18 42 4 14 67" opacity=".76"/>
-        <circle r="165" stroke-width="3" stroke-dasharray=".85 5.91" opacity=".65"/>
-        {#each Array(12) as _,i}
-            <path transform={'rotate('+30*i+')'} d="M0-159v12m-3-8 3-5 3 5" stroke-width="1.2"/>
-        {/each}
-    </g></g>
+    <circle r="132" stroke-width=".7" opacity=".48"/>
+    <circle r="146" stroke-width=".8" opacity=".62" pathLength="360" stroke-dasharray="66 24" transform="rotate(12)"/>
+    <path stroke-width="1.3" opacity=".67"
+        d="M-150-31A153 153 0 0 1-30-150M30-150A153 153 0 0 1 150-31M150 31A153 153 0 0 1 30 150M-30 150A153 153 0 0 1-150 31"/>
     <g stroke-width=".85">
         <path d="M-158 -42 -140 -83 -84 -139 -36 -157M158 -42 140 -83 84 -139 36 -157M-158 42 -140 83 -84 139 -36 157M158 42 140 83 84 139 36 157"/>
         <path d="m-154 0 17-7-6 7 6 7Zm308 0-17-7 6 7-6 7Z" fill="currentColor"/>
@@ -46,11 +40,9 @@
     .astrolabe {position:absolute;inset:0; width:100%; height:100%; color:var(--phase-color,var(--accent)); pointer-events:none;}
     .urgent {stroke:#ff6588;}
     @media(prefers-reduced-motion:no-preference) {
-        .outer-ring {transform-box:view-box; transform-origin:center; animation:orbit 184s linear infinite; animation-play-state:var(--motion-state,running);}
         .readiness {transition:opacity .45s;}
         .count-arc {transition:stroke-dashoffset .94s linear, stroke .32s;}
         .urgent {animation:warning .75s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
-        @keyframes orbit {to {transform:rotate(360deg);}}
         @keyframes warning {to {opacity:.46;}}
     }
 </style>

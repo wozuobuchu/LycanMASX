@@ -36,8 +36,14 @@
             });
             Promise.all(upgrades).then(() => { if (active) ready = true; }, () => {});
         }
-        const idle = window.requestIdleCallback?.(enhance, {timeout:1800});
-        const timer = idle === undefined ? window.setTimeout(enhance, 360) : undefined;
+        // A return may already be animating when idle callbacks run.
+        const upgrade = () => {
+            const scale = stage.querySelector('.camera')?.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'scale');
+            if (scale) void scale.finished.then(() => { if (active) enhance(); }, () => {});
+            else enhance();
+        };
+        const idle = window.requestIdleCallback?.(upgrade, {timeout:1800});
+        const timer = idle === undefined ? window.setTimeout(upgrade, 360) : undefined;
         return () => {
             active = false;
             if (idle !== undefined) window.cancelIdleCallback(idle);
@@ -46,7 +52,7 @@
     });
 
     onMount(() => {
-        let frame = 0;
+        let frame = 0, x = 0, y = 0;
         function resize() {
             compact = narrow.matches;
             highDensity = wide.matches;
@@ -58,12 +64,15 @@
             }
         }
         function track(event: PointerEvent) {
-            if (entering || covered || compact || !motion.matches || document.hidden || frame || event.pointerType !== 'mouse') return;
+            if (covered || compact || !motion.matches || document.hidden || event.pointerType !== 'mouse') return;
+            // Retain the latest sample, even when multiple pointer events share one frame.
+            x = event.clientX; y = event.clientY;
+            if (frame) return;
             frame = requestAnimationFrame(() => {
                 frame = 0;
-                if (entering || covered || compact || !motion.matches || document.hidden) return;
-                stage.style.setProperty('--pan-x', (event.clientX / innerWidth - .5) * 15 + 'px');
-                stage.style.setProperty('--pan-y', (event.clientY / innerHeight - .5) * 10 + 'px');
+                if (covered || compact || !motion.matches || document.hidden) return;
+                stage.style.setProperty('--pan-x', (x / innerWidth - .5) * 15 + 'px');
+                stage.style.setProperty('--pan-y', (y / innerHeight - .5) * 10 + 'px');
             });
         }
         narrow.addEventListener('change', resize);
@@ -81,7 +90,7 @@
 </script>
 <svelte:document onvisibilitychange={() => visible = !document.hidden}/>
 <div class="mirror" class:entering class:covered aria-hidden="true" bind:this={stage}>
-    <div class="glass"><div class="camera">
+    <div class="glass"><div class="pan"><div class="camera">
       <svg class="mirror-motion" viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
           <linearGradient id="{uid}-night" x2=".95" y2=".23"><stop stop-color="#2a0d1c"/><stop offset=".28" stop-color="#8b2446"/><stop offset=".47" stop-color="#0b1020"/><stop offset=".62" stop-color="#0b1b2b"/><stop offset=".84" stop-color="#216584"/><stop offset="1" stop-color="#051127"/></linearGradient>
@@ -150,7 +159,7 @@
         <g class="shards"><path class="chase" d="M0 513L133 367 308 255M354 416L544 82 512 231M652 276L876 19 820 184M1200 434L1123 315 1041 262" fill="none" stroke="#fff6f6" stroke-width="2.2" pathLength="1" opacity="0"/></g>
         <rect width="1200" height="620" fill="url(#{uid}-fade)"/>
         <rect width="1200" height="620" fill="url(#{uid}-shade)"/>
-        <g class="flare"><g class="glints" style="mix-blend-mode:screen">
+        <g class="flare" style="mix-blend-mode:screen"><g class="glints">
           <ellipse cx="354" cy="299" rx="222" ry="80" fill="url(#{uid}-red)"/>
           <ellipse cx="844" cy="283" rx="234" ry="90" fill="url(#{uid}-blue)" opacity=".78"/>
           <use href="#{uid}-glint" transform="translate(354 299) rotate(-16) scale(.91 .72)"/>
@@ -161,15 +170,15 @@
           <path d="M1100 402L1187 426 1158 452ZM972 488L921 447 987 466ZM1005 62L1081 26 1060 63Z" fill="url(#{uid}-metal)" stroke="#92edff"/>
         </g></g>
       </svg>
-    </div></div>
+    </div></div></div>
     <ShardParticles/>
 </div>
 
 <style>
-    .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; }
+    .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; isolation:isolate; contain:paint; }
     .covered { --motion-state:paused; }
     .glass { position:absolute; inset:-10px; }
-    .camera {width:100%; height:100%; transform-origin:50% 46%; isolation:isolate;}
+    .pan, .camera {width:100%; height:100%; transform-origin:50% 46%; isolation:isolate;}
     svg { display:block; width:100%; height:100%; }
     .mirror .glass { max-height:55vw; mask-image:linear-gradient(#000 86%,transparent); min-height:39vw; }
     .mirror::after {
@@ -186,16 +195,17 @@
     @media(prefers-reduced-motion:no-preference) {
         /* Identical timing on every layer keeps CSS reversals in sync, even halfway through. */
         .camera, .shards, .flare {
-            transition:scale var(--journey), opacity var(--journey), translate var(--journey);
+            transition:scale var(--journey), opacity var(--journey);
         }
-        .camera { translate:var(--pan-x,0px) var(--pan-y,0px); scale:1; }
-        .entering .camera {scale:1.12; translate:0 0;}
+        .pan {translate:var(--pan-x,0px) var(--pan-y,0px);}
+        .camera {scale:1;will-change:transform;}
+        .entering .camera {scale:1.12;}
         .shards, .flare {
             transform-origin:50% 46%; scale:1;
             translate:calc(-1.7 * var(--pan-x,0px)) calc(-1.6 * var(--pan-y,0px));
         }
-        .entering .shards {scale:1.55; opacity:0; translate:0 0;}
-        .entering .flare {scale:1.24; opacity:.32; translate:0 0;}
+        .entering .shards {scale:1.55; opacity:0;}
+        .entering .flare {scale:1.24; opacity:.32;}
         .mesh {animation:mesh 14s ease-in-out infinite alternate;}
         .glints { animation:shine 5s ease-in-out infinite alternate; }
         .spray { animation:shimmer 6s ease-in-out infinite alternate; }

@@ -625,6 +625,20 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     const mirror=await page.locator('.mirror svg').elementHandle();
     assert.equal(await page.locator('.mirror use[href$="-cast"]').count(),1);
     if (await page.evaluate(()=>matchMedia('(hover:hover)').matches)){
+        const pan = await page.evaluate(async()=>{
+            const samples=[];
+            const stage=document.querySelector('.mirror');
+            for(const x of [230,640,1140,90]){
+                // Coalescing must preserve the last sample and an ongoing sweep must never restart a CSS ease.
+                for (const clientX of [18,x]) window.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX,clientY:400}));
+                await new Promise(requestAnimationFrame);
+                const offset = parseFloat(getComputedStyle(stage.querySelector('.pan')).translate);
+                const reflection = parseFloat(getComputedStyle(stage.querySelector('.shards')).translate);
+                samples.push([offset,reflection,(x/innerWidth-.5)*15]);
+            }
+            return samples;
+        });
+        assert.ok(pan.every(([x,shard,expected])=>Math.abs(x-expected)<.01 && Math.abs(shard+expected*1.7)<.01),JSON.stringify(pan));
         await page.mouse.move(5,20);
         await page.waitForFunction(()=>parseFloat(document.querySelector('.mirror').style.getPropertyValue('--pan-x'))<0);
         await page.setViewportSize({width:390,height:800});
@@ -652,13 +666,31 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     await page.locator('#cover-guide').click();
     await page.getByRole('button',{name:'狼美人',exact:true}).click();
     assert.equal(await mirror.evaluate(svg=>getComputedStyle(svg.querySelector('.glints')).animationPlayState),'paused');
+    await page.locator('.gallery .stage-art:not(.missing) .seal .halo').waitFor();
+    assert.equal(await page.locator('.role-card .halo').count(),0);
     const previous=page.getByRole('button',{name:'上一个角色'});
     const initial=await previous.boundingBox();
     await previous.hover();
     await previous.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
     assert.deepEqual(await previous.boundingBox(),initial);
+    await page.getByRole('button',{name:'关闭角色详情'}).click();
+    await page.getByRole('button',{name:'白猫',exact:true}).click();
+    const seal = page.locator('.gallery .stage-art.missing .seal');
+    await seal.locator('.halo').waitFor();
     for(const [width,gap] of [[1280,16],[390,10],[320,10]]){
         await page.setViewportSize({width,height:800});
+        // The artwork overshoots the desktop stage, but an emblem must stay centred throughout its own motion.
+        const offsets = await seal.evaluate(el=>{
+            for (const a of el.parentElement.getAnimations()) a.finish();
+            const animations=el.getAnimations();
+            const stage=el.closest('.stage').getBoundingClientRect();
+            return [125,520,5300].map(t=>{
+                for(const a of animations){a.pause();a.currentTime=t;}
+                const art=el.getBoundingClientRect();
+                return Math.hypot((art.left+art.right-stage.left-stage.right)/2,(art.top+art.bottom-stage.top-stage.bottom)/2);
+            });
+        });
+        assert.ok(offsets.every(d=>d<1),JSON.stringify({width,offsets}));
         const actual=await page.locator('.gallery .arrows').evaluate(el=>{
             const [a,b]=[...el.children].map(item=>item.getBoundingClientRect());
             return [Math.round(b.left-a.right),Math.min(a.width,b.width),Math.min(a.height,b.height)];

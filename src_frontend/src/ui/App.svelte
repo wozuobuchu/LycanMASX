@@ -30,7 +30,7 @@
             location.hash = viewHref('login');
         }
         await tick();
-        document.querySelector<HTMLElement>(open ? '.login-card select' : '#enter-game')?.focus();
+        document.querySelector<HTMLElement>(open ? '.login-card select' : '#enter-game')?.focus({preventScroll:true});
     }
     const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
     const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
@@ -116,6 +116,12 @@
 {/if}
 {#if auth}
     <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
+{:else if session.online && activeView !== 'replay'}
+    {#await import('./scenes/PrismBackdrop.svelte') then scene}
+        <scene.default day={session.pair?.room.current_game?.day} night={session.pair?.room.current_game?.night} subtle={activeView !== 'table'} covered={!!route.panel}/>
+    {:catch}
+        <!-- The table also has a solid fallback when the decorative chunk is offline. -->
+    {/await}
 {/if}
 <header class="masthead" class:auth>
     <div class="header-inner">

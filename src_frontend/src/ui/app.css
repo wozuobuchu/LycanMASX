@@ -159,7 +159,7 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
     overflow: hidden;
 }
 
-#app:has(.login-card) { display: flex; flex-direction: column; min-height: 100dvh; }
+#app:has(.auth-bg) { display: flex; flex-direction: column; min-height: 100dvh; }
 .shell:has(> .login-card) { margin-top:16px; display: flex; flex-direction: column; flex: 1; margin-bottom: 16px; }
 
 .primary {
@@ -290,8 +290,8 @@ input::placeholder { color: var(--muted); }
 }
 
 #app { isolation:isolate; }
-.auth-bg { --journey:620ms cubic-bezier(.32,0,.18,1); position:fixed; inset:0; pointer-events:none; z-index:-1; }
-.auth-bg::after {content:""; position:absolute; inset:0; background:#000813; opacity:0;}
+.auth-bg { isolation:isolate; contain:strict; --journey:620ms cubic-bezier(.32,0,.18,1); position:fixed; inset:0; pointer-events:none; z-index:-1; }
+.auth-bg::after {content:""; position:absolute; inset:0; background:#000813; opacity:0; will-change:opacity;}
 .auth-bg.dimmed {--journey:680ms cubic-bezier(.32,0,.18,1);}
 .auth-bg.dimmed::after {opacity:.46;}
 .masthead.auth {background:linear-gradient(#030910c9,transparent); border:0; text-shadow:0 1px 5px #030912;}

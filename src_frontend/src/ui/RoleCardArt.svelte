@@ -59,7 +59,7 @@
     {#if preview && failed !== preview && !detail}<img src={bustUrl ?? preview} onerror={() => { if (bustUrl) lowRes = file; else failed = preview; }} alt="" decoding="async" width="64" height="96" />{/if}
     {#if detail}
         <span class="seal">
-            {#if stage && (!preview || (failed === preview && loaded !== portrait))}
+            {#if stage}
                 <svg class="halo" viewBox="-100 -100 200 200" fill="none" stroke="currentColor" stroke-width=".42">
                     <circle r="77" stroke-dasharray="1 2" opacity=".75"/>
                     <circle r="72" opacity=".45"/>
@@ -117,10 +117,21 @@
         background: url('../../assets/card-frame.svg?no-inline') center / 100% 100% no-repeat;
     }
     .stage-art::after {display:none;}
-    .stage-art .seal {bottom:6%; width:min(14%,80px); filter:drop-shadow(0 4px 8px #010916aa);}
-    .stage-art.missing .seal {inset:50% auto auto 48%; width:min(60%,54cqh); transform:translate(-50%,-50%); filter:drop-shadow(0 0 20px #648cb466);}
+    .stage-art .seal {isolation:isolate;bottom:max(6%,min(5cqw,28px)); width:min(14%,80px); filter:drop-shadow(0 4px 8px #010916aa);}
+    /* The portrait overshoots the stage. Anchor to its container before applying animated scale and rotation. */
+    .stage-art.missing .seal {inset:50% auto auto 50cqw; width:min(58cqw,54cqh); translate:-50% -50%; filter:drop-shadow(0 0 20px #648cb466);}
     .halo {position:absolute; inset:-30%; width:160%; z-index:-1; color:var(--tint); background:radial-gradient(circle,currentColor,transparent 66%);}
     @media(prefers-reduced-motion:no-preference) {
+        .stage-art .seal {animation:assemble .52s ease-out, breathe 4.8s .52s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
+        .stage-art .seal::after {
+            content:"";position:absolute;inset:-18%;pointer-events:none;
+            background:linear-gradient(115deg,transparent 41%,#e4feff87 50%,transparent 59%) 130% 0 / 480% 100%;
+            clip-path:polygon(50% 0,89% 23%,100% 55%,50% 99%,0 59%,14% 29%);
+            animation:glint 6.4s ease-in-out infinite;animation-play-state:var(--motion-state,running);
+        }
+        @keyframes assemble {from {scale:.73;opacity:0;rotate:-12deg;}}
+        @keyframes breathe {to {scale:1.035;}}
+        @keyframes glint {0%,73% {background-position:130% 0} 96%,100% {background-position:-30% 0}}
         .halo {animation:orbit 95s linear infinite; animation-play-state:var(--motion-state,running);}
         @keyframes orbit {to {transform:rotate(360deg);}}
     }
