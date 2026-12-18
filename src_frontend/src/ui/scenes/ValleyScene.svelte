@@ -97,14 +97,15 @@
         <path fill="var(--ink-line)" d="M0 368 159 333 191 330 235 318 342 303 393 292 417 278 464 283 490 273 510 287 501 302 470 321 450 342 453 368 610 385 749 322 880 309 1060 292V440H0Z"/>
         <path fill="var(--edge)" d="M244 326 342 303 393 292 417 278 464 283 490 273 510 287 482 285 462 292 425 285 433 290 387 303 403 297ZM499 298 469 310 457 335 466 324 438 360 453 325Z"/>
         <path fill="url(#{id}-hatch)" d="M397 310 464 298 448 308 401 318 346 356Z" opacity=".36"/>
-        <g data-landmark="wolf" transform="translate(354 193) scale(.82)">
-            <!-- Tufted tail, four planted feet and raised muzzle. -->
-            <path fill="var(--ink-line)" stroke="var(--rim-light)" stroke-width="1.35" stroke-linejoin="round"
-                d="M-21 97Q-1 89 8 70Q18 47 44 47L78 44Q100 41 109 24L117 2Q121 7 122 15L130 6 130 16Q135 12 140 13L143 11 146 11 154 4Q155 2 159 2L162 4Q163 9 158 13L148 20 143 24 150 22 155 19Q157 20 156 23Q152 29 144 33L141 42 137 40 134 58 129 53 125 72 120 76 116 95 123 98 124 102H107L106 75 103 70 95 74 98 98 104 101 102 104H89L85 78 75 75 54 72 33 94 36 107 44 111 44 114H28L22 94 33 71 10 94-8 100-4 95Z"/>
-            <path fill="var(--ink-line)" d="M51 68 68 81 53 105 62 109 61 114H43L46 102 52 88 38 82Z"/>
-            <path fill="var(--edge)" d="M121 19 128 11 126 22 111 43 118 41 99 49 103 45 71 52 42 51 13 66 34 49 76 45 95 41 111 26 117 7ZM129 32 142 26 139 33 136 47 132 43 125 58 127 42 119 46Z"/>
-            <path fill="var(--edge)" d="M138 16 145 13 153 6 155 11 146 16 144 19Z"/>
-            <path fill="var(--rim-light)" d="M155 5Q157 3 159 4L156 6ZM134 20 141 18 138 21Z"/>
+        <!-- Tapered shadows sit on the two different slopes of the ledge. -->
+        <g data-landmark="wolf" transform="translate(356 188) scale(.87)">
+            <path fill="var(--ink-line)" d="M3 129L24 121 46 117 58 111 56 116 33 124ZM73 106L86 104 105 106 122 109 100 111Z"/>
+            <path fill="var(--ink-line)" d="M54 69Q63 82 48 96L51 110Q57 110 58 114L45 118 39 94 43 78ZM91 67L84 87 83 101Q89 101 90 106H77L76 89 79 70Z"/>
+            <path fill="var(--ink-line)" d="M-14 107Q1 98 11 75Q18 53 40 51L74 48Q93 46 100 27L104 10L113 20L118 11L123 19Q127 16 133 16L146 4Q151 4 150 10L136 29L128 36L126 53L122 50Q122 64 109 75L106 90 107 102Q115 103 116 109L102 108 95 79 90 73Q71 78 47 71Q45 85 27 100L27 116Q35 115 36 122L20 124 18 99 30 77Q14 107-14 107Z"/>
+            <path stroke="var(--rim-light)" stroke-opacity=".76" stroke-width="1.3" fill="none"
+                d="M-14 107Q1 98 11 75Q18 53 40 51L74 48Q93 46 100 27L104 10L113 20L118 11L123 19Q127 16 133 16L146 4Q151 4 150 10L136 29"/>
+            <path fill="var(--edge)" d="M18 66Q28 52 45 53L79 49Q99 44 105 24L100 46L93 55L94 50Q82 58 56 56Q34 54 18 66ZM124 32L112 50L117 48L112 61L122 46Z"/>
+            <path fill="var(--rim-light)" d="M123 24L129 21L126 25Z"/>
         </g>
         <g color="var(--ink-line)">
             <use href="#{id}-pine" transform="translate(89 416) scale(3.8)"/>

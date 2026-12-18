@@ -1,10 +1,10 @@
 <script lang="ts">
     import { FRONTEND_VERSION } from '../../data/version';
     import { routeHref } from '../route';
-    let { enter }: { enter: () => void } = $props();
+    let { enter, active }: { active: boolean; enter: () => void } = $props();
 </script>
 
-<section class="cover">
+<section class="cover" inert={!active}>
     <div class="identity">
         <h1 aria-label="狼人杀">
             <svg viewBox="0 0 438 165" aria-hidden="true">
@@ -51,6 +51,10 @@
         min-height:max(390px, calc(100dvh - var(--header-height))); display:flex; flex-direction:column; align-items:center;
         justify-content:center; padding:0 0 clamp(38px,10vh,124px); position:relative; text-align:center;
     }
+    .cover[inert] {
+        position:fixed; inset:var(--header-height) 0 0; visibility:hidden;
+        opacity:0; pointer-events:none; overflow:hidden;
+    }
     .identity { width:clamp(260px,34vw,620px); max-width:96vw; filter:drop-shadow(0 3px 12px #010515) drop-shadow(0 1px 3px #060f24); }
     h1 svg { width:100%; display:block; }
     .wordmark { display:flex; align-items:center; justify-content:center; gap:3%; color:white;
@@ -82,8 +86,10 @@
         small { display:none; }
     }
     @media(prefers-reduced-motion:no-preference) {
-        .identity {animation:return .38s ease-out;}
-        .gate {animation:return .35s .08s ease-out backwards;}
+        .cover {transition:opacity .32s ease-out;}
+        .cover[inert] {transition:opacity .2s,visibility 0s .2s;}
+        .cover[inert] .shine {animation:none;}
+        .cover:not([inert]) .gate {animation:return .35s .08s ease-out backwards;}
         .shine {animation:sweep 7.7s linear infinite; animation-play-state:var(--motion-state,running);}
         .gate .cut {transition:clip-path .2s,filter .2s,translate .18s;}
         .gate .cut:hover {clip-path:polygon(24px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 24px);}

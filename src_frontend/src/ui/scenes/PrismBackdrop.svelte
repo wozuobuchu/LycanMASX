@@ -1,113 +1,96 @@
 <script lang="ts">
-    import ValleyScene from './ValleyScene.svelte';
     import { periodOf } from '../judge-events';
-
     let { day, night, subtle, covered }: {
         day?: number; night?: number; subtle: boolean; covered: boolean;
     } = $props();
     const id = $props.id();
-    const dusk = $derived(!periodOf({day,night})?.startsWith('day/'));
+    const dawn = $derived(periodOf({day,night})?.startsWith('day/'));
 </script>
 
-<!-- Reflections sit outside the scrolling playfield. Only the time of day reaches the glass. -->
-<div class="prism-depth" class:dusk class:subtle class:covered aria-hidden="true">
-    {#if !subtle}
-        <div class="reflection"><ValleyScene night={dusk}/></div>
-    {/if}
-    <div class="window-light"></div>
+<!-- Abstract silvered glass only. The landscape belongs inside the round mirror. -->
+<div class="prism-depth" class:dawn class:subtle class:covered aria-hidden="true">
     <svg viewBox="0 0 1440 920" preserveAspectRatio="none" fill="none">
         <defs>
-            <linearGradient id="{id}-edge" x2=".93" y2=".37">
-                <stop stop-color="currentColor"/><stop offset=".21" stop-color="#daffff" stop-opacity=".2"/>
-                <stop offset=".62" stop-color="#cbf6ff" stop-opacity=".05"/><stop offset=".96" stop-color="currentColor"/>
+            <linearGradient id="{id}-silver" x1="0" y1="1" x2=".86" y2=".08">
+                <stop stop-color="#c0dadf" stop-opacity=".45"/>
+                <stop offset=".22" stop-color="#95b4bc" stop-opacity=".04"/>
+                <stop offset=".54" stop-color="#122831" stop-opacity=".13"/>
+                <stop offset=".55" stop-color="#ecf4f1" stop-opacity=".12"/>
+                <stop offset=".86" stop-color="#a2caca" stop-opacity=".04"/>
+                <stop offset="1" stop-color="#e6f8ff" stop-opacity=".47"/>
             </linearGradient>
-            <linearGradient id="{id}-ice" x2=".87" y2=".42">
-                <stop stop-color="currentColor" stop-opacity=".46"/>
-                <stop offset=".24" stop-color="#6eaddc" stop-opacity=".13"/><stop offset=".26" stop-color="#acc8d8" stop-opacity=".18"/>
-                <stop offset=".6" stop-color="#0b1325" stop-opacity=".05"/><stop offset="1" stop-color="#06162d" stop-opacity=".72"/>
+            <linearGradient id="{id}-edge" x2=".85" y2=".64">
+                <stop stop-color="#edfaf9" stop-opacity=".64"/><stop offset=".38" stop-color="#b1cdd4" stop-opacity=".04"/>
+                <stop offset=".66" stop-color="#a0b2b8" stop-opacity=".09"/><stop offset="1" stop-color="#ffe4ec" stop-opacity=".66"/>
             </linearGradient>
-            <linearGradient id="{id}-rose" x2=".24" y2="1">
-                <stop stop-color="#380e38" stop-opacity="0"/><stop offset=".78" stop-color="#974160" stop-opacity=".2"/>
-                <stop offset="1" stop-color="#ff89aa" stop-opacity=".61"/>
+            <linearGradient id="{id}-wine" x2=".37" y2="1">
+                <stop stop-color="#4f3648" stop-opacity="0"/><stop offset=".8" stop-color="#98425e" stop-opacity=".24"/>
+                <stop offset="1" stop-color="#e57898" stop-opacity=".36"/>
             </linearGradient>
-            <path id="{id}-star" d="M0-20 1-2 21 0 1 1 0 15-2 1-26 0-2-1Z" fill="#dbffff"/>
-            <path id="{id}-fleck" d="M-1 0 7-25 13 7 4 16Z" fill="url(#{id}-ice)" stroke="url(#{id}-edge)"/>
+            <pattern id="{id}-lace" width="6" height="6" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r=".65" fill="#e0f3f6" opacity=".24"/>
+            </pattern>
+            <path id="{id}-flake" d="M-7 8 3-10 7 3Z" fill="currentColor"/>
         </defs>
-        <!-- Long dark seams cut the distant panes. -->
-        <g stroke="url(#{id}-edge)" opacity=".4" stroke-width="1">
-            <path d="M-60 120 179 208 338-20M-20 408 179 208 601-40M122 968 357 604 780 960M1496 604 1224 710 876 934M1000-20 1109 112 1198 405 1495 546M1109 112 1330-30"/>
-            <path d="M0 53 207 183 305 41ZM770 0 1109 112 1207 406Z" fill="url(#{id}-ice)"/>
+        <g opacity=".44" fill="url(#{id}-silver)">
+            <path d="M-88 711 182 416 248-65H-63ZM185 414 261-41H622ZM189 417 502 161 311 589ZM319 598 1024 522 787 1023Z"/>
+            <path d="M891-8 1142 275 1535 61 1441-31ZM1149 282 1470 110V706ZM1424 861 962 938 1277 572Z"/>
         </g>
-        <g class="planes" fill="url(#{id}-ice)" stroke="url(#{id}-edge)" stroke-width="1.3">
-            <path d="M-54 790 79 460 380 264 96 564ZM-58 567 62 445-29 192ZM-25 8 172 121 210-18Z"/>
-            <path d="M-88 954 102 596 190 493 144 755 17 961Z"/>
-            <path d="M134 769 516 560 348 758 48 949ZM-3 967 567 715 595 951Z" fill="url(#{id}-rose)"/>
-            <path d="M928-46 1184 210 1419-59ZM1125 65 1240 187 1518 84 1536-28Z"/>
-            <path d="M1083 524 1275 198 1504 104ZM1475 162 1329 422 1373 569 1514 475Z"/>
-            <path d="M1489 424 1212 778 1359 701ZM1444 604 1096 972 1502 951Z"/>
+        <path fill="url(#{id}-lace)" d="M0 380 181 416 0 708ZM1073 0H1440L1149 272ZM1024 916 1412 790 1234 916Z"/>
+        <g class="planes" stroke="url(#{id}-edge)" stroke-width=".8" fill="url(#{id}-silver)">
+            <path d="M-74 230 181 416 93-31ZM-45 734 181 417 25 535ZM-10 828 117 624 260 511 150 735Z"/>
+            <path d="M-55 914 269 516 131 787 45 961ZM180 968 274 828 531 767Z"/>
+            <path d="M909-24 1236 158 1145 283ZM1239 155 1370-22H1521L1410 66ZM1145 283 1459 74 1295 212Z"/>
+            <path d="M1456 176 1327 413 1252 394ZM1522 368 1294 524 1381 630ZM1294 524 1315 607 1093 811Z"/>
+            <path fill="url(#{id}-wine)" d="M0 945 153 749 510 960ZM1452 964 1331 446 1184 945Z"/>
         </g>
-        <g class="drift" stroke="url(#{id}-edge)" fill="url(#{id}-ice)">
-            <path d="M-6 317 63 288 42 355ZM1396 372 1428 260 1416 401ZM233 142 278 85 325 78ZM406 868 415 834 499 801Z"/>
-            <path d="M75 899 133 802 191 828ZM1070 160 1154 215 1108 139ZM1311 862 1404 758 1398 797Z" fill="url(#{id}-rose)"/>
-            {#each [[116,372,35],[372,731,56],[227,762,10],[50,410,-8],[18,605,45],[933,92,29],[1344,461,23],[1214,375,12],[917,759,67],[1411,731,38],[202,93,65],[563,120,38]] as [x,y,r]}
-                <use href="#{id}-fleck" transform="translate({x} {y}) rotate({r}) scale(.65)"/>
-            {/each}
+        <g class="glints">
+            <path fill="#f1ffff" d="M6 664 181 416 154 226 184 416ZM1290 209 1145 283 1259 204 1157 277ZM1326 413 1446 191 1330 406Z"/>
+            <path fill="#ff8fb2" d="M11 856 254 537 114 731 158 668Z"/>
         </g>
-        <g class="spark">
-            <path d="M-50 786 79 460 168 401 87 463ZM1376 107 1274 198 1170 375 1280 200Z" fill="currentColor" opacity=".65"/>
-            <path d="M15 951 133 767 354 647 147 766Z" fill="#f387b6" opacity=".43"/>
-            <use href="#{id}-star" transform="translate(79 460) rotate(-22)"/>
-            <use href="#{id}-star" transform="translate(1275 198) rotate(-37)"/>
-            <use href="#{id}-star" transform="translate(134 768) scale(.6)"/>
-        </g>
+        {#each [0,1] as plane}
+            <g class="flakes" class:near={plane===1}>
+                {#each [[51,647,36],[117,732,89],[92,349,80],[42,281,28],[235,120,42],[270,790,52],[390,831,25],[1094,160,89],[1378,666,37],[1412,714,90],[1366,436,28],[1270,769,42],[1351,233,88],[1236,187,32]] as [x,y,a], i}
+                    <use href="#{id}-flake" color={(i+plane)%4<2?'#f04380':'#d0ebee'}
+                        transform="translate({x+plane*25} {y+plane*43}) rotate({a+plane*55}) scale({plane?1.15:(i%3+1)*.22})"/>
+                {/each}
+            </g>
+        {/each}
     </svg>
 </div>
 
 <style>
     .prism-depth {
         position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;contain:strict;
-        color:#ffe1bf;background:radial-gradient(ellipse at 73% 3%,#644559,transparent 54%),#081320;
+        background:radial-gradient(ellipse at 14% 5%,#52636a,transparent 48%),
+            radial-gradient(ellipse at 80% 97%,#403440,transparent 45%),linear-gradient(120deg,#1a2c33,#102026 52%,#253940);
     }
-    .prism-depth::before {
-        content:'';position:absolute;inset:0;opacity:0;
-        background:radial-gradient(ellipse at 79% 6%,#164267,transparent 55%),#07111e;
-    }
-    .dusk {color:#74dbfa;}
-    .dusk::before {opacity:1;}
-    .subtle {opacity:.55;}
+    .prism-depth::before,.prism-depth::after {content:'';position:absolute;inset:0;}
+    .prism-depth::before {background:radial-gradient(ellipse at 77% 9%,#c5967d5c,transparent 67%);opacity:0;}
+    .dawn::before {opacity:1;}
+    .prism-depth::after {background:radial-gradient(ellipse at 50% 49%,#101e26a6,transparent 72%);}
+    .subtle::after {background:linear-gradient(105deg,#13222b36,transparent,#0c192440);}
     .covered {--motion-state:paused;}
-    .reflection {
-        /* Keep the day/night transition but do not animate a second full-screen copy of the valley. */
-        --motion-state:paused;
-        position:absolute;inset:0;opacity:.42;
-        mask-image:linear-gradient(99deg,#000 1%,#0005 27%,transparent 45%,#0003 56%,#000 97%);
-    }
-    .window-light {
-        position:absolute;inset:-10%;opacity:.57;
-        background:linear-gradient(124deg,transparent 16%,#a4d7ff16 16.1%,transparent 27% 64%,#acd5f933 69%,transparent 69.1%),
-            repeating-linear-gradient(107deg,#010721 0 1.1%,transparent 1.2% 10%);
-        mask-image:linear-gradient(transparent,#000 45%,transparent);
-    }
-    svg {position:absolute;inset:-2%;width:104%;height:104%;}
-    .prism-depth::after {
-        content:'';position:absolute;inset:0;
-        background:radial-gradient(ellipse at 43% 44%,#081221d1,transparent 67%),linear-gradient(#02061988,transparent 26% 72%,#09102588);
-    }
+    svg {position:absolute;inset:-3%;width:106%;height:106%;}
+    .flakes {opacity:.68;}
+    .near {opacity:.36;}
+    /* Blur each fleck locally instead of allocating a viewport-sized filter surface. */
+    .near use {filter:blur(1.6px);}
+    .glints {opacity:.4;}
     @media(prefers-reduced-motion:no-preference) {
-        .prism-depth {transition:color 1.5s;}
-        .prism-depth::before {transition:opacity 1.5s;}
-        .planes {animation:swell 17s ease-in-out infinite alternate;}
-        .drift {animation:float 11s ease-in-out infinite alternate;}
-        .spark {animation:swell 17s ease-in-out infinite alternate,glow 6s ease-in-out infinite alternate;}
-        .planes,.drift,.spark {animation-play-state:var(--motion-state,running);}
-        @keyframes swell {from {translate:0 0;} to {translate:9px -11px;}}
-        @keyframes float {from {translate:-7px 17px;} to {translate:9px -35px;}}
-        @keyframes glow {0%,38% {opacity:.23;} 65% {opacity:1;} 85% {opacity:.6;}}
+        .prism-depth::before {transition:opacity 1.6s;}
+        .planes,.glints {animation:float 21s ease-in-out infinite alternate;}
+        .glints {animation-name:float,shine;animation-duration:21s,7s;}
+        .flakes {animation:drift 14s ease-in-out -5s infinite alternate;}
+        .near {animation:drift 20s ease-in-out -12s infinite alternate-reverse;}
+        .planes,.flakes,.glints {animation-play-state:var(--motion-state,running);}
+        @keyframes float {to {translate:-8px 12px;}}
+        @keyframes drift {from {translate:0 32px;}to {translate:28px -80px;}}
+        @keyframes shine {0%,37% {opacity:.12;}70% {opacity:.74;}}
     }
     @media(max-width:700px) {
-        svg {inset:0 -21%;width:142%;height:100%;}
-        .planes,.spark {animation:none;}
-        .drift use:nth-child(even) {display:none;}
-        .reflection {opacity:.28;}
+        svg {inset:0 -9%;width:118%;height:100%;}
+        .planes,.glints {animation:none;}
+        .near {display:none;}
     }
 </style>

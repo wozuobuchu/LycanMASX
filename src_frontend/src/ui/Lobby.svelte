@@ -101,14 +101,14 @@
         background:#071220;
         border:1px solid #58758b; clip-path:polygon(0 0,100% 0,100% calc(100% - 28px),calc(100% - 28px) 100%,0 100%);
     }
-    .room-card::before {content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(100deg,#02101af7,#07101fb8 30%,transparent 72%);}
+    .room-card::before {content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(100deg,#12232aea,#18252eb0 30%,transparent 72%);}
     .room-card > svg {position:absolute; z-index:-1; width:100%; height:100%; pointer-events:none;}
     .room-copy {position:relative; display:grid; gap:10px; padding:0; text-shadow:0 2px 5px #001122;}
     .room-copy h2 {font-weight:700; font-size:clamp(26px,3vw,40px);}
     .room-copy p {margin:0; color:var(--ink); font-size:14px;}
     .room-copy small {font:600 11px var(--latin); letter-spacing:.3em; color:var(--accent);}
     .room-copy button {margin-top:10px; min-width:min(185px,100%); letter-spacing:.15em;}
-    .directory {background:linear-gradient(110deg,#112434db,#09141ffe); border-top:1px solid var(--control-line);}
+    .directory {background:var(--glass); border-top:1px solid var(--control-line);}
     .game-bar h2 {font-size:22px; border-left:4px solid var(--accent); padding-left:12px; font-weight:700;}
     .game-bar select {width:auto; font-size:14px;}
     .room-line button,.game-bar button {min-height:44px;}

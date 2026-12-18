@@ -36,12 +36,14 @@
             });
             Promise.all(upgrades).then(() => { if (active) ready = true; }, () => {});
         }
-        // A return may already be animating when idle callbacks run.
-        const upgrade = () => {
-            const scale = stage.querySelector('.camera')?.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'scale');
-            if (scale) void scale.finished.then(() => { if (active) enhance(); }, () => {});
+        // On a quick reversal, cached upgrades could otherwise replace both
+        // textures while their reflections are still returning.
+        function upgrade() {
+            const fade = stage.querySelector('.shards')?.getAnimations()
+                .find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity');
+            if (fade) void fade.finished.then(() => { if (active) enhance(); }, () => {});
             else enhance();
-        };
+        }
         const idle = window.requestIdleCallback?.(upgrade, {timeout:1800});
         const timer = idle === undefined ? window.setTimeout(upgrade, 360) : undefined;
         return () => {
@@ -90,7 +92,7 @@
 </script>
 <svelte:document onvisibilitychange={() => visible = !document.hidden}/>
 <div class="mirror" class:entering class:covered aria-hidden="true" bind:this={stage}>
-    <div class="glass"><div class="pan"><div class="camera">
+    <div class="glass"><div class="pan">
       <svg class="mirror-motion" viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
           <linearGradient id="{uid}-night" x2=".95" y2=".23"><stop stop-color="#2a0d1c"/><stop offset=".28" stop-color="#8b2446"/><stop offset=".47" stop-color="#0b1020"/><stop offset=".62" stop-color="#0b1b2b"/><stop offset=".84" stop-color="#216584"/><stop offset="1" stop-color="#051127"/></linearGradient>
@@ -121,7 +123,7 @@
           <path id="{uid}-glint" d="M-86 0L-5-1.5 0-14 4-1.5 86 0 4 1 0 14-3 1Z" fill="#f3ffff"/>
         </defs>
         <use class="portrait-layer" href="#{uid}-cast"/>
-        <g class="shards">
+        <g class="facets">
           <path fill="url(#{uid}-wine)" d="M0 0H197L60 140 0 278ZM0 341L308 255 133 367 0 513ZM435 0H576L394 180 347 273ZM0 530L321 331 205 554 0 607Z"/>
           <path fill="url(#{uid}-cold)" opacity=".63" d="M1200 0H1093L1142 98 1200 122ZM1200 271L1041 262 1123 315 1200 434ZM652 276L876 19 820 184ZM808 310L1200 506V620H1112Z"/>
           <g clip-path="url(#{uid}-left)" opacity=".48">
@@ -132,11 +134,11 @@
           </g>
           <path class="facet" fill="url(#{uid}-metal)" d="M14 429L201 336 69 420ZM420 48L539 -5 374 229ZM1200 180L1142 98 1200 122ZM1088 438L1200 490V540Z"/>
         </g>
-        <g style="mix-blend-mode:screen"><ellipse cx="425" cy="257" rx="289" ry="352" fill="url(#{uid}-red)" opacity=".66"/><ellipse cx="834" cy="213" rx="280" ry="344" fill="url(#{uid}-blue)" opacity=".48"/></g>
+        <g opacity=".38"><ellipse cx="425" cy="257" rx="289" ry="352" fill="url(#{uid}-red)" opacity=".66"/><ellipse cx="834" cy="213" rx="280" ry="344" fill="url(#{uid}-blue)" opacity=".48"/></g>
         <path d="M532-4H869L729 244 965 620H241L473 232Z" fill="#090d1c" opacity=".94"/>
         <path d="M507-1L384 344 671 57 586 0ZM917-2H666L472 287 679 444Z" fill="#080b17"/>
         <path d="M445 58H800L726 359H428Z" class="mesh" fill="url(#{uid}-grid)"/>
-        <g class="shards">
+        <g class="facets">
           <path d="M354 416L544 82 512 231ZM513 135L651-9H709L476 257Z" fill="#381329"/>
           <path d="M616 241L881-13 792 130 833 126Z" fill="url(#{uid}-cold)"/>
           <path d="M676 216L799 118 769 191ZM724 266L880 154 765 292Z" fill="#425f83" opacity=".45"/>
@@ -159,7 +161,7 @@
         <g class="shards"><path class="chase" d="M0 513L133 367 308 255M354 416L544 82 512 231M652 276L876 19 820 184M1200 434L1123 315 1041 262" fill="none" stroke="#fff6f6" stroke-width="2.2" pathLength="1" opacity="0"/></g>
         <rect width="1200" height="620" fill="url(#{uid}-fade)"/>
         <rect width="1200" height="620" fill="url(#{uid}-shade)"/>
-        <g class="flare" style="mix-blend-mode:screen"><g class="glints">
+        <g class="flare"><g class="glints">
           <ellipse cx="354" cy="299" rx="222" ry="80" fill="url(#{uid}-red)"/>
           <ellipse cx="844" cy="283" rx="234" ry="90" fill="url(#{uid}-blue)" opacity=".78"/>
           <use href="#{uid}-glint" transform="translate(354 299) rotate(-16) scale(.91 .72)"/>
@@ -170,7 +172,7 @@
           <path d="M1100 402L1187 426 1158 452ZM972 488L921 447 987 466ZM1005 62L1081 26 1060 63Z" fill="url(#{uid}-metal)" stroke="#92edff"/>
         </g></g>
       </svg>
-    </div></div></div>
+    </div></div>
     <ShardParticles/>
 </div>
 
@@ -178,7 +180,7 @@
     .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; isolation:isolate; contain:paint; }
     .covered { --motion-state:paused; }
     .glass { position:absolute; inset:-10px; }
-    .pan, .camera {width:100%; height:100%; transform-origin:50% 46%; isolation:isolate;}
+    .pan {width:100%;height:100%;}
     svg { display:block; width:100%; height:100%; }
     .mirror .glass { max-height:55vw; mask-image:linear-gradient(#000 86%,transparent); min-height:39vw; }
     .mirror::after {
@@ -193,19 +195,17 @@
         .mirror .glass { inset:max(54px,8%) -1% auto; height:53vw; max-height:none; mask-image:linear-gradient(transparent,#000 12%,#000 80%,transparent); }
     }
     @media(prefers-reduced-motion:no-preference) {
-        /* Identical timing on every layer keeps CSS reversals in sync, even halfway through. */
-        .camera, .shards, .flare {
+        /* Keep the cast at a constant raster size. Only the specular light
+           and loose shards recede when the login form comes forward. */
+        .pan {translate:var(--pan-x,0px) var(--pan-y,0px);}
+        .shards,.facets,.flare {
+            transform-origin:50% 46%;
+            translate:calc(-1.7 * var(--pan-x,0px)) calc(-1.6 * var(--pan-y,0px));
             transition:scale var(--journey), opacity var(--journey);
         }
-        .pan {translate:var(--pan-x,0px) var(--pan-y,0px);}
-        .camera {scale:1;will-change:transform;}
-        .entering .camera {scale:1.12;}
-        .shards, .flare {
-            transform-origin:50% 46%; scale:1;
-            translate:calc(-1.7 * var(--pan-x,0px)) calc(-1.6 * var(--pan-y,0px));
-        }
-        .entering .shards {scale:1.55; opacity:0;}
-        .entering .flare {scale:1.24; opacity:.32;}
+        .entering .facets {scale:1.035;opacity:.68;}
+        .entering .shards {scale:1.09; opacity:0;}
+        .entering .flare {scale:1.05; opacity:.42;}
         .mesh {animation:mesh 14s ease-in-out infinite alternate;}
         .glints { animation:shine 5s ease-in-out infinite alternate; }
         .spray { animation:shimmer 6s ease-in-out infinite alternate; }

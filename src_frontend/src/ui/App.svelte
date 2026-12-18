@@ -157,9 +157,8 @@
             <p class="game-notice" role="alert">复盘页面加载失败，请刷新重试。</p>
         {/await}
     {:else if !session.online}
-        {#if onCover}
-            <Cover enter={() => showLogin(true)}/>
-        {:else}
+        <Cover active={onCover} enter={() => showLogin(true)}/>
+        {#if !onCover}
             <Login {session} back={() => showLogin(false)}/>
         {/if}
     {:else if session.bound !== null}

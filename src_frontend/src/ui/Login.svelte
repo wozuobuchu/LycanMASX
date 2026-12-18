@@ -83,8 +83,8 @@
 <style>
     .login-title {display:flex; align-items:center; justify-content:space-between; gap:4px;}
     .login-card {
-        width:min(100%,432px); margin:auto; padding:clamp(16px,3vw,32px); border-block:1px solid #6894a5;
-        background:linear-gradient(115deg,#182936ec,#0b141eea 38%,#08131dfa),var(--dots);
+        width:min(100%,432px); margin:auto; padding:clamp(16px,3vw,32px); border-block:1px solid var(--control-line);
+        background:var(--veil),linear-gradient(115deg,#26363eeb,#101924ed 55%,#111e27e6);
         box-shadow:0 14px 50px #0005; position:relative;
     }
     .login-card::before, .login-card::after {content:''; position:absolute; inset:-1px auto auto 0; width:52px; height:3px; background:var(--accent);}
