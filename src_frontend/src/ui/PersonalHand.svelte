@@ -28,7 +28,7 @@
         {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
         {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
     <div class="identity-copy">
-    <SectionTitle title={hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'} english={hand ? 'ROLE' : 'TABLE'} level="h3"/>
+    <SectionTitle title={hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'} english={hand ? 'CHARACTER' : 'TABLE'} level="h3"/>
     <small>{hand ? seatName(hand.seat)+'席　'+(factions[String(hand.faction)] ?? hand.faction)+'阵营' : pair.self.seat===null ? '当前在观战席' : seatName(pair.self.seat)+'席'}</small>
     {#if hand?.dealt_role && hand.dealt_role!==hand.role}<small>初始身份　{roleName(hand.dealt_role)}</small>{/if}
     </div>

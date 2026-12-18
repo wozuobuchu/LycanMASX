@@ -139,13 +139,6 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 .catalog-detail .detail-head h2 { margin-inline-end: auto; font-size: clamp(26px, 5vw, 34px); }
 .catalog-detail .detail-body { --detail-padding: clamp(16px, 4vw, 28px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--detail-padding); }
 .catalog-detail .detail-body:focus-visible { outline-offset: -3px; }
-@media (width > 580px) {
-    .role-detail .detail-body:has(> .detail-intro) {
-        container-type: size; height: 360px; padding: 0;
-        margin: min(var(--detail-padding), 4dvh) var(--detail-padding);
-        scrollbar-gutter: stable;
-    }
-}
 .shell {
     width: auto;
     margin-block: var(--content-top) 40px;
@@ -385,7 +378,7 @@ summary:focus-visible, .ai-tabs button:focus-visible, .manager .profile:focus-vi
 .live-table .settings-dialog header {
     padding:7px 14px 7px 20px; border-bottom:1px solid #578196; background:linear-gradient(117deg,#122d4099,transparent),var(--dots);
 }
-.settings-dialog header h2,.deck-dialog h2,.catalog-detail:not(.gallery) h2 {
+.settings-dialog header h2,.deck-dialog>header h2,.catalog-detail:not(.gallery) h2 {
     font-weight:750; padding-left:12px; border-left:4px solid var(--accent);
 }
 .catalog-detail:not(.gallery) .detail-head {background:linear-gradient(110deg,#17334a99,transparent),var(--dots);}

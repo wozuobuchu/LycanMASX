@@ -599,7 +599,12 @@ test('public deck shows every card and the active rules to players and spectator
         if (page === spectator) await seer.tap();
         else await seer.press('Enter');
         const detail = page.getByRole('dialog',{name:'预言家',exact:true});
-        await detail.locator('.role-art').waitFor();
+        await detail.locator('.stage-art').waitFor();
+        await detail.getByText('CHARACTER',{exact:true}).waitFor();
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await detail.locator('.navigator').count(),0);
+        await detail.getByText(/预言家 · 第 1 张/).waitFor();
         assert.equal(await detail.getByTitle('初始阵营').innerText(),'好人阵营');
         assert.equal(await detail.locator('.ability').innerText(),roles.seer.summary);
         assert.equal(await detail.locator('dd').innerText(),skills.inspect_alignment.effect);
@@ -1310,6 +1315,15 @@ test('sixteen members use the responsive table, private channels and role-specif
     await knowledge.locator('summary').click();
     assert.ok(await knowledge.evaluate(el=>el.open));
     assert.match(await knowledge.locator('summary').innerText(),/已知狼人 1 席/);
+    await knowledge.locator('.fold-body').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    const alignment=await knowledge.evaluate(el=>{
+        const toggle=el.querySelector('summary').getBoundingClientRect();
+        const sheet=el.querySelector('.fold-body').getBoundingClientRect();
+        const action=el.closest('.player-dock').querySelector('.turn-slot,.dock-rest').getBoundingClientRect();
+        return [toggle.top-sheet.bottom,Math.abs(toggle.bottom-action.bottom)];
+    });
+    assert.ok(alignment[0]>=0 && alignment[0]<=8 && alignment[1]<=2,'sheet anchored at toggle, both cards aligned: '+alignment);
+    assert.equal(await reader.getByText('等待下一次行动').count(),0);
     await knowledge.locator('.fold-body').press('Escape');
     assert.equal(await knowledge.evaluate(el=>el.open),false);
     assert.ok(await knowledge.locator('summary').evaluate(el=>el===document.activeElement));

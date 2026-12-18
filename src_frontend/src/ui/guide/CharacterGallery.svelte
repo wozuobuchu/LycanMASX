@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick, untrack } from 'svelte';
+    import { tick, untrack, type Snippet } from 'svelte';
     import { roles, type RoleId } from '../../data/catalog';
     import RoleDetail from '../RoleDetail.svelte';
     import SectionTitle from '../components/SectionTitle.svelte';
@@ -8,7 +8,7 @@
     import CharacterStage from './CharacterStage.svelte';
     import { roleTone } from './palette';
 
-    let { start, onclose }: {start: RoleId; onclose: () => void} = $props();
+    let { start, onclose, card }: {start: RoleId; onclose: () => void; card?: Snippet} = $props();
     const keys = Object.keys(roles) as RoleId[];
     let role = $state<RoleId>(untrack(() => start));
     let direction = $state(-1);
@@ -37,13 +37,14 @@
     }
     function keydown(e: KeyboardEvent) {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+        if (card && e.key !== 'Tab') return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             step(e.key === 'ArrowLeft' ? -1 : 1);
         }
         if (e.key === 'Tab') {
             const first = dialog.querySelector('button');
-            const last = dialog.querySelector<HTMLButtonElement>('.thumb[aria-current]');
+            const last = card ? dialog.querySelector<HTMLButtonElement>('.lock-toggle') ?? copy : dialog.querySelector<HTMLButtonElement>('.thumb[aria-current]');
             if (e.shiftKey && document.activeElement === first) {
                 e.preventDefault();
                 last?.focus();
@@ -56,13 +57,13 @@
     function swipe(end:Touch){
         const from = touch;
         touch = undefined;
-        if (!from || from.identifier !== end.identifier) return;
+        if (card || !from || from.identifier !== end.identifier) return;
         const dx = end.clientX - from.clientX;
         if (Math.abs(dx) > Math.max(54, 2*Math.abs(end.clientY-from.clientY))) step(dx > 0 ? -1 : 1);
     }
 </script>
 
-<dialog class="catalog-detail gallery" closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
+<dialog class="catalog-detail gallery" class:single={!!card} closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
     bind:this={dialog} onkeydown={keydown} onclose={() => {if (!dialog.open) onclose();}}>
     <ArchiveScene view="gallery"/>
     <header>
@@ -74,12 +75,14 @@
         ontouchstart={e => touch=e.touches.length === 1 ? e.touches[0] : undefined} ontouchend={e => swipe(e.changedTouches[0])}>
         <CharacterStage {role}/>
         <div class="lore" aria-live="polite">
-            <RoleDetail {role} gallery/>
+            <RoleDetail {role}/>
         </div>
     </section>
-    <div class="navigator">
-        <CharacterNavigator {keys} {role} {choose} {step}/>
-    </div>
+    {#if card}
+        <footer>{@render card()}</footer>
+    {:else}
+        <div class="navigator"><CharacterNavigator {keys} {role} {choose} {step}/></div>
+    {/if}
 </dialog>
 
 <style>
@@ -97,6 +100,8 @@
         background:radial-gradient(ellipse at 26% 0,#beeaff08,transparent 66%),linear-gradient(95deg,#040c13ec,#061018ee);
     }
     header {margin-left:49%; padding:26px 0 16px var(--side); display:flex; align-items:start; justify-content:space-between; gap:8px;}
+    dialog.gallery button.close {background:#bbe0ec0b;border:0;color:var(--accent);padding:0;}
+    dialog.gallery button.close:hover {background:var(--item-selected);}
     button.close {width:64px; height:64px; margin-top:-24px;}
     .close:focus-visible {outline-offset:-4px;}
     .close::before {content:''; width:25px; border-top:3px solid currentColor; transform:skew(-26deg);}
@@ -121,6 +126,12 @@
         .navigator {width:auto; right:10px; left:10px;}
         .lore { padding-block:12px; background:#050e17ec; position:relative; }
     }
+    dialog.gallery.single {--bottom:8px;}
+    footer {
+        display:flex;align-items:center;justify-content:space-between;gap:6px;
+        margin-left:49%;padding:10px var(--side);background:var(--veil);flex:none;
+    }
+    @media(max-width:700px) {footer {margin:0;}}
     @media(prefers-reduced-motion:no-preference) {
         header :global(.section-title) { animation:arrive .24s ease-out; }
         @keyframes arrive { from {opacity:.15; translate:var(--arrival) 0;} }

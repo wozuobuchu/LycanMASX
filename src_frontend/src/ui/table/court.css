@@ -174,12 +174,13 @@
 .player-dock .fold-body {max-height:120px;overflow:auto;}
 .player-dock .personal-sheet {
     display:grid; grid-template-columns:clamp(102px,14cqw,161px) minmax(0,1fr); gap:6px 14px; align-items:center;
-    padding:8px 12px 8px 0; background:linear-gradient(106deg,color-mix(in srgb,var(--tint) 14%,#101928),#091524 68%),var(--dots);
+    padding:8px 12px 8px 0; background:linear-gradient(106deg,color-mix(in srgb,var(--tint,var(--accent)) 15%,transparent),transparent 72%),var(--glass);
     border-top-color:var(--tint); min-height:122px;
 }
 .player-dock .personal-sheet>h2 {display:none;}
 .identity-copy {--title-size:21px; min-width:0;}
 .identity-copy .section-title {padding:2px 9px;}
+.identity-copy .section-title h3 {font-size:var(--title-size);margin:0;}
 .identity-copy small {color:#bdd4dc;}
 .identity-copy>small {display:block; margin:4px 0 0 19px;}
 .personal-column .personal-art {grid-column:1;grid-row:1/3; width:100%; max-width:164px; min-height:106px; margin:0; }
@@ -277,7 +278,7 @@
     linear-gradient(42deg,transparent 54%,#544550 54.5%,transparent 55%);}
 .seat-wrap .seat.speaking .facet {background:linear-gradient(105deg,#67ffdf33,transparent 46%);}
 .seat-wrap .seat.selected .facet {border-block:2px solid var(--glow);}
-.player-dock.acting .turn-card {background:radial-gradient(ellipse at 92% 110%,#1f475b,transparent 61%),linear-gradient(112deg,#12344a,#091523),var(--dots);}
+.player-dock.acting .turn-card {background:linear-gradient(118deg,#c2e4e318,transparent 42% 72%,#e6e6e708 72.1%),var(--glass);}
 .player-dock .turn-card #turn-content>small {color:#add7e8;}
 
 @container table (width < 900px) {
