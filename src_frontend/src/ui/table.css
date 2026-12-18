@@ -1,10 +1,13 @@
 /* The table keeps the same margins with either tool layer open. */
-.shell:has(.live-table) { margin:16px max(var(--gutter),calc((100% - 1600px)/2)) 32px; }
+.shell:has(.live-table) { margin:12px max(var(--gutter),calc((100% - 1600px)/2)) 16px; }
+@media(min-width:950px) {
+    .shell:has(.live-table) {margin-inline:max(46px,calc((100% - 1600px)/2));}
+}
 .live-table :is(.icon-button,.member-more) { width:44px; height:44px; padding:0; flex:none; }
 .table-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
 .table-heading h1 { font-size:clamp(24px,2.35vw,34px); margin-bottom:7px; font-weight:800; padding-left:14px; border-left:4px solid var(--accent); }
 .heading-tools,.drawer-tools,.room-controls,.turn-controls,.chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
-.table-columns { display:grid; grid-template-columns:minmax(0,1fr) clamp(252px,24cqw,374px); gap:clamp(10px,1.1vw,20px); align-items:start; }
+.table-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
 .table-center { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .side-sheet,.settings-dialog { color:var(--ink); background:var(--paper); border:1px solid var(--rim); }
 .side-sheet[open]:not(:modal) { position:sticky; top:10px; inset-inline:auto; bottom:auto; padding:0; width:100%; min-width:0; margin:0; max-width:none; max-height:calc(100dvh - 20px); overflow:auto; }
@@ -14,7 +17,7 @@
 .personal-column.side-sheet { background:transparent; border:0; }
 .personal-sheet,.table-fold { min-width:0; background:var(--paper); border:1px solid var(--rim); }
 .personal-column > .table-fold { margin-top:12px; }
-.personal-sheet h2,.members>h2 { display:flex; align-items:center; gap:8px; }
+.personal-sheet h2,.assembly>h2 { display:flex; align-items:center; gap:8px; }
 .personal-art { width:min(100%,112px); margin:17px auto 12px; filter:drop-shadow(0 4px 5px #040b1488); }
 .personal-art img { display:block; width:100%; }
 .live-table small,.submitted,.face { color:var(--muted); font-size:12px; }
@@ -46,8 +49,8 @@
 .room-controls:empty { display:none; }
 .roster-play { display:flex; flex-direction:column; gap:10px; }
 .members { min-width:0; order:2; }
-.members>h2 { justify-content:space-between; margin-bottom:8px; }
-.members>h2 small { font:13px system-ui,sans-serif; }
+.assembly>h2 { justify-content:space-between; margin-bottom:8px; }
+.assembly>h2 small { font:13px system-ui,sans-serif; }
 .watchers { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,142px),1fr)); gap:7px; }
 .seat { min-width:0; position:relative; height:100%; padding:4px 8px 8px; background:var(--paper); border:1px solid #375264; overflow-wrap:anywhere; }
 .seat.vacant { background:linear-gradient(125deg,#10223096,#081420ba); border-style:dashed; }
@@ -182,7 +185,10 @@ dialog::backdrop { background:#030810c9; }
     .table-heading>div:first-child { grid-column:1 / -1; }
     .heading-tools { grid-area:2 / 2; }
     .drawer-tools { grid-area:2 / 1; min-height:44px; }
-    .drawer-tools button { padding:5px; font-size:12px; }
+    .drawer-tools {flex-wrap:nowrap;gap:3px;}
+    .live-table .drawer-tools button {position:relative;white-space:nowrap;gap:3px;padding:4px;font-size:12px;}
+    .drawer-tools b {position:absolute;right:-2px;top:-4px;padding:0 3px;background:var(--pink);color:var(--panel);font-size:10px;}
+    .heading-tools {gap:4px;}
     .watchers { grid-template-columns:repeat(2,minmax(0,1fr)); padding:4px; gap:4px; }
     .seat { padding-inline:4px; }
     .seat-body { gap:3px; }
@@ -215,9 +221,9 @@ dialog::backdrop { background:#030810c9; }
 }
 .live-table .chat-column,.personal-sheet,.table-fold { border-top:2px solid #537688; }
 .personal-sheet { background:linear-gradient(145deg,#182e40,transparent 80%),var(--dots),var(--paper); }
-.personal-sheet h2,.members>h2 { font-weight:700; font-size:18px; letter-spacing:.07em; }
-.personal-sheet h2::before,.members>h2::before {content:''; width:4px; height:16px; background:var(--accent); transform:skew(-12deg);}
-.members>h2 small { margin-left:auto; }
+.personal-sheet h2,.assembly>h2 { font-weight:700; font-size:18px; letter-spacing:.07em; }
+.personal-sheet h2::before,.assembly>h2::before {content:''; width:4px; height:16px; background:var(--accent); transform:skew(-12deg);}
+.assembly>h2 small { margin-left:auto; }
 .personal-art { position:relative; perspective:640px; }
 .personal-art .deal-back { position:absolute; inset:0; width:100%; height:100%; }
 .live-table .personal-tools button {width:100%; justify-content:start; margin-top:4px;}

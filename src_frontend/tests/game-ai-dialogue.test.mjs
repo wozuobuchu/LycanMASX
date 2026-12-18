@@ -3,7 +3,7 @@ import test from 'node:test';
 import {gameServer} from './game-server.mjs';
 import {LISTEN_COOLDOWN_MS} from '../src/ai/budget.ts';
 import {openReleaseBrowser} from './release-browser.mjs';
-import {button,enter,forwardSocket,player} from './room-browser.mjs';
+import {button,enter,forwardSocket,openChat,player} from './room-browser.mjs';
 import {verifyCampaign} from './election-evidence.mjs';
 import {addSeat,botRow,openSeat,finishBoard,hostedRoom,mockDecisions,mockMove,recordedDecisionMetrics,selectDeal,tab,watchRoom} from './hosted-room.mjs';
 
@@ -1713,6 +1713,7 @@ test('a human wolf receives the AI response and the AI casts its own attack with
     });
     const host=await selectDeal(context,origin,server,trace,{spectate:false,sheriff:false,credentials:()=>({provider:'deepseek',key:'fake-room-key'}),accept:roles=>roles.get(0)==='werewolf'});
     for(let i=0;i<10 && !await host.locator('[data-chat-tab="faction"]').count();i++){await server.advance();await delay(100);}
+    await openChat(host);
     await host.locator('[data-chat-tab="faction"]').click();
     await host.getByLabel('发言内容').fill(message);await button(host,'发送发言').click();
     try {await host.locator('.chat-history').getByText('收到你对 2 号的提议，我会独立投刀。',{exact:true}).waitFor();}
@@ -2574,12 +2575,14 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
     }
     await host.locator('.turn-card[data-action="sheriff_candidacy"] [data-accept]').click();
     await host.locator('.turn-card[data-action="end_speech"] [data-accept]').click();
+    await openChat(host);
     for(let n=0;n<30;n++){
         const line=query+' '+n;
         await host.getByLabel('发言内容').fill(line);
         await button(host,'发送发言').click();
         await host.locator('.chat-history').getByText(line,{exact:true}).waitFor();
     }
+    await button(host,'收起聊天').click();
     await button(host,'结束发言').click();
     const first=await firstPage.promise;
     assert.partialDeepStrictEqual(views.map(v=>v.batchesRemaining),[{recall:2,notes:2},{recall:1,notes:1},{recall:1,notes:0}]);

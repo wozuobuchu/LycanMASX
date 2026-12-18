@@ -5,21 +5,19 @@
 .table-heading h1 { margin:0; font-size:clamp(22px,2.1vw,30px); }
 .table-heading.page-heading {margin-bottom:12px;}
 .members {
-    --well:clamp(222px,37cqw,440px);
+    --well:clamp(222px,39cqw,520px);
     position:relative; isolation:isolate; display:grid; order:0; min-width:0;
     grid-template-columns:minmax(0,1fr) var(--well) minmax(0,1fr);
-    padding:0 10px 12px; border-block:1px solid #54768a;
-    background:radial-gradient(ellipse at 50% 48%,#20345170,transparent 66%),linear-gradient(115deg,#07121e56,#07111f66 45%,#06121e63);
+    padding:0 10px 6px; border-block:1px solid var(--hairline);
+    background:linear-gradient(108deg,#d1eeea09,#18272f30 56%,#bfd4da08);
 }
-.members::before {
-    content:''; position:absolute; inset:0; pointer-events:none; z-index:-1; opacity:.42;
-    background:var(--dots);
-    mask-image:linear-gradient(90deg,#0002,#000 36% 64%,#0002);
-}
-.members>h2 { grid-column:1/-1; margin:0; padding:10px 4px 4px; font-size:14px; color:#a7c3d4; }
-.members>h2::before { height:12px; }
-.members>h2::after { content:'LYCANMASX    /    ASSEMBLY'; font:10px var(--latin); color:#88aabf;letter-spacing:.19em; }
-.members>h2 small { margin:0 auto 0 8px; }
+/* Let an open audience sheet cross the dock while keeping the normal
+   playfield below private notices and historical records. */
+.members:has(.spectators[aria-expanded=true]) {z-index:7;}
+.assembly {display:flex;align-items:center;justify-content:space-between;gap:4px;grid-column:1/-1;min-height:44px;}
+.assembly>h2 {margin:0;padding:0 6px; font-size:14px;color:var(--muted);}
+.assembly>h2::before {height:12px;}
+.assembly>h2 small {margin:0 auto 0 4px;}
 .dais {grid-column:2; grid-row:2; align-self:center; min-width:0; padding:12px 5px; position:relative; z-index:1;}
 .roster-list {display:contents;}
 .live-board {position:relative;display:grid; grid-column:1/-1; grid-row:2; grid-template-columns:subgrid; gap:0; padding:10px 0;}
@@ -27,21 +25,20 @@
     min-height:0; padding:6px 5px; overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; overscroll-behavior:contain; }
 
 .east {grid-column:3;}
-.roster-list>h3,.watchers { grid-column:1/-1; }
 .seat-wrap {position:relative; display:grid; min-width:0; container:tile / inline-size;}
 @container table (min-width:900px) {
     .members {
-        --arena:clamp(338px,calc(100dvh - 408px),676px);
-        grid-template-rows:34px var(--arena);
+        --arena:clamp(338px,calc(100dvh - 366px),676px);
+        grid-template-rows:44px var(--arena);
     }
-    .dais {padding-block:0;}
+    .dais {padding-block:0;align-self:start;}
     .members .dais .landscape {width:min(100%,calc(var(--arena) - 104px)); margin:auto;}
     .dais .phase-details {max-height:52px;overflow:auto;}
     .seat-wrap {min-height:104px;}
     .crowded .seat-wrap {min-height:98px;}
 }
 @container court (min-width:860px) {
-    .crowded {--well:clamp(290px,34cqw,414px);}
+    .crowded {--well:clamp(280px,33cqw,504px);}
     .crowded .wing {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
 @container court (min-width:800px) {
@@ -53,7 +50,7 @@
 .dais .phase-panel {border:0; overflow:visible; background:transparent; text-align:center;}
 .dais .landscape {width:100%; aspect-ratio:1; min-height:0; display:grid; place-items:center;}
 .lens {position:absolute; inset:12.7%; isolation:isolate; overflow:hidden; z-index:-2;
-    clip-path:polygon(31% 0,69% 0,91% 12%,100% 35%,100% 65%,88% 90%,67% 100%,33% 100%,12% 90%,0 65%,0 35%,9% 12%);}
+    clip-path:circle(50%);}
 .lens .valley-frame>.valley {mask:none;}
 .dais .landscape::after {inset:12%; border-radius:50%; background:linear-gradient(transparent 25%,#060c1740 38%,#060c17e6 66%,#07101bf5 95%); }
 .phase-copy {position:relative; grid-area:1/1; display:grid; gap:3px; place-items:center; width:82%; padding-top:27%; text-shadow:0 2px 6px #010712,0 0 6px #010712;}
@@ -61,16 +58,28 @@
 .phase-copy small { letter-spacing:.16em; color:#efffff; }
 .phase-copy time {margin:0; gap:6px; font:600 clamp(19px,2.45cqw,29px)/1.08 var(--latin);}
 .dais .phase-strip,.dais .phase-details { border:0; background:none; text-align:center; font-size:13px; color:#bcd2df; padding:4px 8px;justify-content:center; }
-/* The three control slots never depend on ready state, permissions or request duration. */
+/* Reserve one centred strip even when the host is the only spectator. */
 .phase-panel .room-controls:not(:empty) {
-    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:44px;
-    width:min(100%,342px);margin:auto; background:transparent; padding:2px 0;
+    display:grid; grid-template-columns:1fr 1fr 0fr;grid-template-rows:44px;gap:0;
+    width:min(100%,354px);margin:auto; background:var(--glass); padding:0;
+    box-shadow:inset 0 1px var(--hairline);clip-path:var(--cut);
 }
-.phase-panel .room-controls button {position:relative;grid-row:1; grid-column:2; min-width:0; padding:0 1px; font-size:13px;clip-path:var(--cut);}
-.phase-panel button[data-op=spectate] {grid-column:1;}
-.phase-panel button[data-op=start] {grid-column:3;}
+.phase-panel .room-controls:has(button[data-op=start]) {grid-template-columns:1fr 1fr 1fr;}
+.phase-panel .room-controls button {
+    position:relative;grid-row:1;min-width:0;padding:0 2px;font-size:13px;
+    border:0;white-space:nowrap;overflow:hidden;background-color:transparent;
+}
+.phase-panel .room-controls button:only-child {grid-column:1/-1;}
+.phase-panel .room-controls button+button {border-left:1px solid var(--hairline);}
+.phase-panel .room-controls button[data-op=start] {grid-column:3;}
+.phase-panel .room-controls button[data-op=start]:only-child {grid-column:1/-1;}
+@media(prefers-reduced-motion:no-preference) {
+    .phase-panel .room-controls:not(:empty) {transition:grid-template-columns .31s ease-out;}
+    .phase-panel .room-controls button[data-op=start] {animation:offer .27s ease-out;}
+    @keyframes offer {from {opacity:0;}}
+}
 .phase-panel .room-controls button[aria-busy=true]::before {position:absolute;bottom:3px; width:7px; height:7px;}
-.room-controls>small {grid-column:1/-1; text-align:center;letter-spacing:.18em;}
+.room-controls>small {grid-column:1/-1;align-self:center; text-align:center;letter-spacing:.18em;}
 .phase-strip:has(.ready-count) {anchor-name:--requirements;flex-wrap:nowrap;}
 .phase-strip .ready-count {font-variant-numeric:tabular-nums;}
 .ready-count b {display:inline-block;min-width:51px;color:var(--accent);text-align:right;}
@@ -92,23 +101,29 @@
 .phase-panel .room-controls button:focus-visible {outline-offset:-5px;outline-color:currentColor;}
 /* Facets are drawn on their own sheet. The full seat remains a hit target. */
 .seat-wrap .seat {
-    --glow:#648da9; --skin:#122335; --slope:polygon(0 0,calc(100% - 17px) 0,100% 17px,100% 100%,13px 100%,0 calc(100% - 13px));
+    --glow:#aecacc; --skin:#2a3d43b8; --slope:polygon(0 0,calc(100% - 17px) 0,100% 17px,100% 100%,13px 100%,0 calc(100% - 13px));
     height:auto; border:0; padding:4px 12px 8px; isolation:isolate; background:transparent; box-shadow:none;
 }
 .east .seat {--slope:polygon(17px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 17px);}
 .seat-wrap .seat::before,.seat-wrap .seat::after {
     content:'';position:absolute; inset:0; z-index:-2; width:auto; height:auto; clip-path:var(--slope);
-    background:linear-gradient(110deg,var(--glow),#304659 58%,var(--glow));pointer-events:none;
+    background:linear-gradient(112deg,var(--glow),#acc9cb12 24%,transparent 58%,var(--glow));pointer-events:none;
+    /* The interior is clear so the facets behind the seats remain visible. */
+    padding:1px;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
 }
-.seat-wrap .seat::after {inset:1px; z-index:-1; background:linear-gradient(118deg,#86daff16 0 18%,transparent 18.2% 76%,#a2dfff0b 76.2%),
-    linear-gradient(113deg,var(--skin),#09121ef5 96%);}
-.seat-wrap .own {--glow:#ffb1c8; --skin:#352132;}
-.seat-wrap .eligible {--glow:#82dbef; --skin:#143149;}
-.seat-wrap .speaking {--glow:#86ffdf;--skin:#123f3f;}
-.seat-wrap .selected {--glow:#f4ffff;--skin:#14607a;}
-.seat-wrap .selected::after {inset:3px;}
-.seat-wrap .out {--glow:#655966;--skin:#1c1922;}
-.seat-wrap .vacant {--glow:#35495c;--skin:#0a1621;}
+.seat-wrap .seat::after {
+    inset:0; z-index:-1;mask:none;padding:0;
+    background:linear-gradient(114deg,#d5edec12 0 18%,transparent 18.3% 76%,#e6f5f509 76.3%),
+        linear-gradient(106deg,var(--skin),#0e1e27a3 89%);
+}
+.seat-wrap .own {--glow:var(--pink); --skin:#6d4255b0;}
+.seat-wrap .eligible {--glow:#c2e8e6; --skin:#38535ce0;}
+.seat-wrap .speaking {--glow:#b3f7dd;--skin:#25554db8;}
+.seat-wrap .selected {--glow:#fff;--skin:#48696fed;}
+.seat-wrap .selected::before {padding:2px;}
+.seat-wrap .out {--glow:#ad9ca8;--skin:#27252e8a;}
+.seat-wrap .vacant {--glow:#a8bfc397;--skin:#1a2a3280;}
+.seat-wrap .seat:has(.seat-hit:hover)::after {background:linear-gradient(105deg,#78969960,#152931a1);}
 .seat-wrap .seat-head>b {background:none; padding:0; color:color-mix(in srgb,var(--glow) 52%,#fff); font:700 17px var(--latin);}
 /* Reserve the occupied header and avatar even before anyone sits down. */
 .seat-wrap .seat-head {gap:4px; min-height:38px;}
@@ -119,10 +134,10 @@
 .live-table .seat .member-more::after {content:""; position:absolute; inset:7px 5px; z-index:-1;clip-path:var(--cut);}
 .live-table .seat .member-more:enabled:hover::after {background:#83d6fb24;}
 .live-table .seat .member-more:focus-visible {outline-offset:-6px;}
-.live-table .watcher {background:linear-gradient(122deg,#163044,#0a1520);padding-inline:9px;}
+.live-table .watcher {background:var(--glass);padding-inline:9px;}
 .seat-wrap .seat-person {flex:1;min-width:0;}
 .seat-person strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.seat-wrap :is(.vacant,.out) .seat-head>b {color:#99b5c5;}
+.seat-wrap :is(.vacant,.out) .seat-head>b {color:#c0d4d6;}
 .seat-wrap .seat .seat-person {padding-right:0;}
 .seat-wrap .seat .animal {width:36px;height:36px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);}
 .seat-wrap .seat .face {margin-top:5px;color:#a7bece;padding-right:26px;}
@@ -186,7 +201,7 @@
 @container table (width < 900px) {
     .table-heading>div:first-child {gap:4px 9px;}
     .members {display:flex;flex-direction:column; padding:0; min-height:0; border:0; background:transparent;}
-    .members>h2 {order:1; margin:0; padding-block:6px;}
+    .assembly {order:1;flex:none;}
     .roster-list {display:block;order:2;min-height:0;overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable;}
     .dais {order:0; width:100%; padding:0;}
     .dais .landscape {aspect-ratio:auto; display:grid;min-height:clamp(94px,16dvh,162px); overflow:hidden; place-items:center start; border-block:1px solid #608399;}
@@ -220,7 +235,7 @@
         .roster-play .dais .landscape .phase-copy {padding:2px 8px;}
         .roster-play .dais .phase-copy h2 {display:inline-block; font-size:16px; margin:0 4px;}
 
-        .members>h2 {padding-block:2px;}
+        .assembly>h2 {padding-block:2px;}
         .turn-card {padding:4px 7px;}
         .turn-title {display:inline; font-size:16px; margin:0 0 0 8px;}
         .turn-card p {font-size:12px;}
@@ -233,7 +248,6 @@
 }
 @container table (width < 530px) {
     .live-board {grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:4px;}
-    .members>h2::after {display:none;}
     .seat-wrap .seat {padding-block:3px 6px;}
     .seat-wrap .face {margin-top:2px;}
     .dais .astrolabe {height:115%; inset:-7% 5% auto auto;}

@@ -4,16 +4,48 @@
     position:absolute; top:0; height:var(--ribbon); width:min(68%,630px);
     inset-inline:0; margin-inline:auto; z-index:5;
 }
-.members>.judge-slot:has(.bulletin)~h2::after {visibility:hidden;}
-.live-table .chat-column[open]:not(:modal) {
-    background:linear-gradient(150deg,#132c40db,#08131ec9 54%,#0c192add);
-    box-shadow:0 14px 38px #0003; border-color:#7293ac66; border-top-color:#8ad8eb;
-    animation:slide-glass .24s ease-out;
+/* The chat tab never sizes the court. Anchoring the composer at the bottom
+   keeps the send button under the pointer as the editor grows. */
+.live-table .chat-return {
+    position:fixed; z-index:9; inset:42% 0 auto auto; width:44px; min-height:118px;
+    display:flex; flex-direction:column; gap:7px; padding:12px 0;
+    background:linear-gradient(121deg,#506268eb,#22333bd9 54%,#263941e8);
+    border:0; border-left:2px solid var(--accent);
+    clip-path:polygon(0 10%,100% 0,100% 100%,0 90%);
 }
-.chat-return {position:sticky;top:12px;justify-self:end;clip-path:var(--cut);}
-.chat-return b {color:var(--accent);}
-.chat-heading .fold-chevron {font:17px var(--latin);color:#abd5e8;}
-.chat-tabs button[aria-pressed=true] {background:linear-gradient(transparent,#62e1fc15);}
+.chat-return b {font:600 12px var(--latin);color:var(--pink);}
+.live-table .chat-column[open]:not(:modal) {
+    position:fixed; inset:auto max(14px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) auto;
+    z-index:10; width:clamp(348px,27vw,450px); height:min(75dvh,770px);
+    box-shadow:0 14px 48px #040d154d; border-color:var(--hairline); border-top-color:var(--accent);
+}
+.live-table .chat-column[open] {
+    background:linear-gradient(124deg,#34494eea,#12232af5 54%,#202d37f7);
+    overflow:hidden;
+}
+.chat-column:not(:modal) .chat-shell {height:100%;}
+.chat-column .chat-heading {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding-bottom:6px;}
+.chat-column .chat-heading .icon-button {position:static; margin:0; background:transparent; border:0;}
+.chat-column .chat-heading .pin[aria-pressed=true] {background:var(--item-selected);color:var(--accent);}
+.chat-heading .fold-chevron {font:17px var(--latin);color:var(--accent);}
+.chat-heading .chat-tabs button {position:relative;min-width:72px;background:transparent;border:0;color:var(--muted);}
+.chat-heading .chat-tabs button[aria-pressed=true] {color:var(--ink);background:var(--veil);box-shadow:inset 0 -2px var(--accent);}
+.chat-column .composer {flex:none;}
+.chat-column .composer textarea {
+    display:block; background:#08191f85;resize:none;height:3.75em;
+    max-height:clamp(52px,21dvh,154px);padding:9px 10px;outline-offset:-2px;
+}
+.chat-column .composer textarea:focus {height:8em;background:#102128de;}
+@media(prefers-reduced-motion:no-preference) {
+    .live-table .chat-column[open]:not(:modal) {animation:slide-glass .24s ease-out;}
+    .chat-column .composer textarea {transition:height .21s ease-out;}
+}
+@media(max-height:520px) {
+    .live-table .chat-column[open]:not(:modal) {height:90dvh;}
+    .chat-column .chat-shell {padding:5px 9px;}
+    .chat-column .composer {margin-top:3px;gap:2px;}
+    .chat-column .composer textarea:focus {height:5em;}
+}
 .chat-history li.judge {background:linear-gradient(100deg,#47383170,transparent);border-left:1px solid #ffcc9d;}
 .private-label {font-size:12px;letter-spacing:.1em;color:#ffbad3;}
 .dock-rest {display:flex;align-items:center;justify-content:center;gap:10px;height:100%;color:#9dbcc9;letter-spacing:.16em;font-size:13px;}
@@ -38,10 +70,10 @@
 }
 @container table (min-width:900px) {
     .members:has(.live-phase,[data-scene=result]) {
-        --arena:clamp(294px,calc(100dvh - 454px),640px);
-        grid-template-rows:var(--ribbon) var(--arena);
+        --arena:clamp(294px,calc(100dvh - 412px),640px);
+        grid-template-rows:44px var(--arena);
     }
-    .members>h2 {align-self:start;}
+    .members>.judge-slot {top:-8px;height:min(62px,var(--ribbon));}
     .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 78px));}
     .live-phase .phase-strip,.live-phase .phase-details {
         max-height:38px;overflow:auto;line-height:16px;padding:2px 4px;scrollbar-width:thin;
@@ -109,11 +141,11 @@
         font-size:12px;line-height:16px;height:24px;vertical-align:top;scrollbar-width:thin;
     }
     .live-phase .phase-strip {justify-content:flex-start;}
-    .members:has(.live-phase)>h2 {height:var(--ribbon);flex:none;}
+    .members:has(.live-phase)>.assembly {height:var(--ribbon);flex:none;}
     .members:has(.live-phase)>.judge-slot,.personal-notice {
         top:var(--dial-size);width:min(100%,520px);height:var(--ribbon);inset-inline:0;margin-inline:auto;
     }
-    .members:has(.live-phase)>.judge-slot:has(.bulletin)~h2,.roster-play:has(.personal-notice) .members>h2 {visibility:hidden;}
+    .members:has(.live-phase)>.judge-slot:has(.bulletin)~.assembly,.roster-play:has(.personal-notice) .members>.assembly {visibility:hidden;}
     .members:has([data-scene=result])>.judge-slot {width:100%;top:0;}
     .members:has([data-scene=result]) {padding-top:var(--ribbon);}
     .roster-play .player-dock {position:static;}
@@ -142,8 +174,9 @@
         .player-dock,.player-dock.acting {--dock-height:144px;}
         .members {--arena:clamp(246px,calc(100dvh - 300px),360px);}
         .members:has(.live-phase) {--arena:max(192px,calc(100dvh - 332px));}
-        .members .dais .landscape {width:min(100%,calc(var(--arena) - 72px));}
-        .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 38px));}
+        .members .dais .landscape {width:min(100%,calc(var(--arena) - 102px));}
+        .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 44px));}
+        .members .live-phase :is(.phase-strip,.phase-details) {max-height:22px;}
         .members .phase-copy {width:100%;gap:1px;padding-top:14%;}
         .members .phase-copy h2 {font-size:16px;}
         .members .phase-copy time {font-size:17px;}
@@ -155,7 +188,6 @@
         .personal-column .identity-copy {--title-size:16px;}
         .personal-column .identity-copy>small {font-size:11px;}
         .personal-column .fold-body,.personal-notice {max-height:64px;bottom:100%;}
-        .chat-column .chat-shell {height:calc(100dvh - 117px);}
     }
 }
 

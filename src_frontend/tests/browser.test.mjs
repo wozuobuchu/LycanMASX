@@ -428,6 +428,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             if(width<=700)await guide.locator('#tool-handle').click();
             await tool.click();
             await card.scrollIntoViewIfNeeded();
+            // Measure the dock after its opening slide, before opening the detail.
+            await guide.locator('#tool-rail').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
             const panelLayout = await geometry();
             await card.click();
             await detail.waitFor();

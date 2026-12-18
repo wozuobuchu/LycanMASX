@@ -7,7 +7,7 @@
     import { judgeEvent, periodOf, type Period } from './judge-events';
     import type { Session } from './session.svelte';
     import GameGlyph from './GameGlyph.svelte';
-    let {session,pair,expired,visible,onClose,compact,unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;onClose?:()=>void;unread?:number}=$props();
+    let {session,pair,expired,visible,onClose,compact,pinned=$bindable(false),unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;onClose?:()=>void;pinned?:boolean;unread?:number}=$props();
     let selected=$state('main'), drafts=$state<Record<string,string>>({}), seen=$state<Record<string,string>>({});
     let box:HTMLOListElement, input:HTMLTextAreaElement, strip:HTMLElement;
     let atBottom=$state(true);
@@ -61,9 +61,17 @@
         atBottom=box.scrollHeight-readingOffset-box.clientHeight<30;
     }
     $effect(()=>{
-        if(visible) void tick().then(()=>{
+        if (!visible) return;
+        // Growing the composer shrinks the reading viewport without changing
+        // the message list. Follow the tail only if it was already in view.
+        const resize = new ResizeObserver(()=>{
+            if (box.clientHeight && atBottom) bottom();
+        });
+        resize.observe(box);
+        void tick().then(()=>{
             if(box && visible && !atBottom) box.scrollTop=readingOffset;
         });
+        return ()=>resize.disconnect();
     });
     $effect(()=>{
         const key=tab.key,last=lines.at(-1)?.id,show=visible && atBottom;
@@ -114,6 +122,14 @@
                 </button>
             {/each}
         </nav>
+        {#if !compact}
+            <button class="icon-button pin" aria-pressed={pinned} aria-label="固定聊天"
+                title={pinned ? '取消固定' : '固定聊天'} onclick={()=>pinned=!pinned}>
+                <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill={pinned ? 'currentColor' : 'none'} aria-hidden="true">
+                    <path d="M12 3 21 12 17 12 12 16 12 20 4 12 8 12 12 7ZM8 16 3 21"/>
+                </svg>
+            </button>
+        {/if}
         {#if onClose}<button class="icon-button" aria-label={compact ? "关闭聊天" : "收起聊天"} onclick={onClose}>{#if compact}<GameGlyph name="close"/>{:else}<span class="fold-chevron" aria-hidden="true">❯</span>{/if}</button>{/if}
     </header>
     <div class="conversation" data-channel={tab.channel} data-invite={tab.decision}>

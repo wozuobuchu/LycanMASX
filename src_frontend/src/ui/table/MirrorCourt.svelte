@@ -14,7 +14,10 @@
 
 <section class="members" class:crowded={count>8} aria-label="房间成员">
     <JudgeBanner item={bulletin}/>
-    <h2>房间成员 <small>{seated} / {count} 席</small></h2>
+    <div class="assembly">
+        <h2>房间成员 <small>{seated} / {count} 席</small></h2>
+        {@render observers()}
+    </div>
     <div class="dais">{@render mirror()}</div>
     <div class="roster-list">
         <div class="live-board">
@@ -30,7 +33,6 @@
                 {#key announcement}<BallotLinks votes={announcement.votes}/>{/key}
             {/if}
         </div>
-        {@render observers()}
     </div>
     {#if dealing}<DealFlight/>{/if}
 </section>

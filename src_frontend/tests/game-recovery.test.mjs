@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
+import { openChat, button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 async function advanceTo(host, server, match) {
     for (let n=0;n<90;++n) {
@@ -50,6 +50,7 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
         if(m.data?.text==='连续第一条') firstId=m.request_id;
     },async m=>{ if(firstId && m.request_id===firstId) await held; });
     await page.reload();
+    await openChat(page);
     const channel=page.locator('[data-channel="spectator"]');
     const input=channel.getByLabel('发言内容'), send=button(channel,'发送发言');
     try {
@@ -61,9 +62,11 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
     assert.equal(await channel.locator('li').filter({hasText:'连续第一条'}).count(),1);
     await page.waitForFunction(()=>document.querySelector('[data-channel="spectator"] textarea')?.value==='');
     const chat=await receiptFault(page,server.url,'spectator_chat',false);
+    await openChat(page);
     await channel.getByLabel('发言内容').fill('房内只发一次');
     await button(channel,'发送发言').click();
     await button(page,'重新核对').waitFor();
+    await openChat(page);
     await button(channel,'发送发言').click();
     await page.reload();
     await button(page,'重新核对').click();
@@ -160,6 +163,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await button(speaker,'前往发言').click();
     const channel=speaker.locator('[data-channel="game"]');
     assert.equal(await channel.getByLabel('发言内容').getAttribute('placeholder'),'公开发言');
+    await openChat(host);
     const readonly=host.getByLabel('发言内容');
     assert.equal(await readonly.getAttribute('placeholder'),'公开发言　当前不可发言');
     assert.ok(await readonly.isDisabled());
@@ -194,6 +198,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(speech.drop,false,'the successful speech receipt must actually have been withheld');
     assert.equal(speech.count,1);
     assert.equal(chatWrites.get(host) ?? 0,0);
+    await openChat(host);
     await host.locator('[data-chat-tab="spectator"]').click();
     await host.getByLabel('发言内容').fill('观战席可以发言');
     await button(host,'发送发言').click();
@@ -208,6 +213,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     },(_m,_route,upstream)=>{transport=upstream;});
     await observer.reload();
     const spectatorTab=observer.locator('[data-chat-tab="spectator"]');
+    await openChat(observer);
     await spectatorTab.click();
     await observer.locator('.chat-history').getByText('观战席可以发言',{exact:true}).waitFor();
     pause=true; transport.close();
@@ -217,6 +223,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
         await button(host,'发送发言').click();
         await host.locator('.chat-history').getByText('离线期间的消息',{exact:true}).waitFor();
     } finally { release(); }
+    await openChat(observer);
     await spectatorTab.click();
     const missed=observer.locator('.chat-history').getByText('离线期间的消息',{exact:true});
     await missed.waitFor();
@@ -263,6 +270,7 @@ test('sheriff signup folds after each answer and public exile ballots start expa
     await host.reload();
     await summary.waitFor();
     await advanceTo(host,server,{phase:'exile_vote'});
+    await openChat(host);
     const ballots=host.locator('.chat-history details');
     assert.equal(await ballots.filter({hasText:'警长投票 公开票型'}).evaluate(el=>el.open),false);
     await server.advance();
@@ -475,9 +483,11 @@ test('two real invitations stay separate when a target leaves while a helper is 
     }
     await advanceTo(host,server,{step:'witch'});
     const fallen=pages[villagers[5]];
+    await openChat(fallen);
     await fallen.locator('[data-chat-tab="spectator"]').click();
     await fallen.getByLabel('发言内容').fill('我已出局');
     await button(fallen,'发送发言').click();
+    await openChat(host);
     await host.locator('[data-chat-tab="spectator"]').click();
     const deadLine=host.locator('li.chat').filter({hasText:'我已出局'});
     assert.equal(await deadLine.locator('.byline span').innerText(),villagers[5]+' 号席');
@@ -509,6 +519,7 @@ test('two real invitations stay separate when a target leaves while a helper is 
     const strip=await helper.locator('.chat-tabs').boundingBox(), close=await button(helper,'关闭聊天').boundingBox();
     assert.ok(strip.x+strip.width<=close.x);
     const firstPeer=pages[villagers[3]], peerTab=firstPeer.locator('[data-chat-tab="invite/'+doomed+'"]');
+    await openChat(firstPeer);
     await firstPeer.locator('[data-chat-tab="main"]').click();
     const channel=helper.locator('[data-channel="collaboration"][data-invite="'+doomed+'"]');
     await channel.getByLabel('发言内容').fill('只在本邀请讨论');
@@ -526,6 +537,7 @@ test('two real invitations stay separate when a target leaves while a helper is 
     await helper.setViewportSize({width:1280,height:800});
     const otherGroup=pages[villagers[4]];
     assert.equal(await otherGroup.locator('[data-chat-tab="invite/'+doomed+'"]').count(),0);
+    await openChat(otherGroup);
     await otherGroup.locator('[data-chat-tab^="invite/"]').click();
     assert.equal(await otherGroup.getByText('只在本邀请讨论',{exact:false}).count(),0);
     let reached, resume;

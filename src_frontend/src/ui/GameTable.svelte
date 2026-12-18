@@ -9,6 +9,7 @@
     import { SeatMarks } from './seat-marks.svelte';
     import { JudgePlayback, publicCue, type Announcement } from './judge-playback';
     import MirrorCourt from './table/MirrorCourt.svelte';
+    import Audience from './table/Audience.svelte';
     import PlayerDock from './table/PlayerDock.svelte';
     import TableStatus from './TableStatus.svelte';
     import TableSeat from './TableSeat.svelte';
@@ -85,10 +86,19 @@
         return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
     });
     let drawer=$state<'hand'|'chat'|null>(null), bounds=$state<DOMRectReadOnly>(), unread=$state(0);
-    let folded=$state(false);
+    let folded=$state(true), pinned=$state(false);
+    function dismissChat(event: PointerEvent) {
+        if (!compact && !folded && !pinned && !chatDialog.contains(event.target as Node)) folded=true;
+    }
+    function escapeChat(event: KeyboardEvent) {
+        if (chatDialog.contains(document.activeElement) && event.key==='Escape' && !event.defaultPrevented && !compact && !folded && !document.querySelector(':modal, :popover-open')) {
+            void foldChat();
+        }
+    }
     let opener=$state<HTMLButtonElement>();
     async function foldChat() {
         if (compact) {drawer=null;return;}
+        pinned=false;
         folded=true;
         await tick();
         opener?.focus({preventScroll:true});
@@ -114,6 +124,7 @@
     }
     $effect(()=>{
         if(!compact) drawer=null;
+        else {folded=true;pinned=false;}
         display(personal,drawer==='hand');
         if(!compact && folded) chatDialog?.close();
         else display(chatDialog,drawer==='chat');
@@ -129,7 +140,9 @@
         if(!warning || confirm(warning)) void session.op(op);
     }
 </script>
+<svelte:window onpointerdown={dismissChat} onkeydown={escapeChat}/>
 <div class="live-table" bind:contentRect={bounds} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>
+    <span hidden id="room-unread">{unread} 条未读</span>
     <header class="table-heading page-heading">
         <div><h1>{name}</h1><InfoCells label="牌桌信息" items={['房间 '+room.room_id,'房主 '+(room.members.find(m=>m.user_id===room.host_id)?.name ?? '待定'),room.members.length+'/16 名成员']}/></div>
         <div class="heading-tools">
@@ -137,7 +150,7 @@
             <button class="icon-button" aria-label="配牌与房规" title="配牌与房规" disabled={!configurable} onclick={configure}><GameGlyph name="gear" size={20}/></button>
             <button class="icon-button" aria-label="房间管理" title="房间管理" popovertarget="room-operations"><GameGlyph name="more"/></button>
             <div class="table-menu" id="room-operations" popover="auto">{#each self.room_operations.filter(o=>o.op in roomOps) as o}<button aria-busy={!!session.sending[o.op]} popovertarget="room-operations" popovertargetaction="hide" onclick={()=>manage(o.op)}>{roomOps[o.op]}</button>{/each}</div></div>
-        {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
+        {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" aria-describedby={unread ? "room-unread" : undefined} onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
     </header>
     <div class="table-columns">
         <div class="table-center">
@@ -153,14 +166,12 @@
                         <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/>
                     {/snippet}
                     {#snippet observers()}
-                        {#if room.members.some(m=>m.seat===null)}
-                            <h3>观战席</h3>
-                            <div class="watchers">
-                                {#each room.members.filter(m=>m.seat===null) as member (member.user_id)}
-                                    <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
-                                {/each}
-                            </div>
-                        {/if}
+                        {@const audience=room.members.filter(m=>m.seat===null)}
+                        <Audience count={audience.length}>
+                            {#each audience as member (member.user_id)}
+                                <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
+                            {/each}
+                        </Audience>
                     {/snippet}
                 </MirrorCourt>
                 <PlayerDock {turn} {session} {expired} {openChat} notice={room.current_game ? announcement : null}>
@@ -177,13 +188,13 @@
             </div>
         </div>
         {#if folded && !compact}
-            <button class="chat-return" aria-label="展开聊天" bind:this={opener}
+            <button class="chat-return" aria-controls="chat-sheet" aria-expanded="false" aria-label="展开聊天" aria-describedby={unread ? "room-unread" : undefined} bind:this={opener}
                 onclick={async()=>{folded=false;await tick();chatDialog.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});}}>
                 <GameGlyph name="chat"/>聊天 {#if unread}<b>{unread}</b>{/if}
             </button>
         {/if}
-        <dialog class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
-            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={chatVisible} onClose={foldChat} {compact} bind:unread/>{/key}
+        <dialog id="chat-sheet" class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
+            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={chatVisible} onClose={foldChat} {compact} bind:pinned bind:unread/>{/key}
         </dialog>
     </div>
     <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>

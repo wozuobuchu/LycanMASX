@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 const catalog = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
+export async function openChat(page, pin = false) {
+    const dialog = page.locator('.chat-column');
+    if (!await dialog.isVisible()) await page.getByRole('button',{name:/^(展开|打开)聊天$/}).click();
+    await dialog.waitFor();
+    if (pin && await button(page,'固定聊天').getAttribute('aria-pressed')==='false') await button(page,'固定聊天').click();
+}
 export async function toggleCardLock(page, role, copy = 1) {
     await button(page,role + ' 第' + copy + '张').click();
     const detail = page.getByRole('dialog',{name:role,exact:true});

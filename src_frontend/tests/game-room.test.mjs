@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
+import { openChat, button, configure, createTable, currentSpeaker, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 test('live judge banners keep actions available and reveal inspection results only to their owner', {timeout:90000}, async t => {
     const server = await gameServer(t);
@@ -54,7 +54,9 @@ test('live judge banners keep actions available and reveal inspection results on
         if (roles[seat] !== 'werewolf') continue;
         const teammate = roles.findIndex((role, other) => role === 'werewolf' && other !== seat);
         await page.locator('.seat-wrap').nth(teammate).getByText('互认狼队友',{exact:true}).waitFor();
+        await openChat(page);
         await page.locator('[data-chat-tab="faction"]').waitFor();
+        await button(page,'收起聊天').click();
     }
     assert.equal(await host.locator('.live-board').getByText('互认狼队友',{exact:true}).count(),0);
     assert.equal(await seer.locator('.live-board').getByText('互认狼队友',{exact:true}).count(),0);
@@ -140,6 +142,7 @@ test('live judge banners keep actions available and reveal inspection results on
     await voter.locator('[data-submit-state="accepted"]').waitFor();
     assert.equal(await host.locator('.ballot-links').count(),0);
     await server.advance();
+    await openChat(host);
     await host.locator('.chat-history details').filter({hasText:'放逐投票 公开票型'}).first().waitFor();
     const trace = host.locator('.ballot-links .trace');
     for (let n=0; n<30 && !await trace.count(); n++) await host.clock.fastForward(2000);
@@ -279,6 +282,7 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
         }), 'settlement cards must fit above or beside the result');
     }
     assert.ok(entries.every(text => /狼人|平民|预言家|猎人/.test(text)));
+    await openChat(host);
     const bulletin = host.locator('.chat-history li.judge').filter({hasText:'已达 16 回合，本局平局'});
     await bulletin.waitFor();
     assert.equal(await bulletin.count(),1);
@@ -883,10 +887,22 @@ test('room tools overlay the same table and chat signatures survive seat changes
     await button(host,'创建房间').click(); await host.locator('.live-table').waitFor();
     const room=await host.locator('.live-table').getAttribute('data-room');
     const guest=await player(context,origin,server.url,'读者',{avatar:'水獭'}); await enter(guest,room);
+    const watch=button(host,'观战席');
+    await watch.click();
     assert.match(await host.getByRole('article',{name:'观战席 读者',exact:true}).locator('.animal use').getAttribute('href'), /#otter$/);
+    const myAvatar=await host.getByRole('article',{name:'观战席 '+name,exact:true}).locator('.animal use').getAttribute('href');
+    await watch.click();
+    assert.ok(await button(host,'展开聊天').isVisible());
+    await openChat(host);
+    await openChat(guest);
     const input=host.getByLabel('发言内容');
     const layout=await host.locator('.live-board').boundingBox();
     await input.fill('未提交的草稿');
+    await input.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    const growing=await input.boundingBox();
+    assert.ok(growing.height>70);
+    const tabs=await host.locator('.chat-tabs').boundingBox();
+    assert.ok(tabs.x+tabs.width<=(await button(host,'固定聊天').boundingBox()).x);
     await button(host,'收起聊天').click();
     assert.ok(await button(host,'展开聊天').evaluate(el=>el===document.activeElement));
     assert.deepEqual(await host.locator('.live-board').boundingBox(),layout);
@@ -895,15 +911,17 @@ test('room tools overlay the same table and chat signatures survive seat changes
     assert.equal(await input.inputValue(),'未提交的草稿');
     await input.fill('');
     assert.equal(await input.getAttribute('placeholder'),'全房可见');
-    const avatar=await host.getByRole('article',{name:'观战席 '+name,exact:true}).locator('.animal use').getAttribute('href');
+    const avatar=myAvatar;
     assert.match(avatar, /#gemini$/);
     for (const [index,seat] of [null,0,3].entries()) {
         const label=seat===null ? '观战' : seat+' 号席';
+        if(seat!==null) await button(host,'收起聊天').click();
         if(seat!==null) {
             await host.locator('[data-sit="'+seat+'"]').click();
             await guest.getByRole('article',{name:label+' '+name,exact:true}).waitFor();
         }
         const body='消息·'+index;
+        await openChat(host,true);
         await input.fill(body); await input.press('Enter');
         // Each connection receives its own push independently of the request receipt.
         await Promise.all([host,guest].map(page=>page.locator('.chat-history').getByText(body,{exact:true}).waitFor()));
@@ -931,6 +949,7 @@ test('room tools overlay the same table and chat signatures survive seat changes
         await host.waitForFunction(compact=>!!document.querySelector('.drawer-tools')===compact,width<900);
         await host.mouse.move(1,1); await host.evaluate(()=>scrollTo(0,0));
         await rail.waitFor({state:'hidden'});
+        await host.locator('.chat-column').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
         let before=await geometry();
         if(width===1440) {
             await handle.hover(); await rail.waitFor();
@@ -1010,6 +1029,7 @@ test('dark ballots announce the crow bonus without revealing the caster', {timeo
         await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
     }
     const bystander = seats[roles.indexOf('seer')];
+    await openChat(bystander);
     await notice(bystander).waitFor();
     assert.equal((await notice(bystander).innerText()).replace(/^法官\s*/,'').trim(),'放逐 乌鸦加票：'+target+' 号席 增加 1 票');
     assert.equal(await bystander.locator('.chat-history li.judge').filter({hasText:'公开票型'}).count(),0);
@@ -1046,6 +1066,7 @@ test('awakened maiden privately inherits her departing idol and enters the pack'
     seats[wolf].once('dialog',d=>d.accept());
     await button(seats[wolf],'离开房间').click();
     await girl.locator('[data-hand="awakened_lonely_maiden"][data-faction="2"]').waitFor();
+    await openChat(girl);
     await girl.locator('[data-chat-tab="faction"]').waitFor();
     const inherited = girl.getByText('查验所见身份　狼人',{exact:true});
     await inherited.waitFor({state:'attached'});
@@ -1146,6 +1167,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     assert.ok(await button(pages[0],'配牌与房规').isDisabled());
     assert.ok(await button(admin,'配牌与房规').isEnabled());
     async function inspectMenu(page,kick,enabled) {
+        if (!await page.locator('.watchers').isVisible()) await button(page,'观战席').click();
         await button(page,'管理成员 '+longName).click();
         assert.equal(await button(page,kick).isEnabled(),enabled);
         await page.keyboard.press('Escape');
@@ -1153,6 +1175,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await inspectMenu(host,'踢出',true);
     await inspectMenu(admin,'踢出',true);
     await inspectMenu(pages[0],'踢出',false);
+    await openChat(host,true);
     const chat=host.locator('.conversation');
     for(let i=0;i<15;i++) {
         const message='准备消息 '+i+'　'+('请确认自己的座位。'.repeat(8));
@@ -1174,6 +1197,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     assert.equal(await log.evaluate(el=>el.scrollTop),reading);
 
     await button(host,'收起聊天').click();
+    await openChat(pages[0]);
     await pages[0].getByLabel('发言内容').fill('留在原位'); await button(pages[0],'发送发言').click();
     await log.getByText('留在原位',{exact:true}).waitFor({state:'attached'});
     await button(host,'展开聊天').locator('b').waitFor();
@@ -1221,7 +1245,9 @@ test('sixteen members use the responsive table, private channels and role-specif
     for (const [index,seat] of packSeats.entries()) {
         assert.equal(await face(pages[seat],packSeats[1-index]).innerText(),'互认狼队友');
         assert.equal(await face(pages[seat],hiddenSeat).innerText(),'未亮牌');
+        await openChat(pages[seat]);
         await pages[seat].locator('[data-chat-tab="faction"]').waitFor();
+        await button(pages[seat],'收起聊天').click();
     }
     assert.equal(await hidden.locator('[data-chat-tab="faction"]').count(),0);
     const maiden=pages[role.indexOf('lonely_maiden')], card=maiden.locator('[data-skill="choose_idol"]');
@@ -1300,6 +1326,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await button(reader,'打开聊天').click();
     await reader.locator('[data-chat-tab="main"]').click();
     await button(reader,'关闭聊天').click();
+    await openChat(writer);
     await writer.locator('[data-chat-tab="faction"]').click();
     await writer.getByLabel('发言内容').fill('仅狼队可见');
     await button(writer,'发送发言').click();
@@ -1317,6 +1344,8 @@ test('sixteen members use the responsive table, private channels and role-specif
     await reader.setViewportSize({width:1280,height:800});
     assert.equal(await host.locator('[data-chat-tab="faction"]').count(),0);
     const observer=pages[6];
+    await openChat(host,true);
+    await openChat(observer);
     await observer.locator('[data-chat-tab="spectator"]').click();
     await observer.getByLabel('发言内容').fill('仅观战席能阅读');
     await button(observer,'发送发言').click();
@@ -1329,6 +1358,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     assert.equal(await maiden.locator('[data-chat-tab="spectator"]').count(),0);
     const line=host.locator('li.chat').filter({hasText:'仅观战席能阅读'});
     assert.equal(await line.locator('.byline span').innerText(),'观战');
+    await button(host,'观战席').click();
     const member=button(host,'管理成员 玩家6');
     const uid=(await member.getAttribute('popovertarget')).slice('member-menu-'.length);
     await button(observer,'房间管理').click();
@@ -1339,6 +1369,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     const notices=host.locator('.chat-history .system');
     await notices.filter({hasText:'玩家6 离开了房间'}).waitFor();
     await host.reload();
+    await openChat(host,true);
     await notices.filter({hasText:'UID '+uid+' 离开了房间'}).waitFor();
     await host.locator('[data-chat-tab="spectator"]').click();
     assert.equal(await line.locator('strong').innerText(),'UID '+uid);
@@ -1362,6 +1393,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await maiden.reload();
     await maiden.locator('.live-phase[data-phase="day_speech"]').waitFor();
     assert.equal(await stamp.count(),0);
+    if (!await admin.locator('.watchers').isVisible()) await button(admin,'观战席').click();
     await button(admin,'管理成员 '+longName).click();
     admin.once('dialog',d=>d.accept()); await button(admin,'强制踢出').click();
     await button(host,'管理成员 '+longName).waitFor({state:'detached'});
