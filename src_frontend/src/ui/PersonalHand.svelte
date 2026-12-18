@@ -4,7 +4,7 @@
     import type { Pair, Action } from '../protocol/messages';
     import type { TableTurn } from './table-turn.svelte';
     import { turnLabel } from './table-turn.svelte';
-    import { factions, roleName, seatList, seatName, skillName, sourceName, actions, choices } from './game-labels';
+    import { factions, roleName, seatName, skillName, sourceName } from './game-labels';
     import GameGlyph from './GameGlyph.svelte';
     import SectionTitle from './components/SectionTitle.svelte';
     import { roleTone, eyes } from './guide/palette';
@@ -49,12 +49,6 @@
             {/if}
             {#if !held.length && !campaign}<small>当前没有主动技能</small>{/if}
         </section>
-        {#if hand.submitted?.length}<details class="submitted"><summary>本窗已提交</summary>{#each hand.submitted as s}
-            <p>{s.skill ? skillName(s.skill) : actions[String(s.action)] ?? s.action}
-            {s.target !== undefined ? s.target===null ? '弃权' : seatName(s.target) : Array.isArray(s.targets) ? seatList(s.targets) : ''}
-            {typeof s.standing==='boolean' ? s.standing ? '已参选' : '未参选' : ''}
-            {typeof s.choice==='string' ? choices[s.choice] ?? s.choice : ''}
-            {s.decision_id !== undefined ? '邀请 '+s.decision_id : ''}</p>{/each}</details>{/if}
     {/if}
 </section>
 

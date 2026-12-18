@@ -1160,6 +1160,8 @@ test('sixteen occupied playing seats remain selectable at all table widths', {ti
         if(width<900) {
             const list=await page.locator('.roster-list').boundingBox();
             assert.ok(list.height>=100 && list.y+list.height<=(await card.boundingBox()).y+1,'action card covers scrollable seats');
+            const seat=await page.locator('.seat-wrap').first().boundingBox();
+            assert.ok(list.height>=seat.height+10,'the roster must fit a complete row including the board inset');
         }
         await target.click(); assert.ok(await card.locator('[data-accept]').isDisabled());
         const roster=await page.locator('.members').boundingBox(), turn=await card.boundingBox();
@@ -1293,7 +1295,11 @@ test('sixteen members use the responsive table, private channels and role-specif
     const more=markedSeat.locator('.member-more'), stamp=markedSeat.locator('.seat-mark');
     for (const label of ['平民','神职','狼人','存疑']) {
         await more.click();
+        const geometry=()=>maiden.locator('.live-board :is(.seat-wrap,.seat-hit,.seat-body,.member-more)').evaluateAll(els=>
+            els.map(el=>el.getBoundingClientRect().toJSON()));
+        const before=await geometry();
         await button(markedSeat,'标为'+label).click();
+        assert.deepEqual(await geometry(),before,'a private stamp must never move any seat or hit area');
         await markedSeat.getByRole('img',{name:'我的标记：'+label}).waitFor();
         assert.equal(await target.getAttribute('aria-pressed'),'false');
     }

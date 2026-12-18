@@ -60,7 +60,7 @@
     }
 </script>
 {#if a && turn.collapsed}
-    <button class="turn-summary" aria-expanded="false" onclick={()=>expand(a!)}>
+    <button class="turn-summary" data-submit-state={session.actionStatus?.state==='accepted' ? 'accepted' : undefined} aria-expanded="false" onclick={()=>expand(a!)}>
         <strong>{tabLabel(a)}</strong><span>展开 <i aria-hidden="true"></i></span>
     </button>
 {:else if a}

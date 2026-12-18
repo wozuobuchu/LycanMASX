@@ -43,12 +43,18 @@
     }
 </script>
 <article class="seat" class:own={self} class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
-    {#if number!==null}<span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>{/if}
+    {#if number!==null}
+        <span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>
+        <svg class="silver-cut" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 300 120" fill="currentColor">
+            <path opacity=".7" d="M0 20 87 0 67 6 126 120 92 88 33 120 47 110 14 99 25 100Z"/>
+            <path d="M66 6 153 1 90 8 111 77M27 105 58 96 42 115 52 101M244 110 300 82 272 104Z"/>
+        </svg>
+    {/if}
     {#if announcement && number!==null && announcement.seats.includes(number)}
         {#key announcement}<span aria-hidden="true" class="judge-mark" data-motion={announcement.motion}
             class:receiver={announcement.motion==='transfer' && announcement.seats[1]===number}></span>{/key}
     {/if}
-    <div class="seat-head"><b>{number===null ? '观战' : String(number).padStart(2,'0')+' 席'}</b>
+    <div class="seat-head"><b>{#if number===null}观战{:else}<em>{String(number).padStart(2,'0')}</em>席{/if}</b>
         {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label="警长" title="警长" role="img">✧</span>{/if}
         {#if mark}
             <span class="seat-mark" role="img" aria-label={'我的标记：'+mark.label} title={'我的标记：'+mark.label}><IdentityStamp {mark} compact/></span>
@@ -76,7 +82,17 @@
                 </div>
             </div>
         {/if}</div>
-    <div class="seat-body">{#if !member && !player}<GameGlyph name="empty" size={25}/>{:else}<svg class="animal" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>{/if}
+    <div class="seat-body">
+        <span class:image-splinter={number!==null} aria-hidden="true" style:--offset={-((number ?? 0)*1.71)+'s'}>
+            {#if !member && !player}
+                <svg viewBox="0 0 50 50" class="join" stroke="currentColor" fill="none">
+                    <path d="M4 22 35 4 45 28 23 48Z M24 14V35 M14 24H35"/>
+                </svg>
+            {:else}
+                <svg class="animal" viewBox="0 0 64 64"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>
+            {/if}
+            {#if number!==null}<svg class="glimmer" viewBox="0 0 24 44"><path d="M11 0Q12 16 24 17 13 20 14 44 11 21 0 20 11 16 11 0Z"/></svg>{/if}
+        </span>
         <div class="seat-person"><strong>{name}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/>{number===null && member?.online ? '观战中' : seatStates[seatState]}{self ? ' 我' : ''}{member && !member.online && seatState!=='offline' ? ' 离线' : ''}</small>{/if}</div></div>
     {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/>{roles[face as RoleId].name}
         {:else if wolfLabel}<GameGlyph name="wolf_attack" size={15}/>{wolfLabel}

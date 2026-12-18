@@ -102,17 +102,6 @@
     .personal-column .personal-art .role-art {inset:-11px 0 -5px;}
     .personal-column .personal-tools {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;}
     .personal-column .personal-tools button {flex:none;font-size:13px;padding:4px 8px;}
-    /* Acknowledged choices must never add a third row under the skills. */
-    .personal-column .submitted {
-        position:absolute;inset:auto auto 0 0;z-index:1;width:31%;margin:0;padding:0;
-        color:var(--ink);background:#12232ae8;border-color:var(--hairline);
-    }
-    .personal-column .submitted summary {padding:6px 8px;}
-    .personal-column .submitted[open] {
-        width:100%;max-height:min(32dvh,220px);overflow:auto;overscroll-behavior:contain;background:var(--panel);
-    }
-    .personal-column .submitted[open] summary {position:sticky;top:0;background:var(--panel);color:var(--accent);}
-    .personal-column .submitted p {padding-inline:10px;}
     .personal-column .identity-copy {--title-size:clamp(16px,1.6cqw,22px);line-height:1;}
     .personal-column .identity-copy .section-title {gap:0 8px;}
     .personal-column .identity-copy .section-title small {font-size:9px;letter-spacing:.1em;}
@@ -175,9 +164,12 @@
     .members:has([data-scene=result])>.judge-slot {width:100%;top:0;}
     .members:has([data-scene=result]) {padding-top:var(--ribbon);}
     .roster-play .player-dock {position:static;}
-    .roster-play .turn-slot {min-width:0;height:clamp(140px,19dvh,164px);}
-    .roster-play:has(.live-phase) {--action-track:clamp(146px,19dvh + 6px,170px);}
-    .live-table[data-running=true] .roster-play {grid-template-rows:max(246px,calc(var(--room-height) - var(--action-track,146px))) auto;}
+    .roster-play {--turn-height:clamp(140px,19dvh,164px);}
+    .roster-play .turn-slot {min-width:0;height:var(--turn-height);}
+    /* The first row must fit in the scroller, including the 5px board inset on both sides. */
+    .live-table[data-running=true] .roster-play {
+        grid-template-rows:max(calc(var(--dial-size) + var(--ribbon) + 130px),calc(var(--room-height) - var(--turn-height) - 6px)) auto;
+    }
     .roster-play .turn-card {height:100%;max-height:none;overflow:visible;padding:5px 8px;gap:1px;}
     .turn-card .turn-caption {display:none;}
     .turn-card .turn-controls button {flex:auto;padding-inline:3px;font-size:12px;}
@@ -188,7 +180,10 @@
     .turn-slot .turn-receipt {top:0;right:3px;max-width:40%;}
     .turn-slot .turn-receipt[data-submit-state=accepted] span {display:none;}
     @media(max-height:660px) {
-        .roster-play {--dial-size:88px;--ribbon:52px;}
+        .roster-play {
+            --dial-size:88px;--ribbon:52px;
+            --turn-height:clamp(120px,calc(var(--room-height) - 276px),140px);
+        }
         .roster-play .turn-description p {line-height:1.2;}
     }
 }
@@ -222,15 +217,63 @@
         /* Short windows should expose the next seat without reducing the menu target. */
         .members .live-board {padding-block:0;}
         .members .wing {padding-block:2px;gap:5px;}
-        .members .seat-wrap {min-height:80px;}
-        .members .seat-wrap .seat {padding-block:3px;}
-        .members .seat-wrap .seat-body {min-height:32px;margin:0;}
-        .members .seat-wrap .seat .animal {width:32px;height:32px;}
-        .members .seat-wrap .seat-person strong {font-size:14px;}
-        @container tile (min-width:204px) {
-            .members .seat-wrap .seat .face {top:8px;}
-        }
     }
+}
+
+/* Keep the two pieces in the same light, without clipping the skill or history popovers. */
+.player-dock .turn-slot, .player-dock .dock-rest, .personal-column .personal-sheet {
+    position:relative; isolation:isolate; border:0; box-shadow:none; background:none;
+}
+.player-dock .turn-slot::before, .player-dock .dock-rest::before, .personal-column .personal-sheet::before {
+    content:""; position:absolute; pointer-events:none; z-index:-1; inset:0;
+    clip-path:polygon(0 7%,17% 0,100% 0,100% 84%,96% 100%,0 100%);
+    background:linear-gradient(126deg,#d1f0f243,transparent 14%,#f1ffff12 14.2%,transparent 23% 86%,#ffffff0d 86.3%),
+        linear-gradient(36deg,transparent 81%,#ddeff414 81.3%,transparent 95%),
+        var(--dots),linear-gradient(113deg,#35515bcc,#21333edb 54%,#304952aa);
+    box-shadow:inset 0 1px var(--tint,var(--accent)),inset 0 -1px var(--hairline);
+}
+.player-dock .personal-sheet::before {
+    clip-path:polygon(4% 0,100% 0,100% 94%,57% 100%,0 100%,0 16%);
+    background:linear-gradient(110deg,transparent 27%,#ecffff30 27.2%,transparent 31%),
+        linear-gradient(32deg,transparent 28%,#d2e4ed15 28.4%,transparent 43%),var(--dots),
+        linear-gradient(115deg,color-mix(in srgb,var(--tint,var(--accent)) 28%,#273743ac),#253540a1);
+}
+.player-dock .personal-art::before {
+    content:""; position:absolute; inset:0 3%; z-index:-1;
+    background:linear-gradient(29deg,#adc8d3ad,transparent 48%,#f6f6ff40 48.5%,#9ba6ae22);
+    clip-path:polygon(0 10%,97% 0,87% 77%,24% 100%);
+}
+.player-dock .personal-art .role-art {clip-path:polygon(1% 0,100% 0,95% 88%,20% 100%);}
+.player-dock.acting .turn-slot .turn-card {background:transparent; border:0;box-shadow:none;padding-inline:15px 19px;}
+.player-dock .turn-slot:has(.turn-summary) {align-self:start;}
+.player-dock .turn-caption {width:max-content;padding:0 20px 0 10px;border-left:3px solid var(--accent);background:var(--veil);letter-spacing:.09em;}
+.player-dock .turn-title {font-family:var(--title-font);font-weight:700;letter-spacing:.03em;}
+.player-dock .turn-controls button {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability:focus-visible {outline-offset:-4px;}
+.player-dock .turn-controls button:focus-visible {outline-offset:-5px;}
+.player-dock .turn-slot:has(.turn-summary)::before {display:none;}
+.player-dock .turn-slot .turn-summary {background:var(--silver);border:0;clip-path:var(--cut);}
+.player-dock .dock-rest {overflow:visible;}
+.dock-rest strong {overflow:auto;max-height:100%;overflow-wrap:anywhere;}
+.player-dock .submitted {margin:0; padding:0; border:0; flex:none; z-index:3;}
+.player-dock .submitted summary {min-height:44px; padding:12px 8px; color:var(--ink);}
+.player-dock .submitted>div {
+    position:absolute; bottom:calc(100% + 5px); right:0; z-index:3;
+    width:min(320px,94vw); max-height:min(30dvh,240px); padding:10px 18px;
+    color:var(--ink);background:var(--sheet); overflow:auto; border-top:1px solid var(--accent);
+}
+.turn-slot .submitted {position:absolute; right:8px; top:0;}
+.turn-slot:has(.submitted) :is(.turn-tabs,.turn-title) {margin-right:102px;}
+.turn-slot:has(.turn-receipt) .turn-title {margin-right:48%;}
+.turn-slot:has(.submitted,.turn-receipt) .turn-title {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+/* A new submission can be pending while the previous one is still listed. */
+.turn-slot:has(.submitted) .turn-receipt {
+    top:auto; bottom:100%; z-index:4; max-width:100%; padding:4px 8px; white-space:normal; background:var(--panel);
+}
+@container table (width < 900px) {
+    .player-dock.acting .turn-slot .turn-card {padding-inline:8px;}
+    .player-dock .dock-rest {flex-wrap:wrap;}
 }
 
 .personal-column .fold-body {overscroll-behavior:contain;scrollbar-gutter:stable;}
