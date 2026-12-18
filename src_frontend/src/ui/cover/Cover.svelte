@@ -1,6 +1,5 @@
 <script lang="ts">
     import { FRONTEND_VERSION } from '../../data/version';
-    import { routeHref } from '../route';
     let { enter, active }: { active: boolean; enter: () => void } = $props();
 </script>
 
@@ -42,7 +41,6 @@
     </div>
     <div class="gate">
         <button id="enter-game" class="primary cut" onclick={enter}>进入游戏<span aria-hidden="true">❯❯</span></button>
-        <a id="cover-guide" class="cut" href={routeHref('login','guide')}>角色图鉴</a>
     </div>
     <small>{FRONTEND_VERSION}</small>
 </section>

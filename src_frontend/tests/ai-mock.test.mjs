@@ -422,6 +422,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         if (action === 'close') await page.getByRole('button', { name: '关闭侧栏' }).click();
         else await tool('帮助').click();
         await stopped;
+        if(action==='close') await page.locator('#tool-handle').click();
         await tool('AI 管理').click();
         await button(page,'查看 AI-1').waitFor();
         assert.equal(await status.count(),0);

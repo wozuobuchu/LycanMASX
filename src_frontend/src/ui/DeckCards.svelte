@@ -89,8 +89,8 @@
         .card-face { transition: transform 140ms ease-out, box-shadow 140ms ease-out; }
         .deck-card:hover .card-face { transform: translateY(-3px); }
     }
-    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 4px; clip-path:var(--cut); color:#081322; background:#ffdb98; pointer-events: none; }
+    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 4px; clip-path:var(--cut); color:#081322; background:#cee9eb; pointer-events: none; }
     button.lock-toggle {flex:none;display:flex;align-items:center;gap:8px;background:var(--glass);min-height:44px;
         border:1px solid var(--control-line);color:var(--ink);padding:6px 14px;}
-    button.lock-toggle[aria-pressed="true"] { color:#101723; background:#ffdb98; border-color:#ffeea9; }
+    button.lock-toggle[aria-pressed="true"] { color:#f7ffff; background:var(--silver); border-color:var(--accent); }
 </style>

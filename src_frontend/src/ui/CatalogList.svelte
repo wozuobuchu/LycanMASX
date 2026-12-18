@@ -47,7 +47,7 @@
         gap: 12px; min-height: 56px; padding: 14px 8px; border-radius: var(--control-radius);
     }
     .catalog-row.role-card { grid-template-columns: clamp(48px, 6vw, 64px) minmax(0, 1fr) auto; align-items: start; }
-    .role-card {background:linear-gradient(100deg,#152a39aa,transparent 76%);}
+    .role-card {background:linear-gradient(100deg,#27404b4a,transparent 76%);}
     .role-card:hover {box-shadow:inset 2px 0 var(--accent);}
     .row-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .role-card .row-copy { display: block; }

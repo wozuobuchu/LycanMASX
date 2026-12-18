@@ -7,6 +7,7 @@
     import Directory from './Lobby.svelte';
     import { Session } from './session.svelte';
     import { storedIdentity } from '../protocol/servers';
+    import Notice from './Notice.svelte';
     import SidePanel from './SidePanel.svelte';
     import Icon from './Icon.svelte';
     import { panels, readRoute, routeHref, views, type Panel, type View } from './route';
@@ -35,17 +36,10 @@
     const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
     const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
     const roomTools = $derived(session.online && session.bound !== null && route.view !== 'replay');
-    const mobile = matchMedia('(max-width:700px)');
-    let small = $state(mobile.matches);
-    const collapsible = $derived(roomTools || small);
     let dock: HTMLDivElement;
     let hovered = $state(false), pinned = $state(false);
     let restoreFocus = true;
-    let fromCoverGuide = false;
-    const toolsVisible = $derived(!collapsible || hovered || pinned || !!route.panel);
-    $effect(() => {
-        if (!collapsible) { hovered = false; pinned = false; }
-    });
+    const toolsVisible = $derived(hovered || pinned || !!route.panel);
 
     function collapse(focus = true) {
         hovered = pinned = false;
@@ -56,17 +50,15 @@
     }
     function outside(event: PointerEvent) {
         if (event.target instanceof Element && event.target.closest(".main-nav")) return;
-        if (collapsible && toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
+        if (toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
     }
     function trackMouse(event: PointerEvent) {
-        if (!collapsible || event.pointerType !== 'mouse') return;
+        if (event.pointerType !== 'mouse') return;
         const inside = dock.contains(event.target as Node);
         if (inside && !(event.relatedTarget instanceof Node && dock.contains(event.relatedTarget))) hovered = true;
         else if (!inside) hovered = false;
     }
     onMount(() => {
-        const resize = () => { small = mobile.matches; hovered = pinned = false; };
-        mobile.addEventListener('change', resize);
         const update = async () => {
             const previous = route.panel;
             const next = readRoute(location.hash);
@@ -75,16 +67,11 @@
                 next.view = 'table';
                 history.replaceState(history.state, '', routeHref(next.view, next.panel, next.section));
             }
-            if (next.panel !== previous && next.panel) {
-                fromCoverGuide = next.panel === 'guide' && document.activeElement?.id === 'cover-guide';
-            }
             route = next;
             if (previous && !route.panel) {
                 hovered = pinned = false;
                 await tick();
-                const trigger = fromCoverGuide && onCover ? 'cover-guide' : collapsible ? 'tool-handle' : 'tool-' + previous;
-                if (restoreFocus) document.getElementById(trigger)?.focus({ preventScroll: true });
-                fromCoverGuide = false;
+                if (restoreFocus) document.getElementById('tool-handle')?.focus({ preventScroll: true });
                 restoreFocus = true;
             }
         };
@@ -97,7 +84,7 @@
         const visibility = () => document.documentElement.style.setProperty('--motion-state', document.hidden ? 'paused' : 'running');
         visibility();
         document.addEventListener('visibilitychange', visibility);
-        return () => { mobile.removeEventListener('change', resize); document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
+        return () => { document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
@@ -108,7 +95,7 @@
 </script>
 
 <svelte:window onpointerdown={outside} onpointerover={trackMouse} onkeydown={(event) => {
-    if (event.key === 'Escape' && (route.panel || (collapsible && toolsVisible)) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
+    if (event.key === 'Escape' && (route.panel || toolsVisible) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
         event.preventDefault();
         collapse();
     }
@@ -129,7 +116,7 @@
         <!-- Keep the solid backdrop when the decorative chunk is offline. -->
     {/await}
 {/if}
-<header class="masthead" class:auth>
+<header class="masthead">
     <div class="header-inner">
         <a class="brand" href={viewHref(session.online ? 'lobby' : 'login')} aria-label={session.online ? '狼人杀 大厅' : '狼人杀 登录'}><img src={mark} alt="" width="36" height="36" />狼人杀</a>
         <nav class="main-nav" aria-label="主导航">
@@ -140,14 +127,14 @@
     </div>
 </header>
 <main class="shell" class:cover-page={auth} class:at-table={activeView === 'table'}>
-    {#if !onCover && session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
-    {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
+    <div class="notice-stack">
+        {#if !onCover && session.notice}<Notice onclose={()=>session.notice=''}>{session.notice}</Notice>{/if}
+        {#if session.managementStatus}{#key session.managementStatus}<Notice>{session.managementStatus}</Notice>{/key}{/if}
+        {#if session.gap}<Notice>本机录像有缺口</Notice>{/if}
+        {#if session.recoveryError}<Notice>历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></Notice>{/if}
+        {#if needsRoom}<Notice>请先在大厅创建或加入房间，再进入牌桌。</Notice>{/if}
+    </div>
     {#if session.pendingRoom}<p class="loading" role="status">正在恢复房间</p>{/if}
-    {#if session.gap}<p class="game-notice">本机录像有缺口</p>{/if}
-    {#if session.recoveryError}<p class="game-notice">历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></p>{/if}
-    {#if needsRoom}
-        <p class="game-notice" role="status">请先在大厅创建或加入房间，再进入牌桌。</p>
-    {/if}
     {#if route.view === 'replay'}
         {#await import('./Replay.svelte')}
             <p role="status" class="loading">正在加载复盘…</p>
@@ -173,18 +160,17 @@
         {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
-<div bind:this={dock} class:room-dock={collapsible} class:in-room={roomTools}>
-{#if collapsible}
-    <button id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
+<div bind:this={dock} class="room-dock" class:in-room={roomTools}>
+    <button class="edge-tab" id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
         onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}>
-        <svg viewBox="0 0 24 32" aria-hidden="true">
-            <path d="M2 2 16 16 2 30M8 11 13 2M8 21 13 30" fill="none" stroke="currentColor"/>
-            <path d="M5 11 10 16 5 21 1 16Z" fill="currentColor"/>
+        <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor">
+            <path d="M14 1 26 13 14 27 2 13Z M2 13 14 9 26 13 14 18Z M14 1V9M14 18V27"/>
+            <path fill="currentColor" d="M14 11 20 13 14 16 8 13Z"/>
         </svg>
+        工具
     </button>
-{/if}
 <nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
-    onfocusin={()=>{if (collapsible) pinned=true;}}>
+    onfocusin={()=>{pinned=true;}}>
     {#each tools as panel}
         <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}

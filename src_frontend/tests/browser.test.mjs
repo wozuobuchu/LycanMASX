@@ -142,17 +142,21 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await page.setViewportSize({ width, height: 500 });
             await page.goto(origin + '/#/table');
             const handle=page.locator('#tool-handle');
-            const narrow=width<=700;
-            const trigger=panel=>narrow ? handle : tool(panel);
-            if (narrow) {
-                await rail.waitFor({state:'hidden'});
-                await handle.click();
-            }
+            await rail.waitFor({state:'hidden'});
+            await handle.click();
             await rail.waitFor();
             await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
             const before = await rail.boundingBox();
             const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
-            assert.equal(before.x, narrow ? 24 : 10);
+            const edge = await handle.boundingBox();
+            assert.ok(edge.width>=44 && edge.height>=44);
+            if (width<=700) {
+                assert.equal(before.x,edge.x);
+                assert.ok(before.y>=edge.y+edge.height);
+            } else {
+                assert.equal(before.x,edge.width);
+                assert.equal(edge.y+edge.height/2,250);
+            }
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
             assert.equal(await page.evaluate(() => scrollY), await page.evaluate(() => Math.max(0, document.scrollingElement.scrollHeight - innerHeight)));
             assert.deepEqual(await rail.boundingBox(), before);
@@ -205,8 +209,8 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                 await page.keyboard.press('Escape');
                 await dialog.waitFor({ state: 'detached' });
                 assert.deepEqual(await main.boundingBox(), background);
-                assert.ok(await trigger(panel).evaluate(el => el === document.activeElement));
-                if (narrow) await handle.click();
+                assert.ok(await handle.evaluate(el => el === document.activeElement));
+                await handle.click();
                 assert.ok(page.url().endsWith('#/table'));
             }
             await tool('帮助').click();
@@ -241,17 +245,17 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
 
             await page.getByRole('button', { name: '关闭侧栏' }).click();
             await dialog.waitFor({ state: 'detached' });
-            assert.ok(await trigger('图鉴').evaluate(el => el === document.activeElement));
+            assert.ok(await handle.evaluate(el => el === document.activeElement));
             await page.goBack();
             await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
             await page.goForward();
             await dialog.waitFor({ state: 'detached' });
-            if(narrow) await handle.click();
+            await handle.click();
             await tool('帮助').click();
             await dialog.getByRole('heading', { name: '帮助' }).waitFor();
             await tool('帮助').click();
             await dialog.waitFor({ state: 'detached' });
-            assert.ok(await trigger('帮助').evaluate(el => el === document.activeElement));
+            assert.ok(await handle.evaluate(el => el === document.activeElement));
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         });
         await t.test('role detail keyboard, scrolling and dismissal at ' + width + 'px', async t => {
@@ -373,7 +377,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             }
             await page.keyboard.press('Escape');
             await page.locator('#tool-panel').waitFor({ state: 'detached' });
-            assert.ok(await page.locator(width<=700?'#tool-handle':'#tool-guide').evaluate(el => el === document.activeElement));
+            assert.ok(await page.locator('#tool-handle').evaluate(el => el === document.activeElement));
         });
     }
 
@@ -415,7 +419,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
         const detail = guide.getByRole('dialog', { name: '女巫', exact: true });
         const layers = guide.locator('main, .header-inner, #tool-rail, #tool-panel, .panel-body, [data-role="witch"]');
         const geometry = () => layers.evaluateAll(nodes => nodes.map(el => [el.getBoundingClientRect().toJSON(), el.scrollTop]));
-        for (const [width, height] of [[360, 500], [1100, 1000]]) {
+        for (const [width, height] of [[360, 400], [1100, 1000]]) {
             await guide.setViewportSize({ width, height });
             await guide.goto(visibleBars.origin + '/#/table');
             await guide.getByRole('button', { name: '注册并进入大厅' }).waitFor();
@@ -423,10 +427,10 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await guide.addStyleTag({ content: 'html::-webkit-scrollbar { width: 16px; }' });
             await guide.evaluate(() => scrollTo(0, 80));
             const y = await guide.evaluate(() => scrollY);
-            assert.equal(y > 0, height === 500);
+            assert.equal(y > 0, height === 400);
             assert.equal(await guide.evaluate(() => innerWidth > document.documentElement.clientWidth), y > 0);
             const pageLayout = await geometry();
-            if(width<=700)await guide.locator('#tool-handle').click();
+            await guide.locator('#tool-handle').click();
             await tool.click();
             await card.scrollIntoViewIfNeeded();
             // Measure the dock after its opening slide, before opening the detail.
@@ -452,7 +456,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await detail.waitFor();
             await guide.goBack();
             await guide.locator('#tool-panel').waitFor({ state: 'detached' });
-            assert.ok(await (width<=700?guide.locator("#tool-handle"):tool).evaluate(el => el === document.activeElement));
+            assert.ok(await guide.locator("#tool-handle").evaluate(el => el === document.activeElement));
             assert.deepEqual(await geometry(), pageLayout);
             assert.equal(await guide.evaluate(() => scrollY), y);
         }
@@ -490,16 +494,18 @@ test('portrait cover, motion preference and failure fallback in Edge', async t =
     const sizes = await Promise.all(urls.map(async url => (await readFile(new URL(new URL(url,origin).pathname.slice(1),dist))).length));
     assert.ok(sizes[0] + sizes[1] <= 160 * 1024);
     assert.equal(await page.locator('.mirror').evaluate(el => el.getAnimations({subtree:true}).length),0);
-    const guide = page.getByRole('link',{name:'角色图鉴', exact:true});
+    assert.equal(await page.locator('#cover-guide').count(),0);
+    const guide = page.locator('#tool-guide');
     const rail = page.getByRole('navigation',{name:'侧栏工具'});
     const handle=page.locator('#tool-handle');
     const before = await handle.boundingBox();
     assert.equal(await rail.isVisible(),false);
+    await handle.press('Enter');
     await guide.press('Enter');
     await page.getByRole('button',{name:'关闭侧栏'}).waitFor();
     assert.deepEqual(await handle.boundingBox(),before);
     await page.getByRole('button',{name:'关闭侧栏'}).click();
-    await page.locator('#cover-guide:focus').waitFor();
+    await page.locator('#tool-handle:focus').waitFor();
     assert.deepEqual(await handle.boundingBox(),before);
     await page.route('**/*.webp',route => route.abort());
     await page.reload();
@@ -542,6 +548,12 @@ test('expired automatic login keeps the form and error off the cover', async t =
     await page.reload();
     await page.getByText('临时身份已失效，请重新注册',{exact:true}).waitFor();
     await page.getByLabel('昵称').waitFor();
+    await page.setViewportSize({width:320,height:400});
+    const form = page.locator('.login-card');
+    const before = await form.boundingBox();
+    await page.getByRole('button',{name:'关闭提示'}).click();
+    assert.deepEqual(await form.boundingBox(),before);
+    assert.equal(await page.getByRole('status').count(),0);
     await page.getByRole('button',{name:'返回封面'}).click();
     await page.locator('#enter-game:focus').waitFor();
     assert.equal(await page.getByRole('status').count(),0);
@@ -712,7 +724,8 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     await back.click();
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.mirror .shards')).opacity==='1');
     assert.ok(await mirror.evaluate(svg=>svg.isConnected));
-    await page.locator('#cover-guide').click();
+    await page.locator('#tool-handle').click();
+    await page.locator('#tool-guide').click();
     await page.getByRole('button',{name:'狼美人',exact:true}).click();
     assert.equal(await mirror.evaluate(svg=>getComputedStyle(svg.querySelector('.glints')).animationPlayState),'paused');
     await page.locator('.gallery .stage-art:not(.missing) .seal .halo').waitFor();

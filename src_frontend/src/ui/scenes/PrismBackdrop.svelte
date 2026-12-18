@@ -44,13 +44,23 @@
             <path d="M1456 176 1327 413 1252 394ZM1522 368 1294 524 1381 630ZM1294 524 1315 607 1093 811Z"/>
             <path fill="url(#{id}-wine)" d="M0 945 153 749 510 960ZM1452 964 1331 446 1184 945Z"/>
         </g>
+        {#each [0,1,2] as field}
+            <g class="dust" style:--delay={-field * 5.7+'s'}>
+                {#each Array(22) as _,i}
+                    {@const x=(i*167+field*83)%1440}
+                    {@const y=(i*i*37+337*field+215)%939}
+                    <path d="M-1 0 0-2 1 0 0 1Z" transform="translate({x} {y}) scale({i%6===0 ? 2.4 : 0.9})"
+                        fill={i%5===0?'#ffa2bb':'#cdf8ff'}/>
+                {/each}
+            </g>
+        {/each}
         <g class="glints">
             <path fill="#f1ffff" d="M6 664 181 416 154 226 184 416ZM1290 209 1145 283 1259 204 1157 277ZM1326 413 1446 191 1330 406Z"/>
             <path fill="#ff8fb2" d="M11 856 254 537 114 731 158 668Z"/>
         </g>
         {#each [0,1] as plane}
             <g class="flakes" class:near={plane===1}>
-                {#each [[51,647,36],[117,732,89],[92,349,80],[42,281,28],[235,120,42],[270,790,52],[390,831,25],[1094,160,89],[1378,666,37],[1412,714,90],[1366,436,28],[1270,769,42],[1351,233,88],[1236,187,32]] as [x,y,a], i}
+                {#each [[51,647,36],[117,732,89],[92,349,80],[42,281,28],[235,120,42],[270,790,52],[390,831,25],[1094,160,89],[1378,666,37],[1412,714,90],[1366,436,28],[1270,769,42],[1351,233,88],[1236,187,32],[419,132,72],[870,818,65],[922,48,90],[1057,661,14],[270,231,18],[302,680,22],[713,868,26],[1260,491,79],[144,548,95]] as [x,y,a], i}
                     <use href="#{id}-flake" color={(i+plane)%4<2?'#f04380':'#d0ebee'}
                         transform="translate({x+plane*25} {y+plane*43}) rotate({a+plane*55}) scale({plane?1.15:(i%3+1)*.22})"/>
                 {/each}
@@ -72,7 +82,8 @@
     .subtle::after {background:linear-gradient(105deg,#13222b36,transparent,#0c192440);}
     .covered {--motion-state:paused;}
     svg {position:absolute;inset:-3%;width:106%;height:106%;}
-    .flakes {opacity:.68;}
+    .dust {opacity:.45;}
+    .flakes {opacity:.78;}
     .near {opacity:.36;}
     /* Blur each fleck locally instead of allocating a viewport-sized filter surface. */
     .near use {filter:blur(1.6px);}
@@ -83,7 +94,9 @@
         .glints {animation-name:float,shine;animation-duration:21s,7s;}
         .flakes {animation:drift 14s ease-in-out -5s infinite alternate;}
         .near {animation:drift 20s ease-in-out -12s infinite alternate-reverse;}
-        .planes,.flakes,.glints {animation-play-state:var(--motion-state,running);}
+        .dust {animation:dust 19s ease-in-out var(--delay) infinite;}
+        @keyframes dust {0%,100% {opacity:0;transform:translateY(74px);} 50% {opacity:.8;} 99% {opacity:0;transform:translate(28px,-96px);}}
+        .planes,.flakes,.glints,.dust {animation-play-state:var(--motion-state,running);}
         @keyframes float {to {translate:-8px 12px;}}
         @keyframes drift {from {translate:0 32px;}to {translate:28px -80px;}}
         @keyframes shine {0%,37% {opacity:.12;}70% {opacity:.74;}}
@@ -91,6 +104,6 @@
     @media(max-width:700px) {
         svg {inset:0 -9%;width:118%;height:100%;}
         .planes,.glints {animation:none;}
-        .near {display:none;}
+        .near,.dust:nth-of-type(even) {display:none;}
     }
 </style>

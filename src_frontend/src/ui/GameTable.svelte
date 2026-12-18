@@ -188,7 +188,7 @@
             </div>
         </div>
         {#if folded && !compact}
-            <button class="chat-return" aria-controls="chat-sheet" aria-expanded="false" aria-label="展开聊天" aria-describedby={unread ? "room-unread" : undefined} bind:this={opener}
+            <button class="edge-tab chat-return" aria-controls="chat-sheet" aria-expanded="false" aria-label="展开聊天" aria-describedby={unread ? "room-unread" : undefined} bind:this={opener}
                 onclick={async()=>{folded=false;await tick();chatDialog.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});}}>
                 <GameGlyph name="chat"/>聊天 {#if unread}<b>{unread}</b>{/if}
             </button>

@@ -8,7 +8,7 @@
 .table-heading h1 { font-size:clamp(24px,2.35vw,34px); margin-bottom:7px; font-weight:800; padding-left:14px; border-left:4px solid var(--accent); }
 .heading-tools,.drawer-tools,.room-controls,.turn-controls,.chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .table-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
-.table-center { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.table-center { position:relative; display:flex; flex-direction:column; gap:12px; min-width:0; }
 .side-sheet,.settings-dialog { color:var(--ink); background:var(--paper); border:1px solid var(--rim); }
 .side-sheet[open]:not(:modal) { position:sticky; top:10px; inset-inline:auto; bottom:auto; padding:0; width:100%; min-width:0; margin:0; max-width:none; max-height:calc(100dvh - 20px); overflow:auto; }
 .live-table h2 { font-size:22px; }
@@ -201,17 +201,6 @@ dialog::backdrop { background:#030810c9; }
 }
 
 @media(max-width:700px) {
-    /* Reserve the edge trigger in the header, never over the phase, seats or action strip. */
-    #app:has(.live-table) .masthead {position:sticky;top:0;z-index:9;background:#17282ff5;}
-    .room-dock.in-room {top:0;left:0;}
-    .room-dock.in-room #tool-handle {top:1px;width:44px;height:44px;clip-path:var(--cut);}
-    .room-dock.in-room #tool-handle svg {margin:auto;}
-    .room-dock.in-room .tool-rail {margin-top:46px;}
-    #app:has(.live-table) .header-inner { display:flex; gap:4px; padding:0 6px 0 50px; width:100%; min-height:54px; justify-content:space-between; }
-    #app:has(.live-table) .brand {font-size:18px;gap:5px;}
-    #app:has(.live-table) .brand { grid-area:brand; justify-self:start; min-height:44px; }
-    #app:has(.live-table) .main-nav { grid-area:nav; display:grid; grid-template-columns:repeat(3,1fr); }
-    #app:has(.live-table) .main-nav a { min-height:44px; }
     .shell:has(.live-table) { margin:14px 10px 20px; }
 }
 
@@ -248,7 +237,6 @@ dialog::backdrop { background:#030810c9; }
 .seat:not(.vacant) {box-shadow:inset 0 1px #a5f5ff22;}
 .seat.selected:not(.vacant) {box-shadow:inset 0 0 0 2px var(--accent);}
 @media(min-width:701px) {
-    #app:has(.live-table) .header-inner {width:min(1600px,calc(100% - 2 * var(--gutter)));}
     .personal-sheet,.chat-column {background-color:var(--panel);}
 }
 .seat .face {min-height:19px;}

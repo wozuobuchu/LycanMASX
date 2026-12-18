@@ -6,13 +6,7 @@
 }
 /* The chat tab never sizes the court. Anchoring the composer at the bottom
    keeps the send button under the pointer as the editor grows. */
-.live-table .chat-return {
-    position:fixed; z-index:9; inset:42% 0 auto auto; width:44px; min-height:118px;
-    display:flex; flex-direction:column; gap:7px; padding:12px 0;
-    background:linear-gradient(121deg,#506268eb,#22333bd9 54%,#263941e8);
-    border:0; border-left:2px solid var(--accent);
-    clip-path:polygon(0 10%,100% 0,100% 100%,0 90%);
-}
+
 .chat-return b {font:600 12px var(--latin);color:var(--pink);}
 .live-table .chat-column[open]:not(:modal) {
     position:fixed; inset:auto max(14px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) auto;
@@ -200,7 +194,6 @@
 }
 /* Short windows keep a usable action strip and scroll only the rows that cannot fit. */
 @media (max-height:680px) {
-    #app:has(.live-table) .header-inner {min-height:46px;}
     .shell:has(.live-table) {margin-top:4px;}
     .table-heading.page-heading {margin-bottom:4px;}
     .table-heading h1 {font-size:19px;}

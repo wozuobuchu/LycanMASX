@@ -281,8 +281,13 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
     await mkdir(settled,{recursive:true});
     for(const width of [320,1440]) {
         await host.setViewportSize({width,height:900});
-        await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('settled-'+width+'.png',settled))});
         await host.waitForFunction(compact=>!!document.querySelector('.drawer-tools')===compact,width<900);
+        const board = host.locator('.live-board');
+        const before = await board.boundingBox();
+        await button(host,'关闭上局结果').click();
+        assert.ok(await result.locator('summary').evaluate(el=>document.activeElement===el));
+        assert.deepEqual(await board.boundingBox(),before);
+        await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('settled-'+width+'.png',settled))});
         assert.ok(await host.locator('.landscape').evaluate(el=>{
             const bounds=el.getBoundingClientRect(), text=el.querySelector('.phase-copy h2').getBoundingClientRect();
             return [...el.querySelectorAll('.final-fan .role-art')].every(card=>{
@@ -291,7 +296,11 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
                     (r.left>=text.right || r.right<=text.left || r.bottom<=text.top);
             });
         }), 'settlement cards must fit above or beside the result');
+        await result.locator('summary').click();
+        assert.ok(await result.evaluate(el=>el.open));
+        assert.deepEqual(await board.boundingBox(),before);
     }
+    await button(host,'关闭上局结果').click();
     assert.ok(entries.every(text => /狼人|平民|预言家|猎人/.test(text)));
     await openChat(host);
     const bulletin = host.locator('.chat-history li.judge').filter({hasText:'已达 16 回合，本局平局'});
@@ -749,6 +758,10 @@ test('a four-player room keeps its table route and publishes the bear result at 
     await host.locator('.live-table[data-running="true"]').waitFor();
     await host.getByRole('link',{name:'大厅',exact:true}).click();
     await host.getByText(/当前仍在房间/).waitFor();
+    await button(host,'关闭提示').click();
+    await host.getByText(/当前仍在房间/).waitFor({state:'detached'});
+    await host.getByRole('link',{name:'大厅',exact:true}).click();
+    await host.getByText(/当前仍在房间/).waitFor();
     assert.equal(new URL(host.url()).hash,'#/table');
     assert.equal(await host.locator('.main-nav [aria-current="page"]').innerText(),'牌桌');
     const roar = table.getByText(/听到了熊的咆哮/);
@@ -902,7 +915,8 @@ test('room tools overlay the same table and chat signatures survive seat changes
     const name='春·鹿', host=await player(context,origin,server.url,name,{avatar:'Gemini', selectAsBot:true});
     const registeredId = BigInt((await host.locator('.player-identity small').innerText()).slice(4));
     assert.equal((registeredId >> 57n) & 1n, 0n);
-    assert.ok(await host.locator('#tool-guide').isVisible());
+    assert.equal(await host.locator('#tool-handle').getAttribute('aria-expanded'),'false');
+    assert.ok(await host.locator('#tool-guide').isHidden());
     await button(host,'创建房间').click(); await host.locator('.live-table').waitFor();
     const room=await host.locator('.live-table').getAttribute('data-room');
     const guest=await player(context,origin,server.url,'读者',{avatar:'水獭'}); await enter(guest,room);

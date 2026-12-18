@@ -38,6 +38,7 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
     const fault=await receiptFault(page,server.url,'create_room',false);
     await button(page,'创建房间').click();
     assert.equal(await button(page,'创建房间').getAttribute('aria-busy'),'true');
+    await page.locator('#tool-handle').click();
     await page.locator('#tool-guide').click();
     await page.getByRole('heading',{name:'图鉴',exact:true}).waitFor();
     await page.getByRole('button',{name:'关闭侧栏'}).click();
