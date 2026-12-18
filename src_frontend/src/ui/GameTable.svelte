@@ -22,6 +22,7 @@
     import Chat from './Chat.svelte';
     import './table.css';
     import './table/court.css';
+    import './table/layers.css';
 
     let {session, pair}: {session:Session; pair:Pair} = $props();
     const room=$derived(pair.room), self=$derived(pair.self);
@@ -84,9 +85,18 @@
         return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
     });
     let drawer=$state<'hand'|'chat'|null>(null), bounds=$state<DOMRectReadOnly>(), unread=$state(0);
+    let folded=$state(false);
+    let opener=$state<HTMLButtonElement>();
+    async function foldChat() {
+        if (compact) {drawer=null;return;}
+        folded=true;
+        await tick();
+        opener?.focus({preventScroll:true});
+    }
     let editing=$state(false), now=$state(performance.now());
     // Match the container query even at fractional widths, where clientWidth rounds up.
     const compact=$derived((bounds?.width ?? 1024)<900);
+    const chatVisible=$derived(compact ? drawer==='chat' : !folded);
     const publicNotice=$derived(publicCue(announcement,room.current_game));
     const dealing=$derived(publicNotice?.motion==='night' && room.current_game?.night===1);
     const seatAnnouncement=$derived(room.current_game ? publicNotice : null);
@@ -105,12 +115,13 @@
     $effect(()=>{
         if(!compact) drawer=null;
         display(personal,drawer==='hand');
-        display(chatDialog,drawer==='chat');
+        if(!compact && folded) chatDialog?.close();
+        else display(chatDialog,drawer==='chat');
     });
     $effect(()=>{if(!configurable && editing){editing=false;settings?.close();}});
     function configure(){if(configurable){editing=true;settings.showModal();}}
     function toggleSkill(a:Action){turn.toggleAbility(a);drawer=null;}
-    async function openChat(){if(compact) drawer='chat';await tick();await chat?.focusPublic();}
+    async function openChat(){if(compact) drawer='chat';else folded=false;await tick();await chat?.focusPublic();}
     const roomOps:Record<string,string>={leave_room:'离开房间',close_room:'关闭房间',force_abort:'中止本局'};
     function manage(op:string) {
         if(!self.room_operations.some(o=>o.op===op)) return;
@@ -134,7 +145,7 @@
                 {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
             {/if}
             <div class="roster-play" bind:this={roster}>
-                <MirrorCourt {dealing} count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
+                <MirrorCourt {dealing} bulletin={publicNotice} count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
                     {#snippet mirror()}
                         <TableStatus {lock} {pair} {session} {seconds} announcement={publicNotice}/>
                     {/snippet}
@@ -165,8 +176,14 @@
                 </PlayerDock>
             </div>
         </div>
+        {#if folded && !compact}
+            <button class="chat-return" aria-label="展开聊天" bind:this={opener}
+                onclick={async()=>{folded=false;await tick();chatDialog.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});}}>
+                <GameGlyph name="chat"/>聊天 {#if unread}<b>{unread}</b>{/if}
+            </button>
+        {/if}
         <dialog class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
-            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={!compact || drawer==='chat'} onClose={compact ? ()=>drawer=null : undefined} bind:unread/>{/key}
+            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={chatVisible} onClose={foldChat} {compact} bind:unread/>{/key}
         </dialog>
     </div>
     <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>

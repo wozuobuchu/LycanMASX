@@ -34,9 +34,10 @@ test('live judge banners keep actions available and reveal inspection results on
     assert.ok(await opening.evaluate(el => {
         const box = el.getBoundingClientRect();
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return el.closest('.landscape').contains(hit) && !el.contains(hit);
-    }), 'Pointer hits should reach the landscape under the ribbon');
-    await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-night-desktop.png',previews))});
+        return el.closest('.members').contains(hit) && !el.contains(hit) &&
+            [...document.querySelectorAll('.seat-wrap, .phase-copy time')].every(n=>n.getBoundingClientRect().top>=box.bottom-1);
+    }), 'Public banners leave every target and the clock clear');
+    await host.locator('.members').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-night-desktop.png',previews))});
     const roles = await Promise.all(players.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
     const seer = players[roles.indexOf('seer')];
     await seer.locator('.personal-art.dealing .deal-back').waitFor({state:'attached'});
@@ -99,7 +100,7 @@ test('live judge banners keep actions available and reveal inspection results on
     const phase = await seer.locator('.phase-copy').boundingBox();
     const banner = await secret.boundingBox(), timer = await seer.locator('.phase-copy time').boundingBox();
     assert.ok(phase.y+phase.height <= banner.y);
-    assert.ok(banner.x >= 0 && banner.x+banner.width <= 360 && timer.y+timer.height <= banner.y);
+    assert.ok(banner.x >= 0 && banner.x+banner.width <= 360 && timer.y+timer.height <= banner.y,JSON.stringify({banner,timer}));
     await seer.locator('.personal-notice').screenshot({animations:'disabled',path:fileURLToPath(new URL('judge-knowledge-mobile.png',previews))});
     await seer.getByRole('link',{name:'复盘',exact:true}).click();
     await seer.getByRole('link',{name:'返回牌桌',exact:true}).click();
@@ -108,6 +109,7 @@ test('live judge banners keep actions available and reveal inspection results on
     await seer.reload();
     await seer.locator('.live-table').waitFor();
     await button(seer,'我的底牌').click();
+    await seer.locator('.table-fold summary').click();
     await seer.locator('.fold-body li').filter({hasText:'已提交'}).filter({hasText:selected+' 号'}).waitFor();
     await seer.locator('.fold-body li').filter({hasText:text}).waitFor();
     assert.equal(await previousKnowledge.count(),0);
@@ -865,6 +867,15 @@ test('room tools overlay the same table and chat signatures survive seat changes
     const guest=await player(context,origin,server.url,'读者',{avatar:'水獭'}); await enter(guest,room);
     assert.match(await host.getByRole('article',{name:'观战席 读者',exact:true}).locator('.animal use').getAttribute('href'), /#otter$/);
     const input=host.getByLabel('发言内容');
+    const layout=await host.locator('.live-board').boundingBox();
+    await input.fill('未提交的草稿');
+    await button(host,'收起聊天').click();
+    assert.ok(await button(host,'展开聊天').evaluate(el=>el===document.activeElement));
+    assert.deepEqual(await host.locator('.live-board').boundingBox(),layout);
+    await button(host,'展开聊天').click();
+    assert.ok(await host.locator('[data-chat-tab="main"]').evaluate(el=>el===document.activeElement));
+    assert.equal(await input.inputValue(),'未提交的草稿');
+    await input.fill('');
     assert.equal(await input.getAttribute('placeholder'),'全房可见');
     const avatar=await host.getByRole('article',{name:'观战席 '+name,exact:true}).locator('.animal use').getAttribute('href');
     assert.match(avatar, /#gemini$/);
@@ -1138,8 +1149,12 @@ test('sixteen members use the responsive table, private channels and role-specif
     await host.keyboard.press('Escape'); await host.locator('#tool-rail').waitFor({state:'hidden'});
     assert.equal(await log.evaluate(el=>el.scrollTop),reading);
 
+    await button(host,'收起聊天').click();
     await pages[0].getByLabel('发言内容').fill('留在原位'); await button(pages[0],'发送发言').click();
     await log.getByText('留在原位',{exact:true}).waitFor({state:'attached'});
+    await button(host,'展开聊天').locator('b').waitFor();
+    await button(host,'展开聊天').click();
+    assert.equal(await log.evaluate(el=>el.scrollTop),reading);
     await button(host,'有新消息 ↓').click();
     const directory=new URL('../build/test-results/',import.meta.url); await mkdir(directory,{recursive:true});
     let valleyLayout;
@@ -1241,8 +1256,14 @@ test('sixteen members use the responsive table, private channels and role-specif
     await inspectMenu(admin,'强制踢出',true);
     const knowledge=reader.locator('.personal-sheet + details');
     assert.equal(await host.getByText(/^私有知识/).count(),0);
+    assert.equal(await knowledge.evaluate(el=>el.open),false);
+    await knowledge.locator('summary').click();
     assert.ok(await knowledge.evaluate(el=>el.open));
     assert.match(await knowledge.locator('summary').innerText(),/已知狼人 1 席/);
+    await knowledge.locator('.fold-body').press('Escape');
+    assert.equal(await knowledge.evaluate(el=>el.open),false);
+    assert.ok(await knowledge.locator('summary').evaluate(el=>el===document.activeElement));
+    await knowledge.locator('summary').press('Enter');
     await knowledge.locator('summary').press('Enter');
     assert.equal(await knowledge.evaluate(el=>el.open),false);
     await knowledge.locator('summary').press('Enter');

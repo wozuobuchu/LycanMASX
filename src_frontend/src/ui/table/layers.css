@@ -1,0 +1,163 @@
+/* Keep the roster in its own track. No message, fold or animation sizes it. */
+.roster-play {position:relative;--ribbon:76px;}
+.members>.judge-slot {
+    position:absolute; top:0; height:var(--ribbon); width:min(68%,630px);
+    inset-inline:0; margin-inline:auto; z-index:5;
+}
+.members>.judge-slot:has(.bulletin)~h2::after {visibility:hidden;}
+.live-table .chat-column[open]:not(:modal) {
+    background:linear-gradient(150deg,#132c40db,#08131ec9 54%,#0c192add);
+    box-shadow:0 14px 38px #0003; border-color:#7293ac66; border-top-color:#8ad8eb;
+    animation:slide-glass .24s ease-out;
+}
+.chat-return {position:sticky;top:12px;justify-self:end;clip-path:var(--cut);}
+.chat-return b {color:var(--accent);}
+.chat-heading .fold-chevron {font:17px var(--latin);color:#abd5e8;}
+.chat-tabs button[aria-pressed=true] {background:linear-gradient(transparent,#62e1fc15);}
+.chat-history li.judge {background:linear-gradient(100deg,#47383170,transparent);border-left:1px solid #ffcc9d;}
+.private-label {font-size:12px;letter-spacing:.1em;color:#ffbad3;}
+.dock-rest {display:flex;align-items:center;justify-content:center;gap:10px;height:100%;color:#9dbcc9;letter-spacing:.16em;font-size:13px;}
+.dock-rest i {display:inline-block;transform:rotate(45deg);width:7px;height:7px;border:1px solid currentColor;}
+.turn-description {min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+.turn-description>small {display:block;color:#d0efff;font-weight:600;margin-top:4px;}
+.player-dock .turn-card {position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;animation-name:turn-light;}
+.turn-card .turn-tabs {flex:none;min-height:45px;margin:0;}
+.turn-card .turn-title {margin-block:0;}
+.turn-card #turn-content {display:flex;flex-direction:column;min-height:0;flex:1;}
+.turn-card .turn-description {flex:1;min-height:0;}
+.turn-card .turn-controls {flex:none;margin:2px 0 0;flex-wrap:nowrap;}
+.turn-card .turn-controls button {position:relative;min-width:0;line-height:1.25;}
+.turn-card .turn-controls button[aria-busy=true]::before {position:absolute;right:3px;bottom:2px;}
+.personal-notice {position:absolute;z-index:6;pointer-events:none;}
+.personal-notice .judge-slot {width:100%;height:100%;}
+@media(prefers-reduced-motion:no-preference) {
+    @keyframes turn-light {from {opacity:.62;}}
+    @keyframes slide-glass {from {opacity:.4;transform:translateX(6px);}}
+    @keyframes lift-note {from {opacity:.2;transform:translateY(9px);}}
+    .table-fold[open] .fold-body {animation:lift-note .2s ease-out;}
+}
+@container table (min-width:900px) {
+    .members:has(.live-phase,[data-scene=result]) {
+        --arena:clamp(294px,calc(100dvh - 454px),640px);
+        grid-template-rows:var(--ribbon) var(--arena);
+    }
+    .members>h2 {align-self:start;}
+    .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 78px));}
+    .live-phase .phase-strip,.live-phase .phase-details {
+        max-height:38px;overflow:auto;line-height:16px;padding:2px 4px;scrollbar-width:thin;
+    }
+    .player-dock,.player-dock.acting {
+        --dock-height:180px;
+        grid-template-columns:minmax(280px,40%) minmax(0,1fr);grid-template-rows:var(--dock-height);
+        grid-auto-flow:row;gap:0 10px;align-items:stretch;
+    }
+    .live-table[data-running=false] .player-dock {grid-template-columns:100%;grid-template-rows:124px;}
+    .player-dock .personal-column[open]:not(:modal) {position:static;display:flex;flex-direction:column;min-width:0;overflow:visible;}
+    .player-dock .personal-sheet {min-height:0;flex:1;grid-template-columns:31% minmax(0,1fr);
+        grid-template-rows:minmax(54px,1fr) auto auto;padding:5px 10px 5px 0;gap:3px 7px;}
+    .personal-column .personal-art {grid-row:1/-1;align-self:stretch;min-height:0;}
+    .personal-column .personal-art>img {height:100%;max-height:110px;max-width:100%;object-fit:contain;}
+    .personal-column .personal-art .role-art {inset:-11px 0 -5px;}
+    .personal-column .personal-tools {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;}
+    .personal-column .personal-tools button {flex:none;font-size:13px;padding:4px 8px;}
+    .personal-column .submitted {grid-column:2; margin:0; padding:0;max-height:44px;overflow:auto;}
+    .personal-column .identity-copy {--title-size:clamp(16px,2cqw,22px);}
+    .personal-column .identity-copy>small {margin:2px 0 0 12px;}
+    .personal-column .table-fold {
+        background:linear-gradient(110deg,#2d2334ed,#0c1825ed);margin:0;flex:none;border-color:#ffbad34a;
+    }
+    .personal-column .table-fold summary {font-size:14px; padding:4px 10px;color:#ffc5da;}
+    .personal-column .record-count {font-size:12px;}
+    .personal-column .fold-body,.personal-notice {
+        width:clamp(202px,31cqw,350px);inset-inline:0;margin-inline:auto;bottom:calc(100% + 8px);
+    }
+    .personal-column .fold-body {
+        position:absolute;z-index:4;padding:9px 14px;max-height:clamp(82px,12dvh,144px);overflow:auto;
+        font-size:13px;line-height:1.4;scrollbar-width:thin;color:#f9e5f0;box-shadow:0 12px 32px #03091677;
+        border:1px solid #c790b375;border-top:2px solid #ffbad3;background:linear-gradient(120deg,#352837,#101d2a 90%);
+    }
+    .personal-notice {height:76px;}
+    .player-dock .turn-slot {grid-area:1/2;height:100%;}
+    .player-dock .turn-card {height:100%;padding:8px 12px;border-left:1px solid #689db8;border-top:2px solid #90e4f6;}
+    .player-dock .turn-receipt {position:absolute;bottom:-24px;right:0;max-width:100%;background:#0e2131;z-index:3;padding-inline:6px;}
+    .player-dock .turn-receipt:has(button) {position:relative;bottom:0;grid-column:1/-1;}
+    .dock-rest {border-block:1px solid #7796b44a;background:linear-gradient(110deg,#11243ac9,#07111d55);}
+    @media(max-height:730px) {
+        .roster-play {--ribbon:64px;}
+        .members:has(.live-phase) {--arena:max(250px,calc(100dvh - 405px));}
+        .player-dock,.player-dock.acting {--dock-height:160px;}
+        .turn-card:has(.turn-tabs) .turn-caption {display:none;}
+        .player-dock .personal-sheet {padding-block:2px;}
+        .player-dock .personal-tools button {min-height:44px;}
+    }
+}
+@container court (min-width:830px) {
+    .turn-card:not(:has(.chips,.turn-tabs)) #turn-content {display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;}
+    .turn-card:not(:has(.chips,.turn-tabs)) .turn-description {max-height:100%;}
+    .turn-card:not(:has(.chips,.turn-tabs)) .turn-controls {align-self:center;}
+    .turn-card .turn-controls button {min-width:78px;}
+}
+@container table (width < 900px) {
+    .roster-play {--ribbon:58px;--dial-size:clamp(92px,16dvh,144px);}
+    .roster-play .members:has(.live-phase) .dais {height:var(--dial-size);}
+    .roster-play .live-phase .landscape {min-height:0;height:calc(var(--dial-size) - 24px);}
+    .roster-play .live-phase .phase-copy {display:flex;align-items:center;gap:3px 7px;flex-wrap:wrap;padding:3px 7px;width:60%;}
+    .roster-play .live-phase .phase-copy h2 {font-size:17px;margin:0;}
+    .roster-play .live-phase .phase-copy time {font-size:19px;margin:0;}
+    .live-phase .phase-strip,.live-phase .phase-details {
+        display:inline-flex;flex-wrap:nowrap;max-width:48%; white-space:nowrap;overflow:auto;
+        font-size:12px;line-height:16px;height:24px;vertical-align:top;scrollbar-width:thin;
+    }
+    .live-phase .phase-strip {justify-content:flex-start;}
+    .members:has(.live-phase)>h2 {height:var(--ribbon);flex:none;}
+    .members:has(.live-phase)>.judge-slot,.personal-notice {
+        top:var(--dial-size);width:min(100%,520px);height:var(--ribbon);inset-inline:0;margin-inline:auto;
+    }
+    .members:has(.live-phase)>.judge-slot:has(.bulletin)~h2,.roster-play:has(.personal-notice) .members>h2 {visibility:hidden;}
+    .members:has([data-scene=result])>.judge-slot {width:100%;top:0;}
+    .members:has([data-scene=result]) {padding-top:var(--ribbon);}
+    .roster-play .player-dock {position:static;}
+    .roster-play .turn-slot {min-width:0;height:clamp(140px,19dvh,164px);}
+    .roster-play:has(.live-phase) {--action-track:clamp(146px,19dvh + 6px,170px);}
+    .live-table[data-running=true] .roster-play {grid-template-rows:max(246px,calc(var(--room-height) - var(--action-track,146px))) auto;}
+    .roster-play .turn-card {height:100%;max-height:none;overflow:visible;padding:5px 8px;gap:1px;}
+    .turn-card .turn-caption {display:none;}
+    .turn-card .turn-controls button {flex:auto;padding-inline:3px;font-size:12px;}
+    .turn-description>small {font-size:12px;line-height:1.3;}
+    .player-dock .turn-receipt {padding:4px 6px;}
+    .dock-rest {height:54px;}
+    @media(max-height:660px) {
+        .roster-play {--dial-size:88px;--ribbon:52px;}
+        .roster-play .turn-description p {line-height:1.2;}
+    }
+}
+/* Short windows keep a usable action strip and scroll only the rows that cannot fit. */
+@media (max-height:680px) {
+    #app:has(.live-table) .header-inner {min-height:46px;}
+    .shell:has(.live-table) {margin-top:4px;}
+    .table-heading.page-heading {margin-bottom:4px;}
+    .table-heading h1 {font-size:19px;}
+    @container table (min-width:900px) {
+        .roster-play {--ribbon:54px;gap:6px;}
+        .player-dock,.player-dock.acting {--dock-height:144px;}
+        .members {--arena:clamp(246px,calc(100dvh - 300px),360px);}
+        .members:has(.live-phase) {--arena:max(192px,calc(100dvh - 332px));}
+        .members .dais .landscape {width:min(100%,calc(var(--arena) - 72px));}
+        .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 38px));}
+        .members .phase-copy {width:100%;gap:1px;padding-top:14%;}
+        .members .phase-copy h2 {font-size:16px;}
+        .members .phase-copy time {font-size:17px;}
+        .members .phase-copy :is(small,span) {font-size:11px;}
+        .player-dock .turn-card {padding:4px 8px;gap:1px;}
+        .player-dock .turn-title {font-size:16px;}
+        .turn-card .turn-caption {display:none;}
+        .player-dock .personal-sheet {grid-template-rows:minmax(42px,1fr) auto auto;}
+        .personal-column .identity-copy {--title-size:16px;}
+        .personal-column .identity-copy>small {font-size:11px;}
+        .personal-column .fold-body,.personal-notice {max-height:64px;bottom:100%;}
+        .chat-column .chat-shell {height:calc(100dvh - 117px);}
+    }
+}
+
+.personal-column .fold-body {overscroll-behavior:contain;scrollbar-gutter:stable;}
+.personal-column .fold-body:focus-visible {outline:2px solid #ffbad3;outline-offset:-3px;}

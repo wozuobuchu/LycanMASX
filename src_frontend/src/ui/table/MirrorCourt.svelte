@@ -1,17 +1,19 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import type { Announcement } from '../judge-playback';
+    import JudgeBanner from '../JudgeBanner.svelte';
     import DealFlight from './DealFlight.svelte';
     import BallotLinks from './BallotLinks.svelte';
 
-    let { count, dealing, seated, announcement, mirror, seat, observers }: {
-        count:number; dealing:boolean; seated:number; announcement:Announcement|null; mirror:Snippet;
+    let { count, dealing, seated, bulletin, announcement, mirror, seat, observers }: {
+        bulletin:Announcement|null; count:number; dealing:boolean; seated:number; announcement:Announcement|null; mirror:Snippet;
         seat:Snippet<[number]>; observers:Snippet;
     } = $props();
     const split = $derived(Math.ceil(count / 2));
 </script>
 
 <section class="members" class:crowded={count>8} aria-label="房间成员">
+    <JudgeBanner item={bulletin}/>
     <h2>房间成员 <small>{seated} / {count} 席</small></h2>
     <div class="dais">{@render mirror()}</div>
     <div class="roster-list">

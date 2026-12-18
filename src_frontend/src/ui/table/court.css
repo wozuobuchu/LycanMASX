@@ -91,16 +91,6 @@
         justify-self:anchor-center; align-self:end; position-try-fallbacks:flip-block;}
 }
 .phase-panel .room-controls button:focus-visible {outline-offset:-5px;outline-color:currentColor;}
-.landscape .judge-slot {position:absolute; bottom:4%; width:94%; margin:0; z-index:2;}
-.landscape:has(.bulletin) .phase-copy {align-self:start; padding-top:17%; gap:0;}
-.landscape:has(.bulletin) .phase-copy :is(small,span) {font-size:12px;}
-.landscape:has(.bulletin) .phase-copy h2 {font-size:18px;}
-.landscape:has(.bulletin) .phase-copy time {font-size:18px;}
-.live-table .judge-slot .mirror-face {padding:8px 12px;min-height:60px;gap:8px;}
-.live-table .judge-slot .bulletin {margin-block:5px;}
-.live-table .judge-slot .copy strong {font-size:14px;line-height:1.35;}
-.live-table .judge-slot .caption {font-size:10px;}
-.live-table .judge-slot .copy.long strong {font-size:12px;}
 /* Facets are drawn on their own sheet. The full seat remains a hit target. */
 .seat-wrap .seat {
     --glow:#648da9; --skin:#122335; --slope:polygon(0 0,calc(100% - 17px) 0,100% 17px,100% 100%,13px 100%,0 calc(100% - 13px));
@@ -194,13 +184,6 @@
 .live-table .chat-column {background:linear-gradient(160deg,#11263a,#0a1420 38%,#0c1926);border:1px solid #3d5e71; border-top:2px solid #8eb5c6;}
 .chat-history li:not(.judge,.system) {padding:5px 8px; background:linear-gradient(90deg,#1c354855,transparent);border-left:2px solid #395870;}
 .chat-history li.mine {border-left-color:transparent;}
-@container court (min-width:880px) {
-    .player-dock:not(.acting) .personal-column[open]:not(:modal):has(.table-fold) {display:grid;grid-template-columns:minmax(0,2fr) minmax(256px,1fr);gap:8px;}
-    .player-dock:not(.acting) .table-fold {margin-top:0;}
-    .player-dock:not(.acting) .personal-sheet {grid-template-columns:155px minmax(180px,1fr) minmax(0,1fr);}
-    .player-dock:not(.acting) .identity-copy {grid-row:1/3;}
-    .player-dock:not(.acting) .personal-tools {grid-column:3;grid-row:1/3;}
-}
 @container table (width < 900px) {
     .table-heading>div:first-child {gap:4px 9px;}
     .members {display:flex;flex-direction:column; padding:0; min-height:0; border:0; background:transparent;}
@@ -216,18 +199,12 @@
     .dais .phase-copy h2 {font-size:23px;margin-block:2px;}
     .dais .phase-copy time {margin-left:7px;vertical-align:middle;}
     .dais .phase-strip,.dais .phase-details {padding:3px 4px; font-size:12px;}
-    .dais .landscape:has(.bulletin) {min-height:108px;}
-    .dais .landscape:has(.bulletin) .phase-copy {display:flex; flex-wrap:wrap;gap:5px; padding:3px 6px;align-self:start;}
-    .dais .landscape:has(.bulletin) .phase-copy h2 {font-size:14px;}
-    .dais .landscape:has(.bulletin) .phase-copy time {font-size:16px; margin-left:auto;}
-    .dais .landscape .judge-slot {position:relative; grid-area:auto; margin:0 auto; max-width:460px; bottom:0;}
-    .dais .landscape:has(.bulletin) .judge-slot {grid-row:2;min-height:70px;}
-    .dais .landscape .judge-slot:empty {display:none;}
+
     .live-board {grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:5px;}
     .wing {display:contents;}
     .seat-wrap .seat {--slope:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%);}
     .player-dock,.player-dock.acting {display:flex; flex-direction:column; align-items:stretch; gap:4px;}
-    .player-dock:not(:has(.turn-slot,.personal-notice,.turn-receipt)) {display:contents;}
+
     .player-dock .turn-slot {order:2;}
     .player-dock .personal-notice {order:1;}
     .roster-play {gap:6px;}
@@ -235,7 +212,6 @@
         --room-height:calc(100dvh - var(--roster-top,200px) - 10px - env(safe-area-inset-bottom));
         grid-template-rows:max(284px,var(--room-height)) auto;
     }
-    .live-table[data-running=true] .roster-play {grid-template-rows:max(246px,calc(var(--room-height) - clamp(146px,22dvh,194px))) auto;}
     .roster-play .roster-list {flex:1 1 0;min-height:100px;}
     .roster-play .dais {flex:none;}
     @media (max-height:660px) {
@@ -244,10 +220,7 @@
         .roster-play .dais .landscape {min-height:68px;}
         .roster-play .dais .landscape .phase-copy {padding:2px 8px;}
         .roster-play .dais .phase-copy h2 {display:inline-block; font-size:16px; margin:0 4px;}
-        .roster-play .dais .landscape .judge-slot {min-height:0;}
-        .roster-play:has(.turn-slot) .judge-slot .mirror-face {min-height:46px; padding-block:4px;}
-        .roster-play:has(.turn-slot) .judge-slot .illustration {width:36px; height:36px;}
-        .roster-play:has(.turn-slot) .judge-slot .bulletin {margin-block:2px;}
+
         .members>h2 {padding-block:2px;}
         .turn-card {padding:4px 7px;}
         .turn-title {display:inline; font-size:16px; margin:0 0 0 8px;}
@@ -267,7 +240,7 @@
     .dais .astrolabe {height:115%; inset:-7% 5% auto auto;}
     .identity-copy {--title-size:18px;}
     .personal-column:modal .personal-sheet {gap:5px;grid-template-columns:85px minmax(0,1fr);}
-    .dais .landscape:has(.bulletin) .phase-copy {padding-block:1px;}
+
 }
 @media (forced-colors:active) {
     .seat-wrap .seat {outline:1px solid ButtonText;outline-offset:-1px;}
@@ -279,11 +252,9 @@
 .dais .landscape:has(.apparition,.orator) .phase-copy {
     z-index:1; align-self:center; padding-top:28%; gap:1px;
 }
-.dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {padding-top:10%;}
-.dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy :is(span,small) {display:none;}
+
 .dais .landscape:has(.apparition) .phase-copy {background:radial-gradient(ellipse 54% 25% at 50% 79%,#071320d9,transparent);}
-.dais .landscape:has(.bulletin) .phase-copy {color:white; text-shadow:0 1px 3px #000,0 0 5px #000,0 0 12px #000;}
-.dais .landscape:has(.bulletin) .phase-copy time:not(.urgent) {color:#fff;}
+
 .dais .phase-copy time.urgent {color:#ff95b0;}
 .seat-wrap .seat .facet {
     pointer-events:none; position:absolute; inset:1px; overflow:hidden; clip-path:var(--slope);
@@ -295,16 +266,10 @@
 .seat-wrap .seat.selected .facet {border-block:2px solid var(--glow);}
 .player-dock.acting .turn-card {background:radial-gradient(ellipse at 92% 110%,#1f475b,transparent 61%),linear-gradient(112deg,#12344a,#091523),var(--dots);}
 .player-dock .turn-card #turn-content>small {color:#add7e8;}
-@container court (max-width:800px) {
-    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {display:flex; justify-content:center; gap:6px;}
-    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy :is(h2,time) {font-size:15px;}
-}
+
 @container table (width < 900px) {
     .dais .landscape:has(.orator,.apparition) .phase-copy {padding:4px 8px; width:52%; align-self:center;}
-    .dais .landscape:has(.orator,.apparition):has(.bulletin) .phase-copy {padding:2px 6px; width:100%; align-self:start; justify-content:start; display:flex;}
-    .dais .landscape:has(.orator):has(.bulletin) .orator {visibility:hidden;}
-    .dais .landscape:has(.apparition) .judge-slot {max-width:60%; margin-left:8px;}
-    .dais .landscape:has(.apparition) .illustration {display:none;}
+
     .dais .landscape:has(.apparition) .apparition {top:18%;}
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -319,15 +284,14 @@
         clip-path:polygon(0 48%,100% 48%,100% 52%,0 52%); animation:lock-line .22s ease-out both;
     }
     .personal-notice .judge-slot {animation:disclose 1.2s ease-out;}
-    .landscape:has([data-motion=night],[data-motion=sunrise]) .astrolabe .crown {transform-origin:center; animation:revolve 1.6s ease-out;}
-    .phase-panel[data-scene=result]:has([data-motion=end]) .astrolabe .crown {transform-origin:center; animation:revolve 1.9s ease-out;}
+
     .live-table:has(.bulletin[data-motion=end]) [data-outcome] .role-art {animation:settle 1.9s cubic-bezier(.19,.72,.25,1);}
     @keyframes glint {0%,75% {transform:translateX(-118%);} 100% {transform:translateX(118%);}}
     @keyframes breath {from {opacity:.32;} to {opacity:1;}}
     @keyframes lock-in {from {transform:scale(.94); opacity:.25;}}
     @keyframes lock-line {from {transform:scaleX(0);} to {transform:scaleX(1);opacity:0;}}
     @keyframes disclose {from {transform:scaleX(.85);opacity:.42;} 38% {transform:none;opacity:1;}}
-    @keyframes revolve {from {transform:scale(.92) rotate(-26deg);opacity:.65;}}
+
     @keyframes settle {0% {transform:perspective(450px) rotateY(74deg); opacity:.56;} 56% {transform:none;opacity:1;}}
 }
 @media (prefers-reduced-motion:no-preference) and (hover:hover) {

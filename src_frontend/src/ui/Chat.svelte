@@ -7,7 +7,7 @@
     import { judgeEvent, periodOf, type Period } from './judge-events';
     import type { Session } from './session.svelte';
     import GameGlyph from './GameGlyph.svelte';
-    let {session,pair,expired,visible,onClose,unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;onClose?:()=>void;unread?:number}=$props();
+    let {session,pair,expired,visible,onClose,compact,unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;onClose?:()=>void;unread?:number}=$props();
     let selected=$state('main'), drafts=$state<Record<string,string>>({}), seen=$state<Record<string,string>>({});
     let box:HTMLOListElement, input:HTMLTextAreaElement, strip:HTMLElement;
     let atBottom=$state(true);
@@ -53,7 +53,18 @@
     })));
     $effect(()=>{unread=Object.values(counts).reduce((a,b)=>a+b,0);});
     function bottom() {if(box){box.scrollTop=box.scrollHeight;atBottom=true;}}
-    function onScroll() {atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<30;}
+    let readingOffset=0;
+    function onScroll() {
+        // A closed dialog can report a zero-sized viewport during a pending scroll event.
+        if(!visible || !box.clientHeight) return;
+        readingOffset=box.scrollTop;
+        atBottom=box.scrollHeight-readingOffset-box.clientHeight<30;
+    }
+    $effect(()=>{
+        if(visible) void tick().then(()=>{
+            if(box && visible && !atBottom) box.scrollTop=readingOffset;
+        });
+    });
     $effect(()=>{
         const key=tab.key,last=lines.at(-1)?.id,show=visible && atBottom;
         if(show && last) {seen[key]=last; tick().then(()=>{if(visible && tab.key===key && atBottom) bottom();});}
@@ -103,7 +114,7 @@
                 </button>
             {/each}
         </nav>
-        {#if onClose}<button class="icon-button" aria-label="关闭聊天" onclick={onClose}><GameGlyph name="close"/></button>{/if}
+        {#if onClose}<button class="icon-button" aria-label={compact ? "关闭聊天" : "收起聊天"} onclick={onClose}>{#if compact}<GameGlyph name="close"/>{:else}<span class="fold-chevron" aria-hidden="true">❯</span>{/if}</button>{/if}
     </header>
     <div class="conversation" data-channel={tab.channel} data-invite={tab.decision}>
         <ol class="chat-history" bind:this={box} onscroll={onScroll} aria-label={tab.label+'消息'}>

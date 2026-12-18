@@ -79,6 +79,7 @@
     {/if}
     <div id="turn-content" role={turn.tasks.length>1 ? 'tabpanel' : undefined}
         aria-labelledby={turn.tasks.length>1 ? 'turn-tab-'+actionKey(a) : undefined}>
+    <div class="turn-description">
     {#if a.action === 'end_speech'}<p>在公开聊天中发言，讲完后点「结束发言」。</p>
     {:else if a.action === 'vote'}<p>点选一位候选成员，再确认投票。</p>
     {:else if a.action === 'sheriff_candidacy'}<p>{a.standing?.includes(true) ? '选择是否参加本轮警长竞选。' : '确认退出本轮警长竞选。'}</p>
@@ -92,6 +93,7 @@
     {#if (a.action==='use_skill' || a.action==='decision') && a.max_targets}<p>请在成员区选择{a.min_targets===a.max_targets ? a.max_targets : (a.min_targets ?? 0)+'–'+a.max_targets}位目标{a.helper_count ? '，再选择协助者' : ''}。</p>{/if}
     {#if a.max_targets || a.action==='vote'}<small>{turn.pickingHelpers ? '勾选协助者' : '勾选目标'} {turn.pickingHelpers ? turn.helpers.length : turn.targets.length} / {turn.pickingHelpers ? a.helper_count : a.max_targets ?? 1}
         {#if turn.targets.length}　目标 {seatList(turn.targets)}{/if}{#if turn.helpers.length}　协助 {seatList(turn.helpers)}{/if}</small>{/if}
+    </div>
     <div class="turn-controls"><button data-skip disabled={blocked || !skip || !turn.valid(skip.action,skip.args) || !!session.sending[actionKey(skip.action)]}
         aria-busy={!!skip && !!session.sending[actionKey(skip.action)] && sendingSide==='skip'}
         onclick={decline}><GameGlyph name="skip"/>{skip?.label ?? '跳过'}</button>

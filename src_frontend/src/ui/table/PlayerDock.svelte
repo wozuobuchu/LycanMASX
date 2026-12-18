@@ -15,6 +15,8 @@
     {@render hand()}
     {#if turn.active}
         <div class="turn-slot"><TurnCard {turn} {session} {expired} {openChat}/></div>
+    {:else if session.pair?.room.current_game}
+        <div class="dock-rest"><i aria-hidden="true"></i>等待下一次行动</div>
     {/if}
     <ActionReceipt {session}/>
     {#if notice?.stream==='private'}

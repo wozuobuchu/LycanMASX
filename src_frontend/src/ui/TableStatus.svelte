@@ -10,7 +10,6 @@
     import EventStage from './table/EventStage.svelte';
     import PhaseGlass from './table/PhaseGlass.svelte';
     import GameGlyph from './GameGlyph.svelte';
-    import JudgeBanner from './JudgeBanner.svelte';
     import { periodOf } from './judge-events';
     import type { Announcement } from './judge-playback';
     import type { DeckLock } from './deck-lock.svelte';
@@ -41,7 +40,7 @@
     const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
 </script>
 <section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
-    <div class="landscape">
+    <div class="landscape" data-cue={announcement?.motion}>
         <div class="lens">
             {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
             <PhaseGlass/>
@@ -63,7 +62,6 @@
         {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}
             {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
         </div>
-        <JudgeBanner item={announcement}/>
     </div>
     <div class="phase-strip">{#if board}
         <span>警徽　{board.badge_discarded ? '已销毁' : seatName(board.sheriff)}</span>
@@ -105,15 +103,12 @@
     .final-fan {position:absolute; pointer-events:none; inset:20% 19% 57%; display:flex; justify-content:center;}
     .final-fan span {height:100%; aspect-ratio:2/3; position:absolute; transform-origin:50% 232%; transform:rotate(var(--spread));}
     .final-fan ~ .phase-copy {z-index:1;}
-    .landscape:has(.final-fan):has(:global(.bulletin)) .phase-copy {align-self:center; padding-top:16%;}
     @media(prefers-reduced-motion:no-preference) {
-        .landscape:has(:global([data-motion=end])) .final-fan span {animation:spread 1.9s cubic-bezier(.18,.76,.24,1) both;}
+        .landscape[data-cue=end] .final-fan span {animation:spread 1.9s cubic-bezier(.18,.76,.24,1) both;}
         @keyframes spread {from {transform:rotate(0) scale(.65);opacity:.2;} 68% {transform:rotate(var(--spread));opacity:1;}}
     }
     @container table (width < 900px) {
         .final-fan {inset:14px 0 auto 50%; height:min(14cqw,50px); align-self:start;}
-        /* Keep the last public cue below the result instead of covering the hand. */
-        .landscape:has(.final-fan):has(:global(.bulletin)) {grid-template-rows:92px auto;}
-        .landscape:has(.final-fan):has(:global(.bulletin)) .phase-copy {display:grid; gap:3px; width:49%; padding:4px 8px; align-self:center;}
+        .landscape:has(.final-fan) .phase-copy {width:49%;}
     }
 </style>

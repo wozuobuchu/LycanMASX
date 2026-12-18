@@ -20,7 +20,7 @@
     @media(prefers-reduced-motion:no-preference) {
         i {animation:refraction 8.7s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
         @keyframes refraction {to {opacity:.14; transform:translate(3%,-4%) scale(1.07);}}
-        :global(.landscape:has([data-motion=sunrise])) .reflection::after {
+        :global(.landscape[data-cue=sunrise]) .reflection::after {
             content:''; position:absolute; inset:0;
             background:linear-gradient(125deg,transparent 28%,#ffdb9d 48%,#fff 49%,transparent 63%);
             animation:ray .94s ease-in-out both;
