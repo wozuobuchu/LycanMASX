@@ -139,7 +139,7 @@
         </nav>
     </div>
 </header>
-<main class="shell" class:cover-page={onCover} class:at-table={activeView === 'table'}>
+<main class="shell" class:cover-page={auth} class:at-table={activeView === 'table'}>
     {#if !onCover && session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
     {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
     {#if session.pendingRoom}<p class="loading" role="status">正在恢复房间</p>{/if}

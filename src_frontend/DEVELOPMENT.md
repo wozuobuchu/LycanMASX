@@ -4,6 +4,12 @@
 
 [连接与行动](#连接与行动) · [AI 托管](#ai-托管) · [测试](#测试) · [界面交互](#界面交互) · [图鉴](#左侧工具栏与图鉴) · [碎镜 UI 实施方案](UI_PLAN.md) · [待办](#待办)
 
+## 下载环境与本机服务
+
+前端 `download-env` 同时更新运行与开发依赖，保留安装脚本禁用策略。失败时清单和锁文件还原，重新按锁安装可恢复依赖目录。TypeScript 7.0 未提供 svelte-check 4.8.1 所需的编译器接口，`.pnpmfile.mjs` 只为这个版本的检查器安装独立的 6.x。更新检查器后重新验证兼容性。
+
+运行脚本以 Vite API 启动独立的本机服务。重复运行会请求首页和入口模块，连续两次失败时只重启通过进程归属校验的实例。查看 `build/run/windows` 或 `build/run/unix` 的 `health.log`、`stdout.log`、`stderr.log`，前一次服务日志带 `.previous` 后缀。排查久置异常时先留存这些日志。Release 的 `build/dist` 另行验证。
+
 ## 连接与行动
 
 在构建时配置[环境变量](.env.example)。`VITE_GAME_WS_URL` 指定默认游戏服。[请求设置](request-settings.mjs)中的 `VITE_GAME_REQUEST_TIMEOUT_MS` 默认 6000 毫秒，`VITE_GAME_REQUEST_MAX_RETRIES` 默认 2 次，可设为 0。模型调用另按[托管规则](#为什么这一席没有再请求模型)计数。

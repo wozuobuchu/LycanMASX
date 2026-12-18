@@ -180,14 +180,16 @@
     .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; isolation:isolate; contain:paint; }
     .covered { --motion-state:paused; }
     .glass { position:absolute; inset:-10px; }
-    .pan {width:100%;height:100%;}
+    .pan {width:100%;height:100%;will-change:translate;}
     svg { display:block; width:100%; height:100%; }
-    .mirror .glass { max-height:55vw; mask-image:linear-gradient(#000 86%,transparent); min-height:39vw; }
+    .mirror .glass { max-height:55vw; min-height:39vw; overflow:hidden; }
+    .glass::after { content:''; position:absolute; inset:86% 0 0; background:linear-gradient(transparent,#050b10); }
     .mirror::after {
         content:''; position:absolute; inset:0;
         background:linear-gradient(180deg,#03071244,transparent 18%,transparent 54%,#050b10a1 92%,#050b10);
     }
     @media(max-aspect-ratio:7/5) {
+        .glass::after {display:none;}
         .mirror .glass { inset:0 -2% auto; height:55vw; mask-image:linear-gradient(#000 78%,transparent); }
         .mirror { background:radial-gradient(ellipse at 9% 36%,#40132978,transparent 55%),radial-gradient(ellipse at 87% 40%,#11345599,transparent 55%),#050b10; }
     }
@@ -201,11 +203,12 @@
         .shards,.facets,.flare {
             transform-origin:50% 46%;
             translate:calc(-1.7 * var(--pan-x,0px)) calc(-1.6 * var(--pan-y,0px));
-            transition:scale var(--journey), opacity var(--journey);
+            transition:opacity var(--journey);
+            will-change:opacity;
         }
-        .entering .facets {scale:1.035;opacity:.68;}
-        .entering .shards {scale:1.09; opacity:0;}
-        .entering .flare {scale:1.05; opacity:.42;}
+        .entering .facets {opacity:.68;}
+        .entering .shards {opacity:0;}
+        .entering .flare {opacity:.42;}
         .mesh {animation:mesh 14s ease-in-out infinite alternate;}
         .glints { animation:shine 5s ease-in-out infinite alternate; }
         .spray { animation:shimmer 6s ease-in-out infinite alternate; }

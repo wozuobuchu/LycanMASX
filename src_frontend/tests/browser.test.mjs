@@ -664,6 +664,8 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     const enter=page.getByRole('button',{name:'进入游戏',exact:true});
     const back=page.getByRole('button',{name:'返回封面'});
     const castSize=await mirror.boundingBox();
+    const title = page.locator('.cover .identity');
+    const initialTitle = await title.boundingBox();
     await enter.click();
     // A background zoom or full-screen dimmer can flash even if the final frame is correct.
     const frames = await mirror.evaluate(async svg=>{
@@ -677,6 +679,11 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     });
     assert.ok(frames.every(([w,h,veil])=>Math.abs(w-castSize.width)<.01 && Math.abs(h-castSize.height)<.01 && veil==='none'));
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.mirror .shards')).opacity==='0');
+    const titleWhileHidden = await title.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+    });
+    assert.deepEqual(titleWhileHidden, initialTitle, 'title keeps its bounds throughout the crossfade');
     await back.click();
     const halfway=await mirror.evaluate(svg=>{
         const shard=svg.querySelector('.shards');
@@ -687,6 +694,17 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
         return opacity>0 && opacity<1;
     });
     assert.ok(halfway,'return must actually interpolate the same mirror');
+    // Sample after checking the live transition so a busy renderer cannot finish it while we wait.
+    const returningTitle = await title.evaluate(async el => {
+        const samples = [];
+        for (let n = 0; n < 7; n++) {
+            await new Promise(requestAnimationFrame);
+            const cover = getComputedStyle(el.closest('.cover'));
+            samples.push(cover.visibility === 'visible' ? Number(cover.opacity) : 0);
+        }
+        return samples;
+    });
+    assert.ok(returningTitle.at(-1) > 0 && returningTitle.every((v,i) => !i || v >= returningTitle[i-1]));
     const returning=await mirror.boundingBox();
     assert.ok(Math.abs(returning.width-castSize.width)<.01);
     assert.ok(Math.abs(returning.height-castSize.height)<.01);

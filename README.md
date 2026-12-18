@@ -50,7 +50,7 @@ bash ./src_backend/scripts/download-env.sh
 bash ./src_frontend/scripts/download-env.sh
 ```
 
-首次下载会用 vcpkg 构建 Drogon、Boost 等后端依赖，并按锁文件安装前端依赖。各自产物保存在对应工程的 `build/dependencies/`。同一套环境后续改源码时可直接编译。更新依赖或切换工具链时再运行相应的下载脚本。
+首次下载会用 vcpkg 构建 Drogon、Boost 等后端依赖。前端下载脚本每次默认检查全部直接依赖的最新稳定版，可能跨主版本并更新 `package.json` 和 `pnpm-lock.yaml`。复现已验证环境时使用 `./src_frontend/scripts/download-env.ps1 -Locked` 或 `bash ./src_frontend/scripts/download-env.sh --locked`。依赖保存在各工程的 `build/dependencies/`，只改源码可直接编译。
 
 <a name="build"></a>
 
@@ -114,7 +114,7 @@ bash ./src_frontend/scripts/download-env.sh
 git clone https://github.com/wozuobuchu/LycanMASX.git "$HOME/LycanMASX" &&
 cd "$HOME/LycanMASX" &&
 bash ./src_backend/scripts/download-env.sh &&
-bash ./src_frontend/scripts/download-env.sh
+bash ./src_frontend/scripts/download-env.sh --locked
 ```
 
 <a name="deploy-build"></a>
@@ -207,7 +207,7 @@ Caddy 提供静态网页和反向代理。同一台 Caddy 上有其他站点时�
 cd "$HOME/LycanMASX" && git pull --ff-only
 ```
 
-1. 如果新版修改了后端的 `src_backend/vcpkg.json`，重新运行 `bash ./src_backend/scripts/download-env.sh`。如果前端依赖或 `src_frontend/pnpm-lock.yaml` 有变，重新运行 `bash ./src_frontend/scripts/download-env.sh`。
+1. 如果新版修改了后端的 `src_backend/vcpkg.json`，重新运行 `bash ./src_backend/scripts/download-env.sh`。如果前端依赖或 `src_frontend/pnpm-lock.yaml` 有变，重新运行 `bash ./src_frontend/scripts/download-env.sh --locked`。
 2. 等当前对局结束，重新执行[构建并发布前后端](#deploy-build)的命令，使用与首次部署相同的 WSS 地址。
 3. 发布成功后，执行 `sudo systemctl restart lycanmasx`，再用 `systemctl status lycanmasx --no-pager` 确认服务已启动。让玩家刷新网页、重新注册并进入大厅。Caddy 会直接提供更新后的静态文件，只有改动 Caddyfile 时才需校验并重载配置。
 

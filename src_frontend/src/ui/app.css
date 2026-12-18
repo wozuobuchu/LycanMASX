@@ -159,7 +159,6 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 }
 
 #app:has(.auth-bg) { display: flex; flex-direction: column; min-height: 100dvh; }
-.shell:has(> .login-card) { margin-top:16px; display: flex; flex-direction: column; flex: 1; margin-bottom: 16px; }
 
 .primary {
     display: inline-flex; align-items: center; justify-content: center; justify-self: start; gap: 8px;
@@ -306,7 +305,7 @@ input::placeholder { color: var(--muted); }
 .masthead.auth .header-inner {width:calc(100% - 2 * var(--gutter));}
 .main-nav a {min-width:44px; font-weight:550;}
 .main-nav a[aria-current] { background:linear-gradient(transparent,#d3e9e721); }
-.shell.cover-page {margin:0;}
+.shell.cover-page {position:relative; margin:0; min-height:calc(100dvh - var(--header-height));}
 .cut,button.cut {
     position:relative; isolation:isolate; border:0; clip-path:var(--cut); min-height:44px; padding:9px 19px;
     color:var(--ink); background:linear-gradient(96deg,#d9edeb72,#a2bdc12b 45%,#94afb326,#d3e5ea69); cursor:pointer;

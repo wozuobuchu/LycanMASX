@@ -1,5 +1,6 @@
 <script lang="ts">
     import { FRONTEND_VERSION } from '../data/version';
+    import { fade } from 'svelte/transition';
     import { bytes, isId, localId } from '../protocol/messages';
     import { serverAddress, storedIdentity } from '../protocol/servers';
     import { Session, reason } from './session.svelte';
@@ -42,6 +43,7 @@
         if (session.online) token = '';
     }
 </script>
+<div class="login-plane" transition:fade={{duration:matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 265}}>
 <section class="login-card">
     <div class="login-copy">
         <div class="login-title">
@@ -79,8 +81,14 @@
     </div>
 </section>
 <small class="login-version">{FRONTEND_VERSION}</small>
+</div>
 
 <style>
+    .login-plane {
+        position:absolute; inset:0; overflow:auto; overscroll-behavior:contain;
+        display:flex; flex-direction:column; padding:16px max(14px, var(--gutter)); will-change:opacity;
+    }
+    .login-plane:global([inert]) {pointer-events:none;}
     .login-title {display:flex; align-items:center; justify-content:space-between; gap:4px;}
     .login-card {
         width:min(100%,432px); margin:auto; padding:clamp(16px,3vw,32px); border-block:1px solid var(--control-line);
@@ -95,10 +103,7 @@
     .game-form .cut {justify-self:stretch; width:100%;}
     summary {cursor:pointer; color:var(--muted);}
     summary:hover {color:var(--accent);}
-    @media(prefers-reduced-motion:no-preference) {
-        .login-card {animation:open .32s .16s ease-out backwards;}
-        @keyframes open {from {opacity:0; transform:translateY(10px); clip-path:polygon(20% 0,100% 0,80% 100%,0 100%);} to {clip-path:polygon(0 0,100% 0,100% 100%,0 100%);}}
-    }
+    .login-card,.login-version {flex:none;}
     .login-version { margin-top: auto; padding-top: 16px; text-align: center; color: var(--muted); font-size: 12px; }
     .advanced-registration summary { cursor: pointer; color: var(--muted); font-size: 14px; padding-block: 6px; }
     .registration-flags { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-block: 6px; }

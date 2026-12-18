@@ -2,4 +2,4 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-pnpm install --frozen-lockfile --prod=false --ignore-scripts
+exec node scripts/install-dependencies.mjs "$@"

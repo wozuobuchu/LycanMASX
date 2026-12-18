@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param()
+param([switch]$Locked)
 
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    & pnpm install --frozen-lockfile --prod=false --ignore-scripts
+    if ($Locked) { & node scripts/install-dependencies.mjs --locked }
+    else { & node scripts/install-dependencies.mjs }
     exit $LASTEXITCODE
 }
 finally {

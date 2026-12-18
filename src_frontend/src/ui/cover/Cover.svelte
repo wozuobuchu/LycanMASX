@@ -28,6 +28,7 @@
                     </linearGradient>
                     <clipPath id="letter-edge"><use href="#letters"/></clipPath>
                 </defs>
+                <use href="#letters" fill="#101327" stroke="#101327" stroke-width="6" opacity=".64" y="4"/>
                 <use href="#letters" fill="#fd2c62" x="-2.5" y="2.5"/>
                 <use href="#letters" fill="#46eaff" x="2" y="-1"/>
                 <use href="#letters" fill="url(#porcelain)"/>
@@ -49,13 +50,14 @@
 <style>
     .cover {
         min-height:max(390px, calc(100dvh - var(--header-height))); display:flex; flex-direction:column; align-items:center;
-        justify-content:center; padding:0 0 clamp(38px,10vh,124px); position:relative; text-align:center;
+        justify-content:center; padding:0 0 clamp(38px,10vh,124px); position:absolute; inset:0 0 auto; text-align:center;
+        /* Keep the same compositing surface at both ends of the crossfade. */
+        will-change:opacity;
     }
     .cover[inert] {
-        position:fixed; inset:var(--header-height) 0 0; visibility:hidden;
-        opacity:0; pointer-events:none; overflow:hidden;
+        visibility:hidden; opacity:0; pointer-events:none;
     }
-    .identity { width:clamp(260px,34vw,620px); max-width:96vw; filter:drop-shadow(0 3px 12px #010515) drop-shadow(0 1px 3px #060f24); }
+    .identity { width:clamp(260px,34vw,620px); max-width:96vw; text-shadow:0 2px 5px #060f24; }
     h1 svg { width:100%; display:block; }
     .wordmark { display:flex; align-items:center; justify-content:center; gap:3%; color:white;
         font:600 clamp(13px,1.35vw,26px)/1.4 Georgia,serif; letter-spacing:.47em; text-indent:.47em; }
@@ -86,15 +88,14 @@
         small { display:none; }
     }
     @media(prefers-reduced-motion:no-preference) {
-        .cover {transition:opacity .32s ease-out;}
-        .cover[inert] {transition:opacity .2s,visibility 0s .2s;}
-        .cover[inert] .shine {animation:none;}
-        .cover:not([inert]) .gate {animation:return .35s .08s ease-out backwards;}
+        .cover {transition:opacity .38s ease-out;}
+        .cover[inert] {transition:opacity .24s,visibility 0s .24s; --motion-state:paused;}
+        .gate {transition:translate .34s ease-out;}
+        .cover[inert] .gate {translate:0 8px;}
         .shine {animation:sweep 7.7s linear infinite; animation-play-state:var(--motion-state,running);}
         .gate .cut {transition:clip-path .2s,filter .2s,translate .18s;}
         .gate .cut:hover {clip-path:polygon(24px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 24px);}
         .gate .cut:active {translate:0 2px;}
-        @keyframes return {from {opacity:0; translate:0 8px;}}
         @keyframes sweep {0%,83% {translate:0} 100% {translate:640px}}
     }
 </style>
