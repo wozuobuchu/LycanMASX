@@ -35,13 +35,16 @@
     const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
     const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
     const roomTools = $derived(session.online && session.bound !== null && route.view !== 'replay');
+    const mobile = matchMedia('(max-width:700px)');
+    let small = $state(mobile.matches);
+    const collapsible = $derived(roomTools || small);
     let dock: HTMLDivElement;
     let hovered = $state(false), pinned = $state(false);
     let restoreFocus = true;
     let fromCoverGuide = false;
-    const toolsVisible = $derived(!roomTools || hovered || pinned || !!route.panel);
+    const toolsVisible = $derived(!collapsible || hovered || pinned || !!route.panel);
     $effect(() => {
-        if (!roomTools) { hovered = false; pinned = false; }
+        if (!collapsible) { hovered = false; pinned = false; }
     });
 
     function collapse(focus = true) {
@@ -52,15 +55,18 @@
         } else if (focus) document.getElementById('tool-handle')?.focus({preventScroll:true});
     }
     function outside(event: PointerEvent) {
-        if (roomTools && toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
+        if (event.target instanceof Element && event.target.closest(".main-nav")) return;
+        if (collapsible && toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
     }
     function trackMouse(event: PointerEvent) {
-        if (!roomTools || event.pointerType !== 'mouse') return;
+        if (!collapsible || event.pointerType !== 'mouse') return;
         const inside = dock.contains(event.target as Node);
         if (inside && !(event.relatedTarget instanceof Node && dock.contains(event.relatedTarget))) hovered = true;
         else if (!inside) hovered = false;
     }
     onMount(() => {
+        const resize = () => { small = mobile.matches; hovered = pinned = false; };
+        mobile.addEventListener('change', resize);
         const update = async () => {
             const previous = route.panel;
             const next = readRoute(location.hash);
@@ -76,7 +82,7 @@
             if (previous && !route.panel) {
                 hovered = pinned = false;
                 await tick();
-                const trigger = roomTools ? 'tool-handle' : fromCoverGuide && onCover ? 'cover-guide' : 'tool-' + previous;
+                const trigger = fromCoverGuide && onCover ? 'cover-guide' : collapsible ? 'tool-handle' : 'tool-' + previous;
                 if (restoreFocus) document.getElementById(trigger)?.focus({ preventScroll: true });
                 fromCoverGuide = false;
                 restoreFocus = true;
@@ -91,7 +97,7 @@
         const visibility = () => document.documentElement.style.setProperty('--motion-state', document.hidden ? 'paused' : 'running');
         visibility();
         document.addEventListener('visibilitychange', visibility);
-        return () => { document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
+        return () => { mobile.removeEventListener('change', resize); document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
@@ -102,7 +108,7 @@
 </script>
 
 <svelte:window onpointerdown={outside} onpointerover={trackMouse} onkeydown={(event) => {
-    if (event.key === 'Escape' && (route.panel || (roomTools && toolsVisible)) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
+    if (event.key === 'Escape' && (route.panel || (collapsible && toolsVisible)) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
         event.preventDefault();
         collapse();
     }
@@ -168,13 +174,18 @@
         {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
-<div bind:this={dock} class:room-dock={roomTools}>
-{#if roomTools}
+<div bind:this={dock} class:room-dock={collapsible} class:in-room={roomTools}>
+{#if collapsible}
     <button id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
-        onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}></button>
+        onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}>
+        <svg viewBox="0 0 24 32" aria-hidden="true">
+            <path d="M2 2 16 16 2 30M8 11 13 2M8 21 13 30" fill="none" stroke="currentColor"/>
+            <path d="M5 11 10 16 5 21 1 16Z" fill="currentColor"/>
+        </svg>
+    </button>
 {/if}
 <nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
-    onfocusin={()=>{if (roomTools) pinned=true;}}>
+    onfocusin={()=>{if (collapsible) pinned=true;}}>
     {#each tools as panel}
         <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}

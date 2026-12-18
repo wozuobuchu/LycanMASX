@@ -95,6 +95,10 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     await button(host,'房间管理').click();await button(host,'离开房间').click();
     await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
     gates.get(7).release.resolve();
+    if (width <= 700) {
+        await host.locator('#tool-rail').waitFor({state:'hidden'});
+        await host.locator('#tool-handle').click();
+    }
     await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,8).getByText('已离开原房间，未继续调度').waitFor();
     assert.equal(actions.filter(a=>a==='join_room').length,7);

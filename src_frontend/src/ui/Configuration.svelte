@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     import { GameError, readTemplateCatalog, type Configuration, type Pair, type TemplateCatalog } from '../protocol/messages';
     import type { Session } from './session.svelte';
     import { presetName, roleName, ruleNames, ruleValueName } from './game-labels';
@@ -9,18 +9,28 @@
     let selection = $state(''), edited = $state<Configuration>({deck:{},rules:{}});
     let version = 0;
     let loading = $state(false);
+    let readingCatalog = $state(true);
     let invalidField = $state('');
     let countsOpen = $state(false);
+    let editor: HTMLDivElement;
+    const groups = [
+        {title:'胜负与公开信息', keys:['victory','reveal_eliminated_roles','public_ballots']},
+        {title:'警长与警徽', keys:['sheriff','sheriff_badge_explosion']},
+        {title:'夜间规则', keys:['first_night_attacks','first_night_charm','witch_self_save','guard_and_save']},
+    ];
     const MIN_PLAYERS = 4, MAX_PLAYERS = 16;
     const playerCount = $derived(Object.values(edited.deck).reduce((total, count) => total + count, 0));
     const permissions = $derived(pair.self.actions.some(a => a.action === 'set_template'));
+    const pending = new Map<string,ReturnType<Session['command']>>();
     const choices: Record<string,string[]> = {victory:['eliminate_group','eliminate_faction'],sheriff_badge_explosion:Object.keys(badgeExplosion.modes),witch_self_save:['forbidden','first_night_only','allowed'],guard_and_save:['die','survive']};
     let applied = $derived(JSON.stringify(pair.room.configuration));
     let appliedPreset = $derived(pair.room.preset_key ?? '');
     $effect(() => { edited = JSON.parse(applied); selection = appliedPreset; loading = false; ++version; });
     onMount(() => { void loadCatalog(); });
     async function loadCatalog() {
+        readingCatalog = true;
         const reply = await session.command('template_catalog');
+        readingCatalog = false;
         const available = readTemplateCatalog(reply?.catalog);
         if (available) catalog = available;
     }
@@ -29,7 +39,14 @@
         const seq = ++version;
         invalidField = '';
         loading = true;
-        const r = await session.command('get_template', key ? {preset:key} : {}, 'get_template/' + key);
+        // A → B → A can revisit an in-flight key. Session ignores duplicate jobs, so reuse A's reply.
+        let request = pending.get(key);
+        if (!request) {
+            request = session.command('get_template', key ? {preset:key} : {}, 'get_template/' + key);
+            pending.set(key, request);
+        }
+        const r = await request;
+        pending.delete(key);
         if (seq === version) {
             loading = false;
             if (r?.configuration) edited = structuredClone(r.configuration as Configuration);
@@ -45,41 +62,126 @@
                 if (error instanceof GameError && typeof error.detail.field === 'string') {
                     invalidField = error.detail.field;
                     if (invalidField.startsWith('deck')) countsOpen = true;
+                    await tick();
+                    const field = editor?.querySelector<HTMLElement>('[aria-invalid=true]');
+                    field?.focus({preventScroll:true});
+                    field?.scrollIntoView({block:'center'});
                 }
                 throw error;
             }
         });
     }
 </script>
-<section class="game-box">
-        <fieldset disabled={!permissions} class="game-form">
-            <label>板型<select aria-label="板型" value={selection} onchange={e => loadPreset(e.currentTarget.value)}>
-                <option value="">当前配置</option>{#each catalog.presets as key}<option value={key}>{presetName(key)}</option>{/each}</select></label>
+
+<div class="configuration">
+    <div class="editor" bind:this={editor}>
+        <fieldset class="game-form" disabled={!permissions}>
+            <label class="preset">板型
+                <select aria-label="板型" aria-busy={readingCatalog} disabled={readingCatalog} value={readingCatalog ? '' : selection} onchange={e => loadPreset(e.currentTarget.value)}>
+                    {#if readingCatalog && !catalog.presets.length}
+                        <option value="">{selection ? presetName(selection) : '读取板型…'}</option>
+                    {:else}<option value="">当前配置</option>{/if}
+                    {#each catalog.presets as key}<option value={key}>{presetName(key)}</option>{/each}
+                </select>
+            </label>
             {#if session.sending['get_template/'+selection]}<span class="sending" role="status">读取板型</span>{/if}
-            {#if !catalog.presets.length}<button type="button" onclick={loadCatalog}>重新读取板型</button>{/if}
-            <fieldset disabled={loading} class="rule-grid">{#each Object.entries(ruleNames) as [key,label]}
-                {#if choices[key]}<label>{label}<select disabled={key === 'sheriff_badge_explosion' && !edited.rules.sheriff} aria-invalid={invalidField === 'rules.'+key} bind:value={edited.rules[key]}>{#each choices[key] as v}<option value={v}>{ruleValueName(v)}</option>{/each}</select></label>
-                {:else}<label class="check"><input type="checkbox" aria-invalid={invalidField === 'rules.'+key} checked={edited.rules[key] === true} onchange={e => edited.rules[key] = e.currentTarget.checked} />{label}</label>{/if}
-            {/each}</fieldset>
-            <details bind:open={countsOpen}><summary>编辑角色张数</summary><div class="role-counts">{#each catalog.roles as key}
-                <label>{roleName(key)}<input type="number" min="0" max={MAX_PLAYERS} aria-invalid={invalidField === 'deck.'+key} value={edited.deck[key] ?? 0} oninput={e => edited.deck[key] = e.currentTarget.valueAsNumber || 0} /></label>
-            {/each}</div></details>
-            {#if permissions}
-                <small>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
-                <button class="accent-button" aria-busy={!!session.sending.set_template} disabled={!catalog.presets.length || loading || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS} onclick={apply}>应用配牌与房规</button>
-            {/if}
+            {#if !readingCatalog && !catalog.presets.length}<button type="button" onclick={loadCatalog}>重新读取板型</button>{/if}
+            <fieldset disabled={loading} class="rule-grid">
+                {#each groups as group,i}
+                    <section class="group">
+                        <h3><span aria-hidden="true">0{i+1}</span>{group.title}</h3>
+                        {#each group.keys as key}
+                            <label class="rule">
+                                {ruleNames[key]}
+                                {#if choices[key]}
+                                    <select disabled={key === 'sheriff_badge_explosion' && !edited.rules.sheriff}
+                                        aria-invalid={invalidField === 'rules.'+key} bind:value={edited.rules[key]}>
+                                        {#each choices[key] as v}<option value={v}>{ruleValueName(v)}</option>{/each}
+                                    </select>
+                                {:else}
+                                    <input type="checkbox" aria-invalid={invalidField === 'rules.'+key}
+                                        checked={edited.rules[key] === true} onchange={e => edited.rules[key] = e.currentTarget.checked} />
+                                {/if}
+                            </label>
+                        {/each}
+                    </section>
+                {/each}
+            </fieldset>
+            <details bind:open={countsOpen} ontoggle={e=>{
+                if (e.currentTarget.open && !invalidField) e.currentTarget.querySelector('summary')?.scrollIntoView({block:'start'});
+            }}>
+                <summary>编辑角色张数</summary>
+                <div class="role-counts">
+                    {#each catalog.roles as key}
+                        <label class:included={edited.deck[key] > 0}>{roleName(key)}<input type="number" min="0" max={MAX_PLAYERS}
+                            disabled={loading} aria-invalid={invalidField === 'deck.'+key} value={edited.deck[key] ?? 0}
+                            oninput={e => edited.deck[key] = e.currentTarget.valueAsNumber || 0} /></label>
+                    {/each}
+                </div>
+            </details>
         </fieldset>
-</section>
+    </div>
+    {#if permissions}
+        <footer>
+            <small class:invalid={playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS}>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
+            <button class="cut primary" aria-busy={!!session.sending.set_template}
+                disabled={!catalog.presets.length || loading || !!session.sending.set_template || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS}
+                onclick={apply}>应用配牌与房规</button>
+        </footer>
+    {/if}
+</div>
 
 <style>
-    .game-form { margin-top:12px; gap:14px; }
-    .rule-grid {border:0; margin:0; padding:12px 0; min-width:0; border-block:1px solid var(--line);}
-    .rule-grid label {align-content:end; min-width:0;}
-    .rule-grid label.check {min-height:44px; cursor:pointer; background:var(--soft); padding:7px;}
-    .role-counts {margin-block:10px;}
-    .role-counts label {grid-template-columns:1fr 63px; align-items:center; padding-left:8px; background:#162938;}
-    .game-form summary {display:flex; align-items:center; justify-content:space-between; min-height:44px;}
-    .game-form summary::after {content:'＋';font-size:20px; color:var(--accent);}
+    .configuration {flex:1;display:flex;flex-direction:column;min-height:0;--pad:clamp(12px,2vw,22px);}
+    .editor {flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;}
+    .game-form {margin:0;gap:16px;padding:14px var(--pad) 4px;}
+    .game-form label.preset {grid-template-columns:auto 1fr;gap:26px;align-items:center;font-size:16px;}
+    .preset select {background:linear-gradient(105deg,#204159,#0b1a2d);color:#dcfaff;border-left:3px solid #81e4f4;font-size:16px;}
+    .rule-grid {border:0;margin:0;padding:0;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;}
+    .group:last-child {grid-area:1/2/3;}
+    .group h3 {
+        display:flex;align-items:center;gap:10px;margin:0;font-size:15px;line-height:32px;
+        color:#d3f2ff;background:linear-gradient(100deg,#213d54,transparent),var(--dots);
+    }
+    .group h3 span {font:650 13px var(--latin);padding:5px 12px 5px 8px;color:#142137;background:#9ce7f7;clip-path:polygon(0 0,100% 0,79% 100%,0 100%);}
+    .group:last-child h3 span {background:#ffb3ce;}
+    .game-form label.rule {
+        display:flex;align-items:center;justify-content:space-between;min-height:50px;min-width:0;
+        padding:3px 4px 3px 8px;border-bottom:1px solid #253f53;color:#bbd4de;cursor:pointer;
+    }
+    .rule:is(:hover,:focus-within) {background:#568fc31c;}
+    .rule:has(:disabled) {opacity:.68;cursor:default;}
+    .rule select {width:min(56%,154px);background-color:#0a1624;border:1px solid #345268;}
+    .rule input[type=checkbox] {
+        appearance:none;cursor:pointer;flex:none;display:grid;align-content:center;width:48px;height:26px;
+        margin:0;padding:3px;background:#07131f;border:1px solid #617583;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+    }
+    .rule input::before {content:'';width:18px;height:18px;background:#7d93a3;clip-path:polygon(4px 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);}
+    .rule input:checked {background:#286078;border-color:var(--accent);}
+    .rule input:checked::before {translate:22px 0;background:var(--accent);}
+    .rule input:focus-visible {outline-offset:-3px;outline:2px solid #fff;}
+    @media(prefers-reduced-motion:no-preference){.rule input::before {transition:translate .16s ease-out;}}
+    @media(forced-colors:active){.rule input[type=checkbox]{appearance:auto;clip-path:none;}.rule input::before{display:none;}}
+    .role-counts {margin-block:10px;gap:6px;}
+    .role-counts label {grid-template-columns:1fr 56px;align-items:center;padding-left:8px;background:#0c1a28;font-weight:500;color:#adc4d5;}
+    .role-counts .included {color:#bcf6ff;background:#193849;box-shadow:inset 2px 0 var(--accent);}
+    .game-form summary {display:flex;align-items:center;justify-content:space-between;min-height:44px;font-weight:600;padding-left:6px;}
+    .game-form summary::after {content:'＋';font-size:20px;color:var(--accent);}
     details[open] summary::after {content:'−';}
-    .game-form .accent-button {min-height:44px;}
+    footer {
+        flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px var(--pad);
+        background:linear-gradient(115deg,#183449,#0b1929);border-top:1px solid #41728c;
+    }
+    footer small {color:#cae3ee;font-variant-numeric:tabular-nums;}
+    footer .invalid {color:#ffb3ce;}
+    footer button {min-width:38%;font-weight:700;}
+    @media(max-width:640px) {
+        .rule-grid {grid-template-columns:1fr;}
+        .group:last-child {grid-area:auto;}
+        .role-counts {grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),1fr));}
+    }
+    @media(max-width:460px) {
+        footer {flex-direction:column;gap:5px;padding-block:8px;}
+        footer button {width:100%;}
+    }
 </style>

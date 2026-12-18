@@ -187,7 +187,7 @@
         </dialog>
     </div>
     <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>
-        {#if editing}<header><h2>配牌与房规</h2><button class="icon-button" aria-label="关闭配置" onclick={()=>settings.close()}><GameGlyph name="close"/></button></header>
+        {#if editing}<header><h2>配牌与房规<small aria-hidden="true">ROOM RULES</small></h2><button class="icon-button" aria-label="关闭配置" onclick={()=>settings.close()}><GameGlyph name="close"/></button></header>
             {#if session.notice}<p role="status">{session.notice}</p>{/if}<Configuration {pair} {session}/>{/if}
     </dialog>
 </div>

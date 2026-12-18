@@ -747,9 +747,24 @@ test('every room configuration seats and readies its players using the release U
     await host.setViewportSize({width:320,height:680});
     assert.ok(await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await button(host,'配牌与房规').click();
+    const preset = host.getByLabel('板型',{exact:true});
+    await preset.locator('option[value="six_player_open"]').waitFor({state:'attached'});
+    await preset.evaluate(el=>{
+        for(const key of ['six_player_open','standard','six_player_open']){
+            el.value=key;
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+    });
+    await host.getByText(/^已配 6 张/).waitFor();
+    assert.equal(await preset.inputValue(),'six_player_open');
+    await preset.selectOption('standard');
+    await host.getByText(/^已配 12 张/).waitFor();
+    const footer=host.locator('.settings-dialog footer');
+    const resting=await footer.boundingBox();
     await host.getByText('编辑角色张数',{exact:true}).click();
     const wolves = host.getByRole('spinbutton',{name:'狼人',exact:true});
     await wolves.waitFor();
+    assert.deepEqual(await footer.boundingBox(),resting);
     const options = await host.getByLabel('板型',{exact:true}).locator('option:not([value=""])')
         .evaluateAll(items => items.map(item => [item.value, item.text]));
     assert.deepEqual(Object.fromEntries(options), Object.fromEntries(Object.entries(templates).map(([key, item]) => [key, item.name])));
@@ -759,6 +774,9 @@ test('every room configuration seats and readies its players using the release U
     await button(host,'应用配牌与房规').click();
     await host.getByRole('dialog',{name:'配牌与房规'}).getByRole('status').filter({hasText:'deck.werewolf'}).waitFor();
     assert.equal(await wolves.getAttribute('aria-invalid'),'true');
+    assert.ok(await wolves.evaluate(el=>document.activeElement===el));
+    assert.ok(await host.locator('.settings-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth &&
+        el.querySelector('footer').getBoundingClientRect().bottom<=window.innerHeight));
     await wolves.fill('4');
     await button(host,'关闭配置').click();
     await host.setViewportSize({width:1280,height:800});
@@ -953,7 +971,8 @@ test('room tools overlay the same table and chat signatures survive seat changes
     await host.locator('[data-sit="2"]').tap();
     await guest.getByRole('article',{name:'2 号席 '+name,exact:true}).waitFor();
     await button(host,'房间管理').click(); await button(host,'离开房间').click();
-    await host.getByRole('heading',{name:'游戏大厅'}).waitFor(); assert.ok(await host.locator('#tool-guide').isVisible());
+    await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
+    await handle.tap(); assert.ok(await host.locator('#tool-guide').isVisible());
     await guest.locator('.chat-history .system').filter({hasText:name+' 离开了房间'}).waitFor();
 });
 
@@ -1028,8 +1047,13 @@ test('awakened maiden privately inherits her departing idol and enters the pack'
     await button(seats[wolf],'离开房间').click();
     await girl.locator('[data-hand="awakened_lonely_maiden"][data-faction="2"]').waitFor();
     await girl.locator('[data-chat-tab="faction"]').waitFor();
-    await girl.getByText('查验所见身份　狼人',{exact:true}).waitFor();
+    const inherited = girl.getByText('查验所见身份　狼人',{exact:true});
+    await inherited.waitFor({state:'attached'});
+    assert.equal(await inherited.isVisible(),false);
+    await girl.locator('.table-fold summary').click();
+    await inherited.waitFor();
     const seer = seats[roles.indexOf('seer')];
+    await seer.locator('.table-fold summary').click();
     assert.equal(await seer.getByText('查验所见身份　狼人',{exact:true}).count(),0);
     assert.equal(await seer.locator('[data-chat-tab="faction"]').count(),0);
 });
@@ -1072,7 +1096,7 @@ test('sixteen occupied playing seats remain selectable at all table widths', {ti
         assert.ok(hit.width>=44 && hit.height>=44);
         assert.deepEqual([icon.width,icon.height],[20,20]);
         await target.scrollIntoViewIfNeeded();
-        await sampleCourt(page,'.wing,.roster-list,.seat-wrap,.seat-hit',()=>target.click());
+        await sampleCourt(page,'.wing,.roster-list,.seat-wrap,.seat-hit,.turn-controls button',()=>target.click());
         assert.ok(await card.locator('[data-accept]').isEnabled());
         assert.ok(await page.locator('.seat-wrap .face').evaluateAll(labels=>labels.every(label=>
             label.getBoundingClientRect().bottom <= label.closest('.seat').getBoundingClientRect().bottom+1

@@ -140,10 +140,18 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
         await t.test('nonmodal tool rail at ' + width + 'px', async () => {
             await page.setViewportSize({ width, height: 500 });
             await page.goto(origin + '/#/table');
+            const handle=page.locator('#tool-handle');
+            const narrow=width<=700;
+            const trigger=panel=>narrow ? handle : tool(panel);
+            if (narrow) {
+                await rail.waitFor({state:'hidden'});
+                await handle.click();
+            }
             await rail.waitFor();
+            await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
             const before = await rail.boundingBox();
             const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
-            assert.equal(viewportWidth - (before.x + before.width), width <= 700 ? 4 : 10);
+            assert.equal(before.x, narrow ? 24 : 10);
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
             assert.equal(await page.evaluate(() => scrollY), await page.evaluate(() => Math.max(0, document.scrollingElement.scrollHeight - innerHeight)));
             assert.deepEqual(await rail.boundingBox(), before);
@@ -191,12 +199,13 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
                     await dialog.getByLabel('AI 昵称').waitFor();
                 }
                 const box = await dialog.boundingBox();
-                assert.ok(box.x >= 0 && box.x + box.width <= before.x);
+                assert.ok(box.x >= before.x + before.width && box.x + box.width <= viewportWidth);
                 assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
                 await page.keyboard.press('Escape');
                 await dialog.waitFor({ state: 'detached' });
                 assert.deepEqual(await main.boundingBox(), background);
-                assert.ok(await tool(panel).evaluate(el => el === document.activeElement));
+                assert.ok(await trigger(panel).evaluate(el => el === document.activeElement));
+                if (narrow) await handle.click();
                 assert.ok(page.url().endsWith('#/table'));
             }
             await tool('帮助').click();
@@ -231,16 +240,17 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
 
             await page.getByRole('button', { name: '关闭侧栏' }).click();
             await dialog.waitFor({ state: 'detached' });
-            assert.ok(await tool('图鉴').evaluate(el => el === document.activeElement));
+            assert.ok(await trigger('图鉴').evaluate(el => el === document.activeElement));
             await page.goBack();
             await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
             await page.goForward();
             await dialog.waitFor({ state: 'detached' });
+            if(narrow) await handle.click();
             await tool('帮助').click();
             await dialog.getByRole('heading', { name: '帮助' }).waitFor();
             await tool('帮助').click();
             await dialog.waitFor({ state: 'detached' });
-            assert.ok(await tool('帮助').evaluate(el => el === document.activeElement));
+            assert.ok(await trigger('帮助').evaluate(el => el === document.activeElement));
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         });
         await t.test('role detail keyboard, scrolling and dismissal at ' + width + 'px', async t => {
@@ -362,7 +372,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             }
             await page.keyboard.press('Escape');
             await page.locator('#tool-panel').waitFor({ state: 'detached' });
-            assert.ok(await page.locator('#tool-guide').evaluate(el => el === document.activeElement));
+            assert.ok(await page.locator(width<=700?'#tool-handle':'#tool-guide').evaluate(el => el === document.activeElement));
         });
     }
 
@@ -415,6 +425,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             assert.equal(y > 0, height === 500);
             assert.equal(await guide.evaluate(() => innerWidth > document.documentElement.clientWidth), y > 0);
             const pageLayout = await geometry();
+            if(width<=700)await guide.locator('#tool-handle').click();
             await tool.click();
             await card.scrollIntoViewIfNeeded();
             const panelLayout = await geometry();
@@ -438,7 +449,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await detail.waitFor();
             await guide.goBack();
             await guide.locator('#tool-panel').waitFor({ state: 'detached' });
-            assert.ok(await tool.evaluate(el => el === document.activeElement));
+            assert.ok(await (width<=700?guide.locator("#tool-handle"):tool).evaluate(el => el === document.activeElement));
             assert.deepEqual(await geometry(), pageLayout);
             assert.equal(await guide.evaluate(() => scrollY), y);
         }
@@ -478,13 +489,15 @@ test('portrait cover, motion preference and failure fallback in Edge', async t =
     assert.equal(await page.locator('.mirror').evaluate(el => el.getAnimations({subtree:true}).length),0);
     const guide = page.getByRole('link',{name:'角色图鉴', exact:true});
     const rail = page.getByRole('navigation',{name:'侧栏工具'});
-    const before = await rail.boundingBox();
+    const handle=page.locator('#tool-handle');
+    const before = await handle.boundingBox();
+    assert.equal(await rail.isVisible(),false);
     await guide.press('Enter');
     await page.getByRole('button',{name:'关闭侧栏'}).waitFor();
-    assert.deepEqual(await rail.boundingBox(),before);
+    assert.deepEqual(await handle.boundingBox(),before);
     await page.getByRole('button',{name:'关闭侧栏'}).click();
     await page.locator('#cover-guide:focus').waitFor();
-    assert.deepEqual(await rail.boundingBox(),before);
+    assert.deepEqual(await handle.boundingBox(),before);
     await page.route('**/*.webp',route => route.abort());
     await page.reload();
     const enter = page.getByRole('button',{name:'进入游戏',exact:true});
