@@ -15,8 +15,8 @@
 <section class="members" class:crowded={count>8} aria-label="房间成员">
     <JudgeBanner item={bulletin}/>
     <div class="assembly">
-        <h2>房间成员 <small>{seated} / {count} 席</small></h2>
-        {@render observers()}
+        <h2><span>房间成员</span> <small>{seated} / {count} 席</small></h2>
+        <div class="assembly-tools">{@render observers()}</div>
     </div>
     <div class="dais">{@render mirror()}</div>
     <div class="roster-list">

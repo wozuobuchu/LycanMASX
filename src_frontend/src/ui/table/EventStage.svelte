@@ -62,7 +62,7 @@
         background:linear-gradient(108deg,#bfdcd646 11%,transparent 11.5% 78%,#e5f1ef17 78.5%,transparent 89%),
             linear-gradient(96deg,#24383bc2,#1a2f37f2 48%,#243840d9 85%,transparent);
         border-top:1px solid var(--hairline); clip-path:polygon(5% 0,100% 0,92% 91%,21% 100%,0 88%); text-align:left;}
-    .orator svg {height:90%; max-width:44%; aspect-ratio:1; flex:none; clip-path:var(--cut);}
+    .orator svg {height:90%; max-width:44%; aspect-ratio:1; flex:none;}
     .orator div {min-width:0;line-height:1.16;}
     .orator b,.orator strong {display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;}
     .orator b {color:var(--accent); font:700 14px var(--latin);}
@@ -84,7 +84,6 @@
        lines above the phase text and keep the avatar clear of the bevel. */
     @media(max-height:730px) {
         .orator {gap:5px;font-size:12px;}
-        .orator svg {clip-path:polygon(20% 0,100% 0,100% 80%,80% 100%,0 100%,0 20%);}
         .orator b {font-size:11px;line-height:1.15;}
         .orator i:nth-child(2) {height:11px;}
         @container table (min-width:900px) {

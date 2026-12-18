@@ -367,7 +367,7 @@ test('one browser hosts five isolated AI identities through the management drawe
     const previousGame=await host.locator('.live-table').getAttribute('data-game');
     // Public player messages may have opened the right-hand sheet above the result.
     if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
-    await button(host,'关闭上局结果').click();
+    await host.locator('[data-outcome][open] summary').click();
     assert.equal(await host.locator('[data-outcome]').evaluate(el=>el.open),false);
     await button(host,'准备').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();

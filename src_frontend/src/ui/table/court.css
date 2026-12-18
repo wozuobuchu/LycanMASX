@@ -13,7 +13,16 @@
 }
 /* Let an open audience sheet cross the dock while keeping the normal
    playfield below private notices and historical records. */
-.members:has(.spectators[aria-expanded=true]) {z-index:7;}
+.members:has(.spectators[aria-expanded=true], .result-sheet[open]) {z-index:7;}
+.assembly-tools {display:flex; align-items:center; position:relative; z-index:8; gap:4px;}
+@container table (min-width:900px) {
+    .assembly-tools {order:-1;}
+}
+@container table (width < 400px) {
+    .assembly:has(.result-sheet)>h2 {padding:0;gap:0;letter-spacing:0;}
+    .assembly:has(.result-sheet)>h2 span,.assembly:has(.result-sheet)>h2::before {display:none;}
+    .assembly:has(.result-sheet)>h2 small {margin:0;white-space:nowrap;}
+}
 .assembly {display:flex;align-items:center;justify-content:space-between;gap:4px;grid-column:1/-1;min-height:44px;}
 .assembly>h2 {margin:0;padding:0 6px; font-size:14px;color:var(--muted);}
 .assembly>h2::before {height:12px;}
@@ -83,17 +92,17 @@
 .phase-strip:has(.ready-count) {anchor-name:--requirements;flex-wrap:nowrap;}
 .phase-strip .ready-count {font-variant-numeric:tabular-nums;}
 .ready-count b {display:inline-block;min-width:51px;color:var(--accent);text-align:right;}
-.phase-strip .check-start {padding:0 6px; border:0; border-bottom:1px solid #5f8196; background:none; font-size:13px;}
+.phase-strip .check-start {padding:0 6px; border:0; border-bottom:1px solid var(--control-line); color:var(--ink); background:var(--veil); font-size:13px;}
 .check-start span {width:1em;}
 #requirements {
-    color:var(--ink);background:linear-gradient(128deg,#192f40,#091420 75%); border:1px solid #54778f; border-top:2px solid var(--accent);
+    color:var(--ink);background:var(--veil),var(--sheet); border:1px solid var(--hairline); border-top:2px solid var(--accent);
     padding:14px 18px; width:min(300px,calc(100vw - 28px)); max-height:min(32dvh,230px);overflow:auto;
-    box-shadow:0 18px 42px #01081199; text-align:left; font-size:14px;
+    box-shadow:0 14px 36px #0a1d254d; text-align:left; font-size:14px;
 }
 #requirements strong {letter-spacing:.1em;color:var(--accent);}
 #requirements p {margin:8px 0 0;line-height:1.65;display:flex;gap:4px;align-items:center;flex-wrap:wrap;}
 #requirements p span {padding:1px 6px;background:var(--item-selected);color:var(--ink);font-variant-numeric:tabular-nums;}
-#requirements b {color:#ffb8cc;}
+#requirements b {color:var(--pink);}
 @supports (position-area:top) {
     #requirements {position-anchor:--requirements; position-area:top; margin:0 0 5px;
         justify-self:anchor-center; align-self:end; position-try-fallbacks:flip-block;}
@@ -156,29 +165,23 @@
     position:absolute;left:0;top:0;width:var(--photo);height:100%;
     display:grid;place-items:center;isolation:isolate;pointer-events:none;
 }
-.image-splinter::before,.image-splinter::after {
-    content:''; position:absolute;inset:0;z-index:-1;
-    clip-path:polygon(0 23%,78% 0,100% 60%,34% 100%,14% 76%);
-    background:linear-gradient(122deg,#faffff,var(--glow) 23%,#627b849e 54%,#d1dddea6 74%,#719593);
+/* The portrait carries its own glass edge. Only the empty seat needs a pane. */
+.image-splinter::before {
+    content:"";position:absolute;left:0;top:9%;width:42%;height:18%;
+    clip-path:polygon(0 68%,98% 0,38% 64%,9% 100%,23% 56%);
+    background:linear-gradient(118deg,var(--glow),#cce1e269);opacity:.87;
 }
-.image-splinter::after {
-    inset:1.5px;
-    background:linear-gradient(129deg,#eaffff8f 11%,transparent 35%),
-        linear-gradient(35deg,#8ba8ad 24%,#b2c8ca88 24.3%,#21353a36 50%,transparent 50.3%),
-        linear-gradient(111deg,#5c707b,#304752 56%,#7c9299 56.5%,#adb4bc);
+.vacant .image-splinter::after {
+    content:"";position:absolute; inset:10% 2% 9% 5%; z-index:-1;
+    clip-path:polygon(0 20%,23% 6%,87% 0,100% 70%,77% 94%,12% 100%);
+    background:linear-gradient(140deg,#e1f6ef7a,transparent 34% 72%,#d2e6e540 72.5%),
+        linear-gradient(116deg,#9bb4b747,#243b45a3 68%,#7992968a);
 }
-.vacant .image-splinter::before {opacity:.27;}
-.vacant .image-splinter {opacity:.76;}
-.vacant .image-splinter .glimmer {height:22%;}
-.vacant .image-splinter::after {background:linear-gradient(121deg,#bfdfe272,#23394379 42%,#223540a8 66%,#79929680 67%);}
 .seat-wrap .seat .animal {
-    --avatar-ground:0; --avatar-paper:#e1ededed;
-    --avatar-frame:polygon(4% 22%,79% 0,99% 58%,42% 100%,6% 80%);
-    width:92%; height:82%; position:absolute;top:10%;left:6%;
-    filter:drop-shadow(0 3px 2px #081e2477);
+    width:95%; height:86%; position:absolute;top:7%;left:4%;
+    filter:drop-shadow(0 3px 2px #081e2466);
 }
 .seat-wrap .out .image-splinter {filter:grayscale(1);opacity:.55;}
-.image-splinter .glimmer {position:absolute; top:7%;left:18%;height:27%;fill:white;}
 .image-splinter .join {width:55%;height:55%;color:var(--glow);}
 .seat-wrap .seat-head {display:contents;}
 .seat-wrap .seat-head>b {
@@ -255,8 +258,6 @@
 @media(prefers-reduced-motion:no-preference) {
     .image-splinter {transition:transform .23s ease-out;}
     .seat:has(.seat-hit:hover) .image-splinter {transform:translate(2px,-2px);}
-    .glimmer {animation:glint 6s var(--offset,0s) ease-in-out infinite;animation-play-state:var(--motion-state,running);}
-    @keyframes glint {0%,70%,100%{opacity:.52;}85%{opacity:1;}}
 }
 
 .player-dock {order:3;position:relative;display:grid;align-items:start;gap:8px;min-width:0;}
@@ -376,7 +377,7 @@
 @media (prefers-reduced-motion:no-preference) {
     .seat-wrap .seat:not(.vacant,.out) .facet::after {
         content:''; position:absolute; inset:0; background:linear-gradient(113deg,transparent 36%,#a6ebff13 48%,#f4fcff1a 51%,transparent 55%);
-        animation:glint 11s var(--offset,0s) ease-in-out infinite; animation-play-state:var(--motion-state,running);
+        animation:seat-reflection 11s var(--offset,0s) ease-in-out infinite; animation-play-state:var(--motion-state,running);
     }
     .seat-wrap .seat.speaking .facet {animation:breath 1.45s ease-in-out infinite alternate; animation-play-state:var(--motion-state,running);}
     .seat-wrap .seat.selected .facet {animation:lock-in .22s ease-out;}
@@ -387,7 +388,7 @@
     .personal-notice .judge-slot {animation:disclose 1.2s ease-out;}
 
     .live-table:has(.bulletin[data-motion=end]) [data-outcome] .role-art {animation:settle 1.9s cubic-bezier(.19,.72,.25,1);}
-    @keyframes glint {0%,75% {transform:translateX(-118%);} 100% {transform:translateX(118%);}}
+    @keyframes seat-reflection {0%,75% {transform:translateX(-118%);} 100% {transform:translateX(118%);}}
     @keyframes breath {from {opacity:.32;} to {opacity:1;}}
     @keyframes lock-in {from {transform:scale(.94); opacity:.25;}}
     @keyframes lock-line {from {transform:scaleX(0);} to {transform:scaleX(1);opacity:0;}}

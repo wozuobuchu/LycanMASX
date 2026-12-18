@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import test from 'node:test';
+import { mirrorRoom } from './fixtures/mirror-room.mjs';
 import { checkGuide } from './guide-catalog.mjs';
 import { dist, openReleaseBrowser } from './release-browser.mjs';
 
@@ -143,20 +144,24 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await page.goto(origin + '/#/table');
             const handle=page.locator('#tool-handle');
             await rail.waitFor({state:'hidden'});
+            const edge = await handle.boundingBox();
+            assert.ok(edge.width>=44 && edge.height>=44);
             await handle.click();
             await rail.waitFor();
             await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
             const before = await rail.boundingBox();
             const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
-            const edge = await handle.boundingBox();
-            assert.ok(edge.width>=44 && edge.height>=44);
-            if (width<=700) {
-                assert.equal(before.x,edge.x);
-                assert.ok(before.y>=edge.y+edge.height);
-            } else {
-                assert.equal(before.x,edge.width);
-                assert.equal(edge.y+edge.height/2,250);
-            }
+            assert.ok(await handle.isHidden());
+            assert.equal(before.x,edge.x);
+            assert.ok(before.height>edge.height && before.width>edge.width);
+            assert.equal(before.y,width<=700 ? 0 : (500-before.height)/2);
+            assert.ok(await tool('帮助').evaluate(el=>el===document.activeElement));
+            await rail.getByRole('button',{name:'收起工具'}).click();
+            await page.locator('#tool-handle:focus').waitFor();
+            assert.deepEqual(await handle.boundingBox(),edge);
+            assert.ok(await rail.isHidden());
+            await handle.click();
+            await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
             assert.equal(await page.evaluate(() => scrollY), await page.evaluate(() => Math.max(0, document.scrollingElement.scrollHeight - innerHeight)));
             assert.deepEqual(await rail.boundingBox(), before);
@@ -503,7 +508,7 @@ test('portrait cover, motion preference and failure fallback in Edge', async t =
     await handle.press('Enter');
     await guide.press('Enter');
     await page.getByRole('button',{name:'关闭侧栏'}).waitFor();
-    assert.deepEqual(await handle.boundingBox(),before);
+    assert.ok(await handle.isHidden() && await rail.isVisible());
     await page.getByRole('button',{name:'关闭侧栏'}).click();
     await page.locator('#tool-handle:focus').waitFor();
     assert.deepEqual(await handle.boundingBox(),before);
@@ -758,5 +763,114 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
             return [Math.round(b.left-a.right),Math.min(a.width,b.width),Math.min(a.height,b.height)];
         });
         assert.ok(actual[0]>=gap && actual[1]>=44 && actual[2]>=44);
+    }
+});
+
+test('the result folds beside the audience and never moves the board', async t => {
+    const {origin,context} = await openReleaseBrowser(t,{hasTouch:true,reducedMotion:'reduce'});
+    for (const watchers of [0,1]) {
+        const page = await context.newPage();
+        await mirrorRoom(page,origin,{watchers});
+        const audience = page.getByRole('button',{name:'观战席',exact:true});
+        const result = page.locator('[data-outcome]');
+        const toggle = result.locator('summary');
+        assert.equal(await result.locator('button').count(),0);
+        assert.equal(await result.locator('ol li').count(),6);
+        assert.equal(await audience.isEnabled(),!!watchers);
+        for (const width of [1440,320,390,768,1100]) {
+            await page.setViewportSize({width,height:780});
+            await page.waitForFunction(small=>!!document.querySelector('.drawer-tools')===small,width<900);
+            const board = page.locator('.live-board');
+            const before = await board.boundingBox();
+            await toggle.tap();
+            assert.equal(await toggle.innerText(),'查看上局结果');
+            const a = await audience.boundingBox(), b = await toggle.boundingBox();
+            assert.ok(a.x+a.width<=b.x && b.x+b.width<=width && Math.abs(a.y-b.y)<1);
+            assert.deepEqual(await board.boundingBox(),before);
+            if (watchers) {
+                await audience.tap();
+                const list=page.locator('.watchers');
+                await list.waitFor();
+                assert.ok((await list.boundingBox()).x>=0);
+                assert.equal(await result.evaluate(el=>el.open),false);
+                await audience.tap();
+            }
+            await toggle.press('Space');
+            assert.ok(await result.evaluate(el=>el.open));
+            assert.deepEqual(await board.boundingBox(),before);
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        }
+        await page.close();
+    }
+});
+
+test('chat channels stay below messages, retain drafts and keep judge messages distinct',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce',hasTouch:true});
+    for (const scene of ['day','wolves']) {
+        const page=await context.newPage();
+        await mirrorRoom(page,origin,{scene});
+        const draft=page.getByLabel('发言内容');
+        for (const width of [1440,320]) {
+            await page.setViewportSize({width,height:width===320 ? 480 : 820});
+            const compact=width===320;
+            await page.getByRole('button',{name:compact?'打开聊天':'展开聊天'}).click();
+            const publicTab=page.locator('[data-chat-tab=main]');
+            if (scene==='wolves') {
+                await page.locator('[data-chat-tab=faction]').click();
+                await draft.fill('保留频道草稿');
+                if (compact) await publicTab.tap();
+                else await publicTab.click();
+                assert.equal(await publicTab.getAttribute('aria-pressed'),'true');
+                assert.equal(await draft.inputValue(),'');
+                assert.ok(await draft.isDisabled());
+                await page.locator('[data-chat-tab=faction]').click();
+                assert.equal(await draft.inputValue(),'保留频道草稿');
+            } else {
+                const judge=page.locator('.chat-history li.judge').first();
+                await judge.waitFor();
+                assert.equal(await judge.evaluate(el=>getComputedStyle(el).borderLeftWidth),'0px');
+            }
+            await draft.focus();
+            const tabs=await page.locator('.chat-tabs').boundingBox();
+            const messages=await page.locator('.chat-history').boundingBox();
+            assert.ok(messages.height>50 && messages.y+messages.height<=tabs.y);
+            assert.ok(tabs.y+tabs.height<=(await draft.boundingBox()).y);
+            assert.ok(Math.abs(tabs.x-messages.x)<2);
+            await page.getByRole('button',{name:compact?'关闭聊天':'收起聊天'}).click();
+        }
+        await page.close();
+    }
+});
+
+test('shared portrait glass and tool overlays leave seats stable during selection',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{viewport:{width:1440,height:930}});
+    for(const options of [{scene:'waiting',count:16,empty:2},{scene:'night'}]){
+        const page=await context.newPage();
+        await mirrorRoom(page,origin,options);
+        const seats=page.locator('.live-board .seat');
+        assert.equal(await seats.count(),options.count ?? 6);
+        const bounds=()=>seats.evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
+        const before=await bounds();
+        assert.equal(await seats.locator('.glimmer').count(),0);
+        assert.ok(await page.locator('[data-outcome]').count()===0);
+        await page.locator('#tool-handle').hover();
+        await page.locator('#tool-rail').waitFor();
+        assert.ok(await page.locator('#tool-handle').isHidden());
+        if(options.empty) await page.mouse.move(700,30);
+        else await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+        await page.locator('#tool-rail').waitFor({state:'hidden'});
+        if(options.empty){
+            assert.equal(await seats.locator('.join').count(),2);
+            assert.equal(await seats.locator('.animal use[href$="#gpt"]').count(),1);
+            await page.locator('.check-start').click();
+            await page.locator('#requirements').waitFor();
+            await page.keyboard.press('Escape');
+        }else{
+            const target=page.locator('[data-target-seat="2"]');
+            await target.click();
+            assert.equal(await target.getAttribute('aria-pressed'),'true');
+        }
+        assert.deepEqual(await bounds(),before);
+        await page.close();
     }
 });

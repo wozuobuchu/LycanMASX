@@ -168,9 +168,6 @@
     </header>
     <div class="table-columns">
         <div class="table-center">
-            {#if !room.current_game && room.last_result}
-                {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
-            {/if}
             <div class="roster-play" bind:this={roster}>
                 <MirrorCourt {dealing} bulletin={publicNotice} count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
                     {#snippet mirror()}
@@ -186,6 +183,9 @@
                                 <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
                             {/each}
                         </Audience>
+                        {#if !room.current_game && room.last_result}
+                            {#key room.last_result.game_id}<LastResult result={room.last_result} userId={self.user_id}/>{/key}
+                        {/if}
                     {/snippet}
                 </MirrorCourt>
                 <PlayerDock {turn} {session} {expired} {openChat} notice={room.current_game ? announcement : null}>
@@ -203,7 +203,7 @@
         </div>
         {#if folded && !compact}
             <button class="edge-tab chat-return" aria-controls="chat-sheet" aria-expanded="false" aria-label="展开聊天" aria-describedby={unread ? "room-unread" : undefined} bind:this={opener}
-                onclick={async()=>{folded=false;await tick();chatDialog.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});}}>
+                onclick={async()=>{folded=false;await tick();chatDialog.querySelector<HTMLButtonElement>('[data-chat-tab][aria-pressed=true]')?.focus({preventScroll:true});}}>
                 <GameGlyph name="chat"/>聊天 {#if unread}<b>{unread}</b>{/if}
             </button>
         {/if}

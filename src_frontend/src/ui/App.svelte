@@ -41,22 +41,42 @@
     let restoreFocus = true;
     const toolsVisible = $derived(hovered || pinned || !!route.panel);
 
-    function collapse(focus = true) {
+    let previewTimer: number | undefined;
+    function cancelPreview() {
+        window.clearTimeout(previewTimer);
+        previewTimer = undefined;
+    }
+    async function openTools() {
+        cancelPreview();
+        pinned = true;
+        await tick();
+        document.getElementById('tool-help')?.focus({preventScroll:true});
+    }
+    async function collapse(focus = true) {
+        cancelPreview();
         hovered = pinned = false;
         if (route.panel) {
             restoreFocus = focus;
             closePanel();
-        } else if (focus) document.getElementById('tool-handle')?.focus({preventScroll:true});
+        } else if (focus) {
+            await tick();
+            document.getElementById('tool-handle')?.focus({preventScroll:true});
+        }
     }
     function outside(event: PointerEvent) {
+        cancelPreview();
         if (event.target instanceof Element && event.target.closest(".main-nav")) return;
         if (toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
     }
-    function trackMouse(event: PointerEvent) {
-        if (event.pointerType !== 'mouse') return;
-        const inside = dock.contains(event.target as Node);
-        if (inside && !(event.relatedTarget instanceof Node && dock.contains(event.relatedTarget))) hovered = true;
-        else if (!inside) hovered = false;
+    function leaveDock() {
+        cancelPreview();
+        hovered = false;
+    }
+    function preview(event: PointerEvent) {
+        if (event.pointerType === 'mouse' && !toolsVisible && previewTimer === undefined && !event.buttons && innerWidth > 700) {
+            // Give a click on the handle time to finish before replacing its hit area.
+            previewTimer = window.setTimeout(() => { hovered = true; }, 240);
+        }
     }
     onMount(() => {
         const update = async () => {
@@ -84,7 +104,7 @@
         const visibility = () => document.documentElement.style.setProperty('--motion-state', document.hidden ? 'paused' : 'running');
         visibility();
         document.addEventListener('visibilitychange', visibility);
-        return () => { document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
+        return () => { cancelPreview(); document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
@@ -94,7 +114,8 @@
     }
 </script>
 
-<svelte:window onpointerdown={outside} onpointerover={trackMouse} onkeydown={(event) => {
+<svelte:window onpointerdown={outside} onblur={leaveDock} onkeydown={(event) => {
+    cancelPreview();
     if (event.key === 'Escape' && (route.panel || toolsVisible) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
         event.preventDefault();
         collapse();
@@ -160,9 +181,9 @@
         {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
-<div bind:this={dock} class="room-dock" class:in-room={roomTools}>
+<div role="group" bind:this={dock} class="room-dock" class:in-room={roomTools} onpointerleave={leaveDock}>
     <button class="edge-tab" id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
-        onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}>
+        hidden={toolsVisible} onpointermove={preview} onclick={openTools}>
         <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor">
             <path d="M14 1 26 13 14 27 2 13Z M2 13 14 9 26 13 14 18Z M14 1V9M14 18V27"/>
             <path fill="currentColor" d="M14 11 20 13 14 16 8 13Z"/>
@@ -171,6 +192,9 @@
     </button>
 <nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
     onfocusin={()=>{pinned=true;}}>
+    <button class="tool-fold" aria-label="收起工具" aria-controls="tool-rail" onclick={()=>collapse()}>
+        <Icon name="back"/><span>收起</span>
+    </button>
     {#each tools as panel}
         <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}

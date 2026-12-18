@@ -76,9 +76,9 @@
         color: var(--ink); background: var(--panel); border: 1px solid var(--control-line);
         border-radius: var(--control-radius);
     }
-    .avatar-trigger { background:linear-gradient(112deg,#173043,#0c1823); display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: start; }
+    .avatar-trigger { background:var(--glass); display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: start; }
     .avatar-trigger > svg, .option > svg { width: 48px; height: 48px; flex: none; }
-    .automatic { color: var(--accent); border-radius: var(--control-radius); background: var(--raised); }
+    .automatic { color: var(--accent); background:var(--silver); clip-path:var(--cut); }
     .current { display: grid; }
     .current > span, .change { font-size: 13px; color: var(--muted); }
     .change { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
@@ -90,7 +90,7 @@
     }
     .avatar-dialog[open] { display: flex; flex-direction: column; }
     .avatar-dialog::backdrop { background: #010711ce; }
-    header { background:linear-gradient(120deg,#233e50,#0a1520ad),var(--dots); display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
+    header { background:var(--veil); display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
     h2 { font-size: 26px; }
     .catalog { overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
     .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 8px; }
@@ -100,7 +100,7 @@
     .option:focus-visible {outline-offset:-3px;}
     .auto-option { grid-column: 1 / -1; display: flex; gap: 10px; padding: 8px; }
     .auto-option > svg { width: 32px; height: 32px; }
-    .option[aria-pressed=true] {background:linear-gradient(115deg,#225267,#123040);box-shadow:inset 0 -3px var(--accent); border-color: var(--accent); }
+    .option[aria-pressed=true] {background:var(--silver);box-shadow:inset 0 -3px var(--accent); border-color: var(--accent); }
     .option[aria-pressed=true]::after {
         content: ''; position: absolute; top: 8px; right: 9px; width: 5px; height: 9px;
         border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);

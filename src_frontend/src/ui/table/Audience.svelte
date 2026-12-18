@@ -51,7 +51,7 @@
 </div>
 
 <style>
-    .audience {position:relative;z-index:8;flex:none;}
+    .audience {flex:none;}
     .audience .spectators {gap:7px;border:none;font-size:13px;background:var(--veil);min-width:106px;min-height:44px;}
     .spectators b {min-width:2ch;font-variant-numeric:tabular-nums;}
     .watchers {
@@ -63,7 +63,6 @@
     .audience.up .watchers {top:auto;bottom:100%;transform-origin:bottom right;}
     @container table (min-width:900px) {
         /* Keep the entire roster usable beside a pinned chat. */
-        .audience {order:-1;}
         .watchers {left:0;right:auto;transform-origin:top left;}
         .audience.up .watchers {transform-origin:bottom left;}
     }

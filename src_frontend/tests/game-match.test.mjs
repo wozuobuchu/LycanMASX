@@ -134,7 +134,7 @@ test('every preset and the custom collaboration deck finish and redeal through t
         assert.ok(evidence.casts>0,'At least one browser action was submitted');
         await seatAndReady(pages,count);
         assert.ok(await host.locator('[data-outcome]').evaluate(el => el.open));
-        await button(host,'关闭上局结果').click();
+        await host.locator('[data-outcome][open] summary').click();
         await button(host,'开始发牌').click();
         await host.waitForFunction(id=>document.querySelector('.live-table')?.dataset.running==='true' &&
             document.querySelector('.live-table').dataset.game!==id,first);

@@ -1,17 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
- <defs>
-  <linearGradient id="glacier" x1="0" y1="0" x2=".9" y2="1">
-   <stop stop-color="#192a45"/><stop offset=".47" stop-color="#406481"/><stop offset=".9" stop-color="#101c2b"/>
-  </linearGradient>
-  <linearGradient id="sliver" x1="0" y1="0" x2="1" y2=".3">
-   <stop stop-color="#96f3ff"/><stop offset="1" stop-color="#accaff" stop-opacity="0"/>
-  </linearGradient>
-  <pattern id="raster" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#bcdbff" fill-opacity=".28"/></pattern>
- </defs>
- <path fill="url(#glacier)" d="M0 0h240v360H0Z"/>
- <path fill="url(#raster)" d="M0 0h240v360H0Z"/>
- <path fill="#07172e" opacity=".41" d="m38 0 42 153L0 242V0ZM240 140l-72 120 72 74ZM0 230l56-9 97 139H0Z"/>
- <path fill="url(#sliver)" opacity=".4" d="M142 0 90 164 240 23V0ZM0 156l95 63L0 67Zm0 172 158-118L31 353Z"/>
- <path stroke="#c4f2ff" opacity=".36" d="m142 0-52 164L240 23M0 156l95 63L0 67m240 73-72 120 72 74M0 328l158-118L31 353"/>
- <path fill="#f186bd" opacity=".38" d="M179 33 94 142 67 0ZM240 230l-51 66 51-25Z"/>
+  <defs>
+    <linearGradient id="mist" x2=".35" y2="1">
+      <stop stop-color="#879da0"/><stop offset=".5" stop-color="#50686e"/><stop offset="1" stop-color="#2d3b46"/>
+    </linearGradient>
+    <linearGradient id="sheen" x2="1" y2=".3">
+      <stop stop-color="#d5ebe9"/><stop offset=".65" stop-color="#a9ced3" stop-opacity=".06"/><stop offset="1" stop-color="#dcb1bf"/>
+    </linearGradient>
+    <pattern id="raster" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#e5f2ed" fill-opacity=".32"/></pattern>
+  </defs>
+  <path fill="url(#mist)" d="M0 0h240v360H0Z"/>
+  <path fill="url(#raster)" d="M0 0h220L0 151ZM240 180 55 360H240Z"/>
+  <path fill="#273940" opacity=".38" d="M0 179 93 45 56 207 0 302ZM240 51l-80 186 80-44Z"/>
+  <path fill="url(#sheen)" opacity=".63" d="M0 0H182L0 221ZM0 241 79 144 48 298ZM240 0 124 129 240 70ZM240 207 77 360H147Z"/>
+  <path stroke="#d8efea" opacity=".43" d="M0 221 182 0M240 0 124 129 240 70M0 241 79 144 48 298M240 207 77 360"/>
 </svg>

@@ -523,7 +523,8 @@ test('two real invitations stay separate when a target leaves while a helper is 
     assert.equal(await helper.getByLabel('发言内容').inputValue(),'');
     assert.equal(await helper.getByLabel('发言内容').getAttribute('placeholder'),'仅本组协助者可见');
     const strip=await helper.locator('.chat-tabs').boundingBox(), close=await button(helper,'关闭聊天').boundingBox();
-    assert.ok(strip.x+strip.width<=close.x);
+    assert.ok(strip.y>=close.y+close.height);
+    assert.ok(strip.y+strip.height<=(await helper.getByLabel('发言内容').boundingBox()).y);
     const firstPeer=pages[villagers[3]], peerTab=firstPeer.locator('[data-chat-tab="invite/'+doomed+'"]');
     await openChat(firstPeer);
     await firstPeer.locator('[data-chat-tab="main"]').click();

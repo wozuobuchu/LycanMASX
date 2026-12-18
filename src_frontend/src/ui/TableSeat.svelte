@@ -83,7 +83,7 @@
             </div>
         {/if}</div>
     <div class="seat-body">
-        <span class:image-splinter={number!==null} aria-hidden="true" style:--offset={-((number ?? 0)*1.71)+'s'}>
+        <span class:image-splinter={number!==null} aria-hidden="true">
             {#if !member && !player}
                 <svg viewBox="0 0 50 50" class="join" stroke="currentColor" fill="none">
                     <path d="M4 22 35 4 45 28 23 48Z M24 14V35 M14 24H35"/>
@@ -91,7 +91,6 @@
             {:else}
                 <svg class="animal" viewBox="0 0 64 64"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>
             {/if}
-            {#if number!==null}<svg class="glimmer" viewBox="0 0 24 44"><path d="M11 0Q12 16 24 17 13 20 14 44 11 21 0 20 11 16 11 0Z"/></svg>{/if}
         </span>
         <div class="seat-person"><strong>{name}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/>{number===null && member?.online ? '观战中' : seatStates[seatState]}{self ? ' 我' : ''}{member && !member.online && seatState!=='offline' ? ' 离线' : ''}</small>{/if}</div></div>
     {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/>{roles[face as RoleId].name}

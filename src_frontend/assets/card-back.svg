@@ -1,16 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
- <defs>
-  <linearGradient id="sky" x1="0" y1="1" x2=".85" y2="0"><stop stop-color="#320e23"/><stop offset=".48" stop-color="#0a1224"/><stop offset="1" stop-color="#1e4860"/></linearGradient>
-  <linearGradient id="ice" x2="1" y2=".33"><stop stop-color="#ff91af"/><stop offset=".45" stop-color="#ebebff"/><stop offset="1" stop-color="#81f5ff"/></linearGradient>
-  <path id="facet" d="m0 0 66 96 54-69 54 69 66-96-23 107 23 73-120-153L0 180l23-73Z"/>
- </defs>
- <path fill="url(#sky)" d="M0 0h240v360H0Z"/>
- <g stroke="url(#ice)">
-  <path d="M3 3h234v354H3Z" stroke-width="4"/><path d="M18 44 44 17h152l26 27v272l-26 27H44l-26-27Z"/>
-  <g fill="url(#ice)" fill-opacity=".1" opacity=".6"><use href="#facet"/><use href="#facet" transform="rotate(180 120 180)"/></g>
-  <path d="m120 67 86 113-86 113-86-113Z" stroke-width="3"/>
-  <circle cx="120" cy="180" r="64"/>
-  <path d="M8 180h224M120 8v344" opacity=".5"/>
- </g>
- <path fill="url(#ice)" fill-rule="evenodd" d="m56 124 48 27h32l48-27-18 61 13 31-29-7-30 36-30-36-29 7 13-31Zm28 47 26 10 4 16Zm72 0-26 10-4 16Zm-36-30 10 25-10 15-10-15Zm-11 70h22l-11 12Z"/>
+  <defs>
+    <linearGradient id="ink" x2=".7" y2="1">
+      <stop stop-color="#657d82"/><stop offset=".43" stop-color="#263c45"/><stop offset=".75" stop-color="#2b3c48"/><stop offset="1" stop-color="#735c69"/>
+    </linearGradient>
+    <linearGradient id="foil" x2=".8" y2=".55">
+      <stop stop-color="#c3e6e2"/><stop offset=".36" stop-color="#789698"/><stop offset=".67" stop-color="#e9f4ee"/><stop offset="1" stop-color="#c3acb6"/>
+    </linearGradient>
+    <pattern id="grain" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#e8f3ed" opacity=".26"/></pattern>
+    <g id="end">
+      <path fill="url(#grain)" d="M0 0h240L0 131Z"/>
+      <path fill="url(#foil)" opacity=".2" d="M0 3 118 90 38 66 0 172ZM131 72 238 9 187 92 180 54Z"/>
+      <path fill="#d0eeee" opacity=".15" d="M4 208 59 87 40 173ZM179 0 119 122 135 64Z"/>
+      <path stroke="url(#foil)" d="M0 24 118 90 188 16H61L15 62V188M32 2 13 20V77M235 77 142 38 30 180"/>
+      <path fill="url(#foil)" d="M8 8H93L26 13 8 53ZM120 29 128 50 120 68 112 50ZM203 34 213 32 186 63Z"/>
+      <path fill="#f5c4ce" d="M38 89 29 110 53 78Z"/>
+    </g>
+  </defs>
+  <path fill="url(#ink)" d="M0 0h240v360H0Z"/>
+  <use href="#end"/><use href="#end" transform="rotate(180 120 180)"/>
+  <path fill="#1a3039" fill-opacity=".86" stroke="url(#foil)" stroke-width="2" d="M120 74 220 171 120 286 20 189Z"/>
+  <path stroke="#c4dfdf" opacity=".56" d="M46 148 120 93 194 148M58 225 120 268 182 225"/>
+  <g transform="translate(53 113) scale(1.675)">
+    <g fill-rule="evenodd">
+    <path fill="#effaf6" d="M38 14 23 17 3 3 10 33 3 47 14 44 11 54 27 59 40 77 36 59 30 47 18 40 30 43 35 53ZM11 13 22 22 15 29Z"/>
+    <path fill="#b5d1d2" d="M42 14 57 17 77 3 70 33 77 47 66 44 69 54 53 59 40 77 44 59 50 47 62 40 50 43 45 53ZM69 13 58 22 65 29Z"/>
+    <path fill="#729499" d="M10 33 23 28 38 14 31 38 16 32 3 47ZM70 33 57 28 42 14 49 38 64 32 77 47Z"/>
+    <path fill="#ffe0e7" d="M18 35 29 39 30 43 22 40Z"/>
+    <path fill="#effffb" d="M62 35 51 39 50 43 58 40Z"/>
+    <path fill="#d1e6e5" d="M40 19 43 45 40 56 37 45ZM36 60H44L40 66Z"/>
+    <path fill="#f8b4c7" d="M40 1 44 8 40 15 36 8Z"/>
+  </g>
+  </g>
+  <path stroke="url(#foil)" stroke-width="4" d="M2 2H238V358H2Z"/>
 </svg>

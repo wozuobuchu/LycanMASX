@@ -127,18 +127,11 @@
     }
 </script>
 <section class="chat-shell" aria-label="房间聊天">
-    <div class="chat-crest" aria-hidden="true">
-        <svg width="29" height="22" viewBox="0 0 29 22"><path fill="currentColor" d="M1 8 12 3 7 16ZM11 16 15 3 28 1ZM13 18 22 10 24 19Z"/></svg>
-        <span>交谈</span> <small>CONVERSATION</small>
-    </div>
     <header class="chat-heading">
-        <nav bind:this={strip} class="chat-tabs" aria-label="聊天频道">
-            {#each tabs as t (t.key)}
-                <button data-chat-tab={t.key} aria-pressed={tab.key===t.key} onclick={()=>select(t.key)}>
-                    {t.label}{#if counts[t.key]>0}<span class="chat-unread" aria-label={counts[t.key]+' 条未读'}>{counts[t.key]}</span>{/if}
-                </button>
-            {/each}
-        </nav>
+        <div class="chat-crest" aria-hidden="true">
+            <svg width="29" height="22" viewBox="0 0 29 22"><path fill="currentColor" d="M1 8 12 3 7 16ZM11 16 15 3 28 1ZM13 18 22 10 24 19Z"/></svg>
+            <span>交谈</span> <small>CONVERSATION</small>
+        </div>
         {#if !compact}
             <button class="icon-button pin" aria-pressed={pinned} aria-label="固定聊天"
                 title={pinned ? '取消固定' : '固定聊天'} onclick={()=>pinned=!pinned}>
@@ -168,6 +161,16 @@
             {:else}<li class="empty-chat">暂无消息</li>{/each}
         </ol>
         {#if !atBottom && counts[tab.key]>0}<button class="new-lines" onclick={bottom}>有新消息 ↓</button>{/if}
+        <nav bind:this={strip} class="chat-tabs" aria-label="聊天频道">
+            {#each tabs as t (t.key)}
+                <!-- Blurring a tall composer moves the tabs. Keep the target still until the click lands. -->
+                <button data-chat-tab={t.key} aria-pressed={tab.key===t.key}
+                    onmousedown={e=>{if (e.button===0 && document.activeElement===input) e.preventDefault();}}
+                    onclick={e=>{select(t.key);e.currentTarget.focus({preventScroll:true});}}>
+                    {t.label}{#if counts[t.key]>0}<span class="chat-unread" aria-label={counts[t.key]+' 条未读'}>{counts[t.key]}</span>{/if}
+                </button>
+            {/each}
+        </nav>
         <form class="composer" onsubmit={e=>{e.preventDefault();void send();}}>
             <textarea bind:this={input} aria-label="发言内容" disabled={!writable} placeholder={audience+(writable ? '' : '　当前不可发言')} rows="2" value={drafts[tab.key] ?? ''}
                 oninput={e=>drafts[tab.key]=e.currentTarget.value} onkeydown={e=>{if(e.key==='Enter' && !e.shiftKey && !e.isComposing){e.preventDefault();void send();}}}></textarea>

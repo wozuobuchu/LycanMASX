@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
  <defs>
   <linearGradient id="chrome" x2=".32" y2="1">
-   <stop stop-color="#bcfcff"/><stop offset=".25" stop-color="#567a9c"/><stop offset=".52" stop-color="#d2f7ff"/><stop offset=".8" stop-color="#466680"/><stop offset="1" stop-color="#cdeeff"/>
+   <stop stop-color="#f2fcf5"/><stop offset=".25" stop-color="#8aa3a5"/><stop offset=".52" stop-color="#e2f2ef"/><stop offset=".8" stop-color="#879da0"/><stop offset="1" stop-color="#ebc8d0"/>
   </linearGradient>
-  <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#001321" stop-opacity="0"/><stop offset="1" stop-color="#05131c" stop-opacity=".76"/></linearGradient>
+  <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#001321" stop-opacity="0"/><stop offset="1" stop-color="#192933" stop-opacity=".76"/></linearGradient>
  </defs>
  <path fill="url(#shade)" d="M0 224h240v136H0Z"/>
  <path stroke="url(#chrome)" stroke-width="3" d="M2 2h236v356H2Z"/>
  <path stroke="url(#chrome)" stroke-width="1.6" d="M10 76V30L28 10h146m56 274v46l-18 20H66M230 98V12h-26M10 282v48l20 20h24"/>
  <path fill="url(#chrome)" d="M0 0h72L24 7 0 58Zm240 360h-72l48-7 24-51ZM0 302l10 35 28 23H0Zm240-238-12-51L202 0h38Z"/>
- <path fill="#e3fbff" d="m116 347-18-2 18-2 4-9 4 9 18 2-18 2-4 9Z"/>
+ <path fill="url(#chrome)" d="M82 345 113 343 120 335 127 343 158 345 127 347 120 354 113 347Z"/>
 </svg>

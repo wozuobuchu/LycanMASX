@@ -287,7 +287,7 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
         await host.waitForFunction(compact=>!!document.querySelector('.drawer-tools')===compact,width<900);
         const board = host.locator('.live-board');
         const before = await board.boundingBox();
-        await button(host,'关闭上局结果').click();
+        await host.locator('[data-outcome][open] summary').click();
         assert.ok(await result.locator('summary').evaluate(el=>document.activeElement===el));
         assert.deepEqual(await board.boundingBox(),before);
         await host.locator('.phase-panel').screenshot({animations:'disabled',path:fileURLToPath(new URL('settled-'+width+'.png',settled))});
@@ -303,7 +303,7 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
         assert.ok(await result.evaluate(el=>el.open));
         assert.deepEqual(await board.boundingBox(),before);
     }
-    await button(host,'关闭上局结果').click();
+    await host.locator('[data-outcome][open] summary').click();
     assert.ok(entries.every(text => /狼人|平民|预言家|猎人/.test(text)));
     await openChat(host);
     const bulletin = host.locator('.chat-history li.judge').filter({hasText:'已达 16 回合，本局平局'});
@@ -945,7 +945,8 @@ test('room tools overlay the same table and chat signatures survive seat changes
     const growing=await input.boundingBox();
     assert.ok(growing.height>70);
     const tabs=await host.locator('.chat-tabs').boundingBox();
-    assert.ok(tabs.x+tabs.width<=(await button(host,'固定聊天').boundingBox()).x);
+    assert.ok(tabs.y>=(await button(host,'固定聊天').boundingBox()).y+44);
+    assert.ok(tabs.y+tabs.height<=growing.y);
     await button(host,'收起聊天').click();
     assert.ok(await button(host,'展开聊天').evaluate(el=>el===document.activeElement));
     assert.deepEqual(await host.locator('.live-board').boundingBox(),layout);
@@ -1465,7 +1466,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     await notices.filter({hasText:longName+' 已被移出'}).waitFor();
     await spectator.click();
     await button(admin,'房间管理').click(); admin.once('dialog',d=>d.accept()); await button(admin,'中止本局').click();
-    const result=host.locator('.table-center > [data-outcome="administrator_abort"]');
+    const result=host.locator('.assembly-tools [data-outcome="administrator_abort"]');
     assert.ok(await result.evaluate(el=>el.open));
     assert.equal(await result.locator('.role-art').count(),0);
     assert.equal(await host.locator('.final-fan').count(),0);
