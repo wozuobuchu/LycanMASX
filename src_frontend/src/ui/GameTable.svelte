@@ -20,6 +20,7 @@
     import TableDeck from './TableDeck.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import InfoCells from './InfoCells.svelte';
+    import { pendingChoices } from './chat-attention';
     import Chat from './Chat.svelte';
     import './table.css';
     import './table/court.css';
@@ -87,6 +88,19 @@
     });
     let drawer=$state<'hand'|'chat'|null>(null), bounds=$state<DOMRectReadOnly>(), unread=$state(0);
     let folded=$state(true), pinned=$state(false);
+    const choices=$derived(pendingChoices(turn.tasks, self.current_game?.submitted ?? [],windowKey,
+        turn.collapsed ? undefined : turn.active));
+    function suggestChat(fold:boolean) {
+        if(fold) {
+            if(drawer==='chat') drawer=null;
+            folded=true;
+            return false;
+        }
+        if(chatVisible || drawer || document.querySelector('dialog:modal, :popover-open, #tool-panel')) return false;
+        if(compact) drawer='chat';
+        else folded=false;
+        return true;
+    }
     function dismissChat(event: PointerEvent) {
         if (!compact && !folded && !pinned && !chatDialog.contains(event.target as Node)) folded=true;
     }
@@ -194,7 +208,7 @@
             </button>
         {/if}
         <dialog id="chat-sheet" class="chat-column side-sheet" aria-label="聊天" bind:this={chatDialog} oncancel={()=>drawer=null}>
-            {#key scope}<Chat bind:this={chat} {pair} {session} {expired} visible={chatVisible} onClose={foldChat} {compact} bind:pinned bind:unread/>{/key}
+            {#key scope}<Chat bind:this={chat} {choices} {suggestChat} {pair} {session} {expired} visible={chatVisible} onClose={foldChat} {compact} bind:pinned bind:unread/>{/key}
         </dialog>
     </div>
     <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>

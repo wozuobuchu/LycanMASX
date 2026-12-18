@@ -112,6 +112,12 @@
     .members:not(.crowded) .wing:has(>.seat-wrap:nth-child(2):last-child) {--row:clamp(116px,calc((var(--arena) - 40px)/2),165px);}
     .members .wing .seat-wrap {min-height:0;}
     .members:not(.crowded) .wing {align-content:safe center;}
+    @media(max-height:912px) {
+        .members:not(.crowded) .wing {row-gap:9px;--row:clamp(105px,calc((var(--arena) - 48px)/4),152px);}
+        .members:not(.crowded) .wing:has(>.seat-wrap:nth-child(3):last-child) {
+            --row:clamp(100px,calc((var(--arena) - 36px)/3),159px);
+        }
+    }
 }
 @container table (width < 900px) {
     .seat-wrap {height:120px;}
@@ -121,7 +127,7 @@
     --glow:#d6eef1; --edge:#cde6ebad; --skin:#142932c4; --wash:#a8d8dc29;
     --slope:polygon(0 14%,28% 0,100% 0,100% 79%,91% 100%,7% 97%);
     --photo:min(36%,119px); --start:calc(var(--photo) + 8px);
-    height:100%; min-height:0; border:0; padding:0; isolation:isolate;
+    display:flow-root; height:100%; min-height:0; border:0; padding:0; isolation:isolate;
     background:none; box-shadow:none; text-shadow:0 1px 4px #11222b;
 }
 .seat-wrap .seat::before,.seat-wrap .seat::after {
@@ -199,7 +205,8 @@
 .live-table .seat .member-more:enabled:hover::after {background:var(--item-selected);}
 .live-table .seat .member-more:focus-visible {outline-offset:-6px;}
 .seat-wrap .seat .seat-body {
-    margin:0 10px 0 var(--start); min-height:0; height:100%; padding-top:12px; display:flex;
+    /* Reserve the glass rim for ballot endpoints without moving the centered name. */
+    margin:8px 10px 8px var(--start); min-height:0; height:calc(100% - 16px); padding-top:12px; display:flex;
 }
 .seat-wrap .seat .seat-person {min-width:0; width:100%;padding-right:0;}
 .seat-person strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -235,7 +242,7 @@
     .seat-wrap .seat .animal {height:80%; top:9%;}
     .seat-wrap .seat .seat-person strong {font-size:14px;max-width:calc(100% - 20px);}
     .seat-wrap .seat .seat-head>b {top:28%;}
-    .seat-wrap .seat .seat-body,.seat-wrap .seat:has(.face) .seat-body {height:100%;padding-top:18px;}
+    .seat-wrap .seat .seat-body,.seat-wrap .seat:has(.face) .seat-body {padding-top:18px;}
     .seat-wrap .seat .seat-body {margin-right:14px;}
     .seat-wrap .seat.eligible .face {padding-right:0;}
     .seat-wrap .seat .seat-mark .compact svg {display:none;}
@@ -282,9 +289,6 @@
 .personal-notice {grid-column:1/-1; grid-row:1;}
 .personal-notice .judge-slot {width:calc(100% - 24px);margin:auto;}
 .personal-column:modal .personal-sheet {padding:28px 12px 10px;}
-.live-table .chat-column {background:linear-gradient(160deg,#11263a,#0a1420 38%,#0c1926);border:1px solid #3d5e71; border-top:2px solid #8eb5c6;}
-.chat-history li:not(.judge,.system) {padding:5px 8px; background:linear-gradient(90deg,#1c354855,transparent);border-left:2px solid #395870;}
-.chat-history li.mine {border-left-color:transparent;}
 @container table (width < 900px) {
     .table-heading>div:first-child {gap:4px 9px;}
     .members {display:flex;flex-direction:column; padding:0; min-height:0; border:0; background:transparent;}

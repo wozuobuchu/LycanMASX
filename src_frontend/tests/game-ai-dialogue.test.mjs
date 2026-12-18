@@ -3242,6 +3242,8 @@ test('a seer can pass again when a previously submitted inspection reopens',{tim
             if(!inspections[0].candidates.includes(merchant))reopened=v;
             return {tool:'pass',args:{}};
         }
+        // The two wolves pass. Do not add a chat-only follow-up racing the close of their window.
+        if(v.clock.step==='wolves')return skipNight(v);
         return skipNight(v) ?? mockMove(v);
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-reopened-pass-'+n);

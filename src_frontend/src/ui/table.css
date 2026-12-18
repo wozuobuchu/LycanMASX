@@ -138,8 +138,6 @@
 .chat-history { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; border-block:1px solid var(--rim); margin:0; padding:10px 2px; list-style:none; scrollbar-gutter:stable; overflow-wrap:anywhere; }
 .chat-history li { margin:0 0 9px; font-size:13px; }
 .chat-history .system,.empty-chat { color:var(--muted); text-align:center; font-size:12px; }
-.chat-history .judge { padding:6px 8px; border-left:2px solid #fdb78d; background:#27222a; }
-.chat-history b { display:flex; align-items:center; gap:3px; font-size:11px; color:#ffd1b2; }
 .chat-history .chat p { display:table; padding:6px 9px; background:#a7c5c61a; white-space:pre-wrap; }
 .chat-history .chat { display:flex; gap:7px; align-items:flex-start; }
 .chat-avatar { width:31px; height:31px; flex:none; }
@@ -245,8 +243,6 @@ dialog::backdrop { background:#030810c9; }
 .seat .seat-hit:not(.sit) span {transform:rotate(45deg); width:15px; height:15px; margin:3px;}
 .seat.selected .seat-hit:not(.sit) span {transform:none; width:19px; height:19px; margin:1px;}
 .chat-history li {font-size:14px; line-height:1.6;}
-.chat-history .judge {background:linear-gradient(90deg,#45352970,#29232a30);}
-.chat-history .mine p {border-right:2px solid #72e7fd;}
 .chat-history .chat p {box-shadow:inset 0 1px #ffffff0c;}
 .chat-history .system {padding-block:5px;}
 .turn-controls button.accept {min-width:clamp(72px,10vw,132px);}

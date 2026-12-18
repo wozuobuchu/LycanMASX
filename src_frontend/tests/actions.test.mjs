@@ -4,6 +4,56 @@ import { ActionQueue, allowed, chatText } from '../src/protocol/actions.ts';
 import { Connection } from '../src/protocol/connection.ts';
 import { GameError } from '../src/protocol/messages.ts';
 import { roomResult } from '../src/protocol/room-result.ts';
+import { ChatAttention, pendingChoices } from '../src/ui/chat-attention.ts';
+
+test('chat skips initial, replayed, judge and own lines, and only opens for a new peer', () => {
+    const policy=new ChatAttention();
+    const main=[], sync=()=>policy.update({main},{},'1',[]);
+    const push=(id,live=true,kind='chat',sender='2')=>main.push({id,live,kind,m:{sender}});
+    push('1'); assert.equal(sync(),undefined);
+    push('2',false); push('3',true,'judge'); push('4',true,'chat','1');
+    assert.equal(sync(),undefined);
+    push('5');assert.deepEqual(sync(),{fold:false,channel:'main'});
+    assert.equal(sync(),undefined);
+});
+
+test('a prompt folds once, preserves voluntary reading and releases deferred messages only if unread and authorized', () => {
+    for(const state of ['read','unread','lost']){
+        const policy=new ChatAttention();
+        const groups={faction:[]}, seen={};
+        const sync=(tasks=[])=>policy.update(groups,seen,'1',tasks);
+        sync();
+        assert.deepEqual(sync(['a','b']),{fold:true});
+        groups.faction.push({id:'5',live:true,kind:'chat',m:{sender:'2'}});
+        assert.equal(sync(['a','b']),undefined);
+        assert.equal(sync(['b']),undefined);
+        if(state==='read')seen.faction='5';
+        if(state==='lost')delete groups.faction;
+        assert.deepEqual(sync(),state==='unread'?{fold:false,channel:'faction'}:undefined);
+        assert.equal(sync(),undefined);
+    }
+});
+
+test('speech, optional interruptions and answered decisions do not preempt chat',()=>{
+    const offers=[{action:'end_speech'},{action:'use_skill',skill:'self_destruct'},
+        {action:'sheriff_candidacy',standing:[false]},{action:'vote'},
+        {action:'decision',decision_id:'3'},{action:'decision',decision_id:'4'}];
+    assert.deepEqual(pendingChoices(offers,[{action:'vote'},{action:'decision',decision_id:'3'}],'5'),['5:decision/4']);
+    const duel={action:'use_skill',skill:'duel',skill_instance_id:'17'};
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',offers[0]),[]);
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',duel),['6:use_skill/17']);
+});
+
+test('private channel access changes do not replay old live chat or reveal a deferred line',()=>{
+    const policy=new ChatAttention();
+    const faction=[{id:'private/3',live:true,kind:'chat',m:{sender:'2'}}];
+    policy.update({faction},{},'1',[]);
+    assert.equal(policy.update({},{},'1',[],['private/3','private/4']),undefined);
+    faction.push({...faction[0],id:'private/4'});
+    assert.equal(policy.update({faction},{},'1',[]),undefined);
+    faction.push({...faction[0],id:'private/5'});
+    assert.deepEqual(policy.update({faction},{},'1',[]),{fold:false,channel:'faction'});
+});
 
 test('seat queue serializes chat and ballot, reconciles before a bounded retry, and rejects withdrawn actions', async () => {
     const vote={action:'vote',candidates:[null,0,1]}, chat={action:'game_chat',channel:'game'};

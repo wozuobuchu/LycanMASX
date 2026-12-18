@@ -4,18 +4,72 @@
     position:absolute; top:0; height:var(--ribbon); width:min(68%,630px);
     inset-inline:0; margin-inline:auto; z-index:5;
 }
-/* The chat tab never sizes the court. Anchoring the composer at the bottom
-   keeps the send button under the pointer as the editor grows. */
-
 .chat-return b {font:600 12px var(--latin);color:var(--pink);}
 .live-table .chat-column[open]:not(:modal) {
-    position:fixed; inset:auto max(14px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) auto;
-    z-index:10; width:clamp(348px,27vw,450px); height:min(75dvh,770px);
+    position:fixed; inset:0 max(18px,env(safe-area-inset-right)) 0 auto; margin-block:auto;
+    z-index:10; width:clamp(420px,35vw,580px); height:min(82dvh,890px);
     box-shadow:0 14px 48px #040d154d; border-color:var(--hairline); border-top-color:var(--accent);
 }
 .live-table .chat-column[open] {
-    background:linear-gradient(124deg,#34494eea,#12232af5 54%,#202d37f7);
+    background:linear-gradient(147deg,#d8f6ff21 13%,transparent 13.1% 67%,#9fbdc40a 67.2%),
+        linear-gradient(114deg,#50676dd9,#182c34e8 52%,#323647de);
+    backdrop-filter:blur(18px);
     overflow:hidden;
+}
+.live-table .chat-column:modal {
+    margin:auto max(2vw,env(safe-area-inset-right)) auto auto; max-height:min(91dvh,880px);
+    width:min(96vw,520px); height:min(88dvh,780px);
+}
+.chat-column:modal .chat-shell {height:100%;}
+.chat-column .chat-crest {
+    flex:none; display:flex; gap:10px; align-items:center; padding:8px 12px 14px;
+    color:var(--ink); background:linear-gradient(99deg,#bddfdf15,transparent 72%),var(--dots);
+    font:700 21px var(--title-font); letter-spacing:.16em;
+}
+.chat-column .chat-crest small {color:#b1d5d6; font:600 10px var(--latin);letter-spacing:.19em;}
+.chat-column .chat-crest::after {
+    content:""; flex:1; height:18px;
+    background:linear-gradient(144deg,#ddebf0,#adbaba1a 45%,#ffe1ef99);
+    clip-path:polygon(0 92%,78% 80%,89% 6%,85% 77%,100% 67%,76% 100%);
+}
+.chat-column .chat-history {
+    padding:16px 8px; scrollbar-width:thin; border-color:#dae6e655;
+    background:linear-gradient(154deg,#14253149,transparent 75%,#edfbff08);
+}
+.chat-column .chat-history li.chat {margin:0 0 16px; gap:10px;}
+.chat-column .chat-history li.judge {
+    position:relative; padding:9px 12px 10px 20px; color:#e2efef; margin:10px 4px;
+    background:linear-gradient(118deg,#c8dbdc24 14%,transparent 14.1% 87%,#d0e4f10a 87.1%),
+        linear-gradient(96deg,#c9e7e91c,transparent),var(--dots);
+}
+.chat-column .judge::before {
+    content:""; position:absolute; inset:6px auto 6px 5px; width:4px;
+    background:linear-gradient(90deg,#c7dddd 47%,transparent 48% 78%,#9ab1b6 79%);
+}
+.chat-history .judge b {display:flex; align-items:center; gap:5px; color:#d3edec; font:600 12px var(--title-font); letter-spacing:.12em;}
+.chat-history .chat-avatar {
+    width:42px; height:42px; flex:none; background:linear-gradient(45deg,#a6c7c6a1,#34535f80);
+    clip-path:polygon(0 13%,82% 0,100% 72%,79% 100%,8% 91%);
+}
+.chat-history .chat .message-body {max-width:calc(100% - 57px);}
+.chat-history .byline {gap:8px; margin-bottom:4px; font-size:13px;}
+.chat-history .byline strong {color:#ddf5f2;}
+.chat-history .mine .byline strong {color:#ffd4df;}
+.chat-history .chat .message-body p {
+    background:linear-gradient(110deg,#c2e3e523,#bdcfd11c);border-top:1px solid #d1eeed43;
+    padding:8px 14px 8px 11px; color:#f4f8f7; clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 9px) 100%,0 100%);
+}
+.chat-history .mine .message-body p {background:linear-gradient(115deg,#9261776e,#eaceda2e);border-top-color:#f2b0c97a;}
+.chat-column .composer .send {min-width:104px;clip-path:var(--cut);}
+.chat-column .composer .send:focus-visible {outline-offset:-5px;}
+@media(max-height:580px), (max-width:370px) {
+    .chat-column .chat-crest {display:none;}
+    .chat-column .chat-history {padding:6px 2px;}
+    .chat-history .chat-avatar {width:32px;height:32px;}
+}
+@media(max-height:400px) {
+    .chat-column .composer {display:flex;align-items:stretch;}
+    .chat-column .composer .send {min-width:64px;}
 }
 .chat-column:not(:modal) .chat-shell {height:100%;}
 .chat-column .chat-heading {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding-bottom:6px;}
@@ -29,7 +83,7 @@
     display:block; background:#08191f85;resize:none;height:3.75em;
     max-height:clamp(52px,21dvh,154px);padding:9px 10px;outline-offset:-2px;
 }
-.chat-column .composer textarea:focus {height:8em;background:#102128de;}
+.chat-column .composer textarea:focus {height:10em; background:#142530c9; border-color:var(--accent);}
 @media(prefers-reduced-motion:no-preference) {
     .live-table .chat-column[open]:not(:modal) {animation:slide-glass .24s ease-out;}
     .chat-column .composer textarea {transition:height .21s ease-out;}
@@ -80,7 +134,8 @@
         --arena:clamp(294px,calc(100dvh - 412px),640px);
         grid-template-rows:44px var(--arena);
     }
-    .members>.judge-slot {top:-8px;height:min(62px,var(--ribbon));}
+    /* The first playable row starts 50px below the assembly's top edge. */
+    .members>.judge-slot {top:-8px;height:56px;}
     .members .live-phase .landscape {width:min(100%,calc(var(--arena) - 78px));}
     .live-phase .phase-strip,.live-phase .phase-details {
         max-height:38px;overflow:auto;line-height:16px;padding:2px 4px;scrollbar-width:thin;
@@ -127,11 +182,13 @@
     .personal-column .table-fold summary::after {transform:rotate(225deg);}
     .personal-column .table-fold[open] summary::after {transform:rotate(45deg);}
     .personal-notice {height:70px;width:38%;bottom:calc(100% + 5px);left:1%;}
+    @media(max-height:748px) {
+        .members:has(.live-phase) {--arena:clamp(250px,calc(100dvh - 384px),336px);}
+    }
     .player-dock .turn-slot {grid-area:1/2;height:100%;}
     .player-dock .turn-card {height:100%;padding:8px 12px;border:1px solid var(--hairline);border-top-color:var(--accent);}
     @media(max-height:730px) {
         .roster-play {--ribbon:64px;}
-        .members:has(.live-phase) {--arena:max(250px,calc(100dvh - 405px));}
         .player-dock,.player-dock.acting {--dock-height:160px;}
         .turn-card:has(.turn-tabs) .turn-caption {display:none;}
         .player-dock .personal-sheet {padding-block:2px;}

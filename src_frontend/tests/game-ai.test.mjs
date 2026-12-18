@@ -365,6 +365,10 @@ test('one browser hosts five isolated AI identities through the management drawe
     assert.ok(inputs.every(v=>v.notes.every(note=>note.text.startsWith(firstDealMarker+v.private.seat))));
     assert.ok(accepted.every(a=>!JSON.stringify(a).includes(firstDealMarker)));
     const previousGame=await host.locator('.live-table').getAttribute('data-game');
+    // Public player messages may have opened the right-hand sheet above the result.
+    if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
+    await button(host,'关闭上局结果').click();
+    assert.equal(await host.locator('[data-outcome]').evaluate(el=>el.open),false);
     await button(host,'准备').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
     await host.getByRole('checkbox',{name:'全选'}).check();

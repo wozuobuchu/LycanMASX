@@ -241,6 +241,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await button(form,'弃权').click();
     await voter.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
     assert.equal(ballot.count,1);
+    if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
     await button(host,'房间管理').click();
     host.once('dialog',d=>d.accept());
     await button(host,'关闭房间').click();
@@ -276,6 +277,10 @@ test('sheriff signup folds after each answer and public exile ballots start expa
     assert.equal(await ballots.filter({hasText:'警长投票 公开票型'}).evaluate(el=>el.open),false);
     await server.advance();
     const exile=ballots.filter({hasText:'放逐投票 公开票型'}).first();
+    // A fresh decision can close the chat. The public ballot itself must still start expanded.
+    await exile.waitFor({state:'attached'});
+    assert.equal(await exile.evaluate(el=>el.open),true);
+    await openChat(host);
     await exile.locator('p').first().waitFor();
     await exile.locator('summary').click();
     const count=await host.locator('.chat-history li').count();
@@ -488,8 +493,8 @@ test('two real invitations stay separate when a target leaves while a helper is 
     await fallen.locator('[data-chat-tab="spectator"]').click();
     await fallen.getByLabel('发言内容').fill('我已出局');
     await button(fallen,'发送发言').click();
-    await openChat(host);
-    await host.locator('[data-chat-tab="spectator"]').click();
+    // A live spectator message opens its channel without a competing click on the disappearing tab.
+    await host.locator('[data-chat-tab="spectator"][aria-pressed="true"]').waitFor();
     const deadLine=host.locator('li.chat').filter({hasText:'我已出局'});
     assert.equal(await deadLine.locator('.byline span').innerText(),villagers[5]+' 号席');
     assert.equal(await deadLine.locator('strong').innerText(),'玩家'+villagers[5]);

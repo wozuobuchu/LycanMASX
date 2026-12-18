@@ -6,8 +6,9 @@
     import { seatName } from './game-labels';
     import { judgeEvent, periodOf, type Period } from './judge-events';
     import type { Session } from './session.svelte';
+    import { ChatAttention } from './chat-attention';
     import GameGlyph from './GameGlyph.svelte';
-    let {session,pair,expired,visible,onClose,compact,pinned=$bindable(false),unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;onClose?:()=>void;pinned?:boolean;unread?:number}=$props();
+    let {session,pair,expired,visible,onClose,compact,choices,suggestChat,pinned=$bindable(false),unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;choices:string[];suggestChat:(fold:boolean)=>boolean;onClose?:()=>void;pinned?:boolean;unread?:number}=$props();
     let selected=$state('main'), drafts=$state<Record<string,string>>({}), seen=$state<Record<string,string>>({});
     let box:HTMLOListElement, input:HTMLTextAreaElement, strip:HTMLElement;
     let atBottom=$state(true);
@@ -26,15 +27,19 @@
     const writable=$derived(!!action && self.chat[tab.channel]==='write' && !(expired && action.action==='game_chat') && session.online);
     const audience=$derived(!room.running ? '全房可见' : tab.key==='main' ? '公开发言' : tab.key==='faction' ? '仅互认狼队友可见' : tab.key==='spectator' ? '仅观战区可见' : '仅本组协助者可见');
     const system:Record<string,string>={member_joined:'加入了房间',member_left:'离开了房间',member_kicked:'已被移出',host_changed:'成为房主'};
-    type Line={id:string;m:Fields;kind:'system'|'judge'|'chat';text?:string};
-    const groups=$derived.by(()=>{
+    type Line={id:string;live?:boolean;m:Fields;kind:'system'|'judge'|'chat';text?:string};
+    const {groups,hiddenIds}=$derived.by(()=>{
         const groups:Record<string,Line[]> = Object.fromEntries(tabs.map(t=>[t.key,[]]));
+        const hiddenIds:string[]=[];
         let period:Period|undefined = session.history[0]?.stream==='public' && session.history[0].event.seq==='1' ? 'start' : undefined;
-        function append(m:Fields,id:string,isPublic:boolean,idle=false) {
+        function append(m:Fields,id:string,isPublic:boolean,live:boolean,idle=false) {
             const event=String(m.event);
             if(event==='chat') {
                 const key=idle || (isPublic && m.channel==='game') ? 'main' : m.channel==='collaboration' ? 'invite/'+m.decision_id : String(m.channel);
-                if ((idle || (isPublic ? m.channel==='game' : m.channel!=='game')) && groups[key]) groups[key].push({m,id,kind:'chat'});
+                const permitted=idle || (isPublic ? m.channel==='game' :
+                    m.channel==='faction' || m.channel==='collaboration' || m.channel==='spectator');
+                if (permitted && Object.hasOwn(groups,key)) groups[key].push({m,id,live,kind:'chat'});
+                else if(live) hiddenIds.push(id);
             } else if(isPublic && Object.hasOwn(system,event)) groups.main.push({m,id,kind:'system'});
             else if(isPublic) {
                 const item=judgeEvent(m,period);
@@ -42,9 +47,17 @@
                 if(event==='window_opened') period=periodOf(m) ?? period;
             }
         }
-        for(const row of session.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public');
-        if(!room.running) for(const m of session.messages) append(m,'room/'+m.local_index,true,true);
-        return groups;
+        for(const row of session.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public',row.live===true);
+        if(!room.running) for(const m of session.messages) append(m,'room/'+m.local_index,true,true,true);
+        return {groups,hiddenIds};
+    });
+    const attention = new ChatAttention();
+    $effect(()=>{
+        const hint=attention.update(groups,seen,self.user_id,choices,hiddenIds);
+        if (hint) untrack(()=>{
+            // Never switch away from a draft or move an existing reading position.
+            if(suggestChat(hint.fold) && hint.channel && hint.channel!==tab.key) select(hint.channel);
+        });
     });
     const lines=$derived(groups[tab.key] ?? []);
     const counts=$derived.by(()=>Object.fromEntries(tabs.map(t=>{
@@ -114,6 +127,10 @@
     }
 </script>
 <section class="chat-shell" aria-label="房间聊天">
+    <div class="chat-crest" aria-hidden="true">
+        <svg width="29" height="22" viewBox="0 0 29 22"><path fill="currentColor" d="M1 8 12 3 7 16ZM11 16 15 3 28 1ZM13 18 22 10 24 19Z"/></svg>
+        <span>交谈</span> <small>CONVERSATION</small>
+    </div>
     <header class="chat-heading">
         <nav bind:this={strip} class="chat-tabs" aria-label="聊天频道">
             {#each tabs as t (t.key)}
