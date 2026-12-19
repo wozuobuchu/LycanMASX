@@ -20,7 +20,7 @@
     let highDensity = $state(wide.matches);
     let ready = $state(false), wolfReady = $state(false), mirrorReady = $state(false);
     let wolfFallback = $state(false), mirrorFallback = $state(false);
-    let stage: HTMLDivElement;
+    let pan: HTMLDivElement;
 
     // Keep both initial textures on screen until both large replacements have decoded.
     $effect(() => {
@@ -39,7 +39,7 @@
         // On a quick reversal, cached upgrades could otherwise replace both
         // textures while their reflections are still returning.
         function upgrade() {
-            const fade = stage.querySelector('.shards')?.getAnimations()
+            const fade = pan.querySelector('.shards')?.getAnimations()
                 .find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity');
             if (fade) void fade.finished.then(() => { if (active) enhance(); }, () => {});
             else enhance();
@@ -54,6 +54,7 @@
     });
 
     onMount(() => {
+        const reflections = pan.querySelectorAll<SVGGElement>('.shards, .facets, .flare');
         let frame = 0, x = 0, y = 0;
         function resize() {
             compact = narrow.matches;
@@ -61,8 +62,8 @@
             if (compact || !motion.matches) {
                 cancelAnimationFrame(frame);
                 frame = 0;
-                stage.style.removeProperty('--pan-x');
-                stage.style.removeProperty('--pan-y');
+                pan.style.translate = '';
+                for (const layer of reflections) layer.style.translate = '';
             }
         }
         function track(event: PointerEvent) {
@@ -73,8 +74,11 @@
             frame = requestAnimationFrame(() => {
                 frame = 0;
                 if (covered || compact || !motion.matches || document.hidden) return;
-                stage.style.setProperty('--pan-x', (x / innerWidth - .5) * 15 + 'px');
-                stage.style.setProperty('--pan-y', (y / innerHeight - .5) * 10 + 'px');
+                // Inherited CSS variables invalidate the SVG paint cache in Edge, including the glints.
+                const dx = (x / innerWidth - .5) * 15, dy = (y / innerHeight - .5) * 10;
+                pan.style.translate = `${dx}px ${dy}px`;
+                const reflection = `${-1.7 * dx}px ${-1.6 * dy}px`;
+                for (const layer of reflections) layer.style.translate = reflection;
             });
         }
         narrow.addEventListener('change', resize);
@@ -91,8 +95,8 @@
     });
 </script>
 <svelte:document onvisibilitychange={() => visible = !document.hidden}/>
-<div class="mirror" class:entering class:covered aria-hidden="true" bind:this={stage}>
-    <div class="glass"><div class="pan">
+<div class="mirror" class:entering class:covered aria-hidden="true">
+    <div class="glass"><div class="pan" bind:this={pan}>
       <svg class="mirror-motion" viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
           <linearGradient id="{uid}-night" x2=".95" y2=".23"><stop stop-color="#2a0d1c"/><stop offset=".28" stop-color="#8b2446"/><stop offset=".47" stop-color="#0b1020"/><stop offset=".62" stop-color="#0b1b2b"/><stop offset=".84" stop-color="#216584"/><stop offset="1" stop-color="#051127"/></linearGradient>
@@ -180,7 +184,7 @@
     .mirror { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:#050b10; isolation:isolate; contain:paint; }
     .covered { --motion-state:paused; }
     .glass { position:absolute; inset:-10px; }
-    .pan {width:100%;height:100%;will-change:translate;}
+    .pan {width:100%;height:100%;}
     svg { display:block; width:100%; height:100%; }
     .mirror .glass { max-height:55vw; min-height:39vw; overflow:hidden; }
     .glass::after { content:''; position:absolute; inset:86% 0 0; background:linear-gradient(transparent,#050b10); }
@@ -197,15 +201,13 @@
         .mirror .glass { inset:max(54px,8%) -1% auto; height:53vw; max-height:none; mask-image:linear-gradient(transparent,#000 12%,#000 80%,transparent); }
     }
     @media(prefers-reduced-motion:no-preference) {
-        /* Keep the cast at a constant raster size. Only the specular light
-           and loose shards recede when the login form comes forward. */
-        .pan {translate:var(--pan-x,0px) var(--pan-y,0px);}
+        /* Keep the same composited layers from the first pointer move through both fades. */
+        .pan {will-change:translate;}
         .shards,.facets,.flare {
-            transform-origin:50% 46%;
-            translate:calc(-1.7 * var(--pan-x,0px)) calc(-1.6 * var(--pan-y,0px));
-            transition:opacity var(--journey);
-            will-change:opacity;
+            transition:opacity 620ms cubic-bezier(.32,0,.18,1);
+            will-change:transform,opacity;
         }
+        .entering :is(.shards,.facets,.flare) {transition-duration:680ms;}
         .entering .facets {opacity:.68;}
         .entering .shards {opacity:0;}
         .entering .flare {opacity:.42;}
@@ -218,6 +220,9 @@
         .chase { stroke-dasharray:.035 1; animation:trace 8.4s ease-in-out infinite; }
         .portrait-layer {animation:float 12s ease-in-out infinite alternate;}
         .mirror-motion * {animation-play-state:var(--motion-state,running) !important;}
+    }
+    @media(prefers-reduced-motion:no-preference) and (min-width:701px) {
+        .portrait-layer,.facet,.spray {will-change:transform;}
     }
     @media(max-width:700px) {
         .facet, .portrait-layer {animation:none;}

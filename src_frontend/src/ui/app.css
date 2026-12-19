@@ -318,8 +318,7 @@ input::placeholder { color: var(--muted); }
 }
 
 #app { isolation:isolate; }
-.auth-bg { isolation:isolate; contain:strict; --journey:620ms cubic-bezier(.32,0,.18,1); position:fixed; inset:0; pointer-events:none; z-index:-1; }
-.auth-bg.dimmed {--journey:680ms cubic-bezier(.32,0,.18,1);}
+.auth-bg { isolation:isolate; contain:strict; position:fixed; inset:0; pointer-events:none; z-index:-1; }
 .masthead a {color:var(--ink);}
 .masthead .brand {letter-spacing:.1em; font-weight:700; color:#e4f1ed; text-shadow:0 1px 5px #203239;}
 .brand img {filter:drop-shadow(0 2px 4px #0c232c59);}

@@ -657,25 +657,35 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     await page.goto(origin,{waitUntil:'networkidle'});
     const mirror=await page.locator('.mirror svg').elementHandle();
     assert.equal(await page.locator('.mirror use[href$="-cast"]').count(),1);
+    // Changing inherited properties repaints the SVG lights in Edge even when their bounds stay fixed.
+    const lightVariables = () => mirror.evaluate(svg => {
+        const style = getComputedStyle(svg.querySelector('.glints ellipse'));
+        return Object.fromEntries([...style].filter(key => key.startsWith('--')).map(key => [key, style.getPropertyValue(key)]));
+    });
+    const initialLight = await lightVariables();
     if (await page.evaluate(()=>matchMedia('(hover:hover)').matches)){
         const pan = await page.evaluate(async()=>{
             const samples=[];
             const stage=document.querySelector('.mirror');
+            const layers=stage.querySelectorAll('.shards, .facets, .flare');
             for(const x of [230,640,1140,90]){
                 // Coalescing must preserve the last sample and an ongoing sweep must never restart a CSS ease.
                 for (const clientX of [18,x]) window.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX,clientY:400}));
                 await new Promise(requestAnimationFrame);
                 const offset = parseFloat(getComputedStyle(stage.querySelector('.pan')).translate);
-                const reflection = parseFloat(getComputedStyle(stage.querySelector('.shards')).translate);
-                samples.push([offset,reflection,(x/innerWidth-.5)*15]);
+                const reflections = [...layers].map(layer => parseFloat(getComputedStyle(layer).translate));
+                samples.push([offset,reflections,(x/innerWidth-.5)*15]);
             }
             return samples;
         });
-        assert.ok(pan.every(([x,shard,expected])=>Math.abs(x-expected)<.01 && Math.abs(shard+expected*1.7)<.01),JSON.stringify(pan));
+        assert.ok(pan.every(([x,layers,expected])=>Math.abs(x-expected)<.01 &&
+            layers.every(dx=>Math.abs(dx+expected*1.7)<.01)),JSON.stringify(pan));
+        assert.deepEqual(await lightVariables(), initialLight, 'pointer motion must not invalidate the lights');
         await page.mouse.move(5,20);
-        await page.waitForFunction(()=>parseFloat(document.querySelector('.mirror').style.getPropertyValue('--pan-x'))<0);
+        await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.mirror .pan')).translate)<0);
         await page.setViewportSize({width:390,height:800});
-        await page.waitForFunction(()=>!document.querySelector('.mirror').style.getPropertyValue('--pan-x'));
+        await page.waitForFunction(()=>[...document.querySelectorAll('.mirror :is(.pan, .shards, .facets, .flare)')]
+            .every(layer => getComputedStyle(layer).translate === 'none'));
         await page.setViewportSize({width:1280,height:800});
     }
     const enter=page.getByRole('button',{name:'进入游戏',exact:true});
@@ -696,6 +706,7 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     });
     assert.ok(frames.every(([w,h,veil])=>Math.abs(w-castSize.width)<.01 && Math.abs(h-castSize.height)<.01 && veil==='none'));
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.mirror .shards')).opacity==='0');
+    assert.deepEqual(await lightVariables(), initialLight, 'opening login must not invalidate the lights');
     const titleWhileHidden = await title.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect();
         return { x, y, width, height };
@@ -711,6 +722,7 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
         return opacity>0 && opacity<1;
     });
     assert.ok(halfway,'return must actually interpolate the same mirror');
+    assert.deepEqual(await lightVariables(), initialLight, 'returning to the cover must not invalidate the lights');
     // Sample after checking the live transition so a busy renderer cannot finish it while we wait.
     const returningTitle = await title.evaluate(async el => {
         const samples = [];

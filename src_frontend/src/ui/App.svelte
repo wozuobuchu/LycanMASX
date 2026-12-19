@@ -129,7 +129,7 @@
     {/await}
 {/if}
 {#if auth}
-    <div class="auth-bg" class:dimmed={!onCover}><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
+    <div class="auth-bg"><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
 {:else}
     {#await import('./scenes/PrismBackdrop.svelte') then scene}
         <scene.default day={session.pair?.room.current_game?.day} night={session.pair?.room.current_game?.night} subtle={activeView !== 'table'} covered={!!route.panel}/>
