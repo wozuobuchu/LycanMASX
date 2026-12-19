@@ -1,99 +1,95 @@
 <script lang="ts">
     import { FRONTEND_VERSION } from '../../data/version';
+    import Logotype from './Logotype.svelte';
     let { enter, active }: { active: boolean; enter: () => void } = $props();
 </script>
 
 <section class="cover" inert={!active}>
     <div class="identity">
         <h1 aria-label="狼人杀">
-            <svg viewBox="0 0 438 165" aria-hidden="true">
-                <defs>
-                    <linearGradient id="porcelain" x2=".15" y2="1">
-                        <stop stop-color="#fff"/><stop offset=".64" stop-color="#f4ffff"/><stop offset="1" stop-color="#a6c2d4"/>
-                    </linearGradient>
-                    <!-- Chisel cuts in the three ideograms echo the fracture across the scene. -->
-                    <g id="letters" fill-rule="evenodd">
-                        <path d="M9 41 24 34Q35 41 42 48L61 18 65 36 49 56Q59 80 39 137L9 151 27 131Q38 97 37 87L3 111 35 67 32 61 4 77 26 53Z"/>
-                        <path d="M92 13 115 20 104 36 98 33ZM64 37 80 41 130 34 135 29 142 36 122 92 113 86 81 88 70 121 91 115 43 151 52 133 72 49ZM89 51 86 62 117 58 120 46ZM84 71 82 79 112 76 115 67Z"/>
-                        <path d="M89 88 105 85 111 104 144 84 135 101 114 109 147 144 115 135Z"/>
-                        <path d="M235 31 254 20 234 65 238 75Q250 110 284 136L250 131Q229 108 226 80 204 126 131 158 200 103 222 45L219 33Z"/>
-                        <path d="M301 37 325 32 354 46 393 14 408 24 366 52 407 72 381 75 350 61 279 91 337 53Z"/>
-                        <path d="M343 67 363 65 357 85 411 80 398 93 354 96 340 145 319 155 302 130 322 135 334 98 284 103 289 91 338 87Z"/>
-                        <path d="M305 105 320 105 314 117 269 140ZM363 101 385 105 417 142 387 133Z"/>
-                    </g>
-                    <clipPath id="slice"><path d="M0 140 438 32V42L0 144Z"/></clipPath>
-                    <linearGradient id="sheen">
-                        <stop stop-color="#fff" stop-opacity="0"/><stop offset=".54" stop-color="#aefaff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-                    </linearGradient>
-                    <clipPath id="letter-edge"><use href="#letters"/></clipPath>
-                </defs>
-                <use href="#letters" fill="#101327" stroke="#101327" stroke-width="6" opacity=".64" y="4"/>
-                <use href="#letters" fill="#fd2c62" x="-2.5" y="2.5"/>
-                <use href="#letters" fill="#46eaff" x="2" y="-1"/>
-                <use href="#letters" fill="url(#porcelain)"/>
-                <path d="M7 142 434 32 7 146Z" fill="#071222"/>
-                <use href="#letters" fill="#defbff" clip-path="url(#slice)" x="-6"/>
-                <g clip-path="url(#letter-edge)"><path class="shine" fill="url(#sheen)" d="M-120 0H-38L-90 165H-172Z"/></g>
-                <path fill="#fff" d="M218 0 220 20 243 22 220 24 215 48 215 24 192 22 215 20Z"/>
-            </svg>
+            <Logotype/>
         </h1>
         <div class="wordmark">LYCANMASX</div>
     </div>
-    <div class="gate">
-        <button id="enter-game" class="primary cut" onclick={enter}>进入游戏<span aria-hidden="true">❯❯</span></button>
-    </div>
+    <button id="enter-game" onclick={enter}>
+        进入游戏
+        <svg viewBox="0 0 32 12" aria-hidden="true"><path fill="currentColor" d="M0 8 24 7 19 1 32 8 23 11 25 9Z"/></svg>
+    </button>
     <small>{FRONTEND_VERSION}</small>
 </section>
 
 <style>
     .cover {
-        min-height:max(390px, calc(100dvh - var(--header-height))); display:flex; flex-direction:column; align-items:center;
-        justify-content:center; padding:0 0 clamp(38px,10vh,124px); position:absolute; inset:0 0 auto; text-align:center;
+        position:absolute; inset:0; text-align:center; color:#fff;
         /* Keep the same compositing surface at both ends of the crossfade. */
         will-change:opacity;
     }
-    .cover[inert] {
-        visibility:hidden; opacity:0; pointer-events:none;
+    .cover[inert] {visibility:hidden; opacity:0; pointer-events:none;}
+    .identity,button,small {position:absolute; left:50%; translate:-50% -50%;}
+    .identity {
+        top:calc(62dvh - var(--header-height)); width:min(32vw,52dvh,660px);
+        filter:drop-shadow(0 2px 3px #172b37) drop-shadow(0 0 14px #162833a1);
     }
-    .identity { width:clamp(260px,34vw,620px); max-width:96vw; text-shadow:0 2px 5px #060f24; }
-    h1 svg { width:100%; display:block; }
-    .wordmark { display:flex; align-items:center; justify-content:center; gap:3%; color:white;
-        font:600 clamp(13px,1.35vw,26px)/1.4 Georgia,serif; letter-spacing:.47em; text-indent:.47em; }
-    .wordmark::before,.wordmark::after { content:''; width:20%; height:6px; background:linear-gradient(90deg,#ff4c82,#fff); clip-path:polygon(0 50%,91% 37%,94% 0,100% 50%,94% 100%,91% 63%); }
-    .wordmark::after { transform:scaleX(-1); background:linear-gradient(90deg,#53deff,#fff); }
-    .gate { display:grid; gap:10px; width:clamp(196px,17vw,282px); margin-top:clamp(28px,7dvh,86px); }
-    .gate .cut { display:grid; align-items:center; justify-self:stretch; justify-content:center; min-height:clamp(46px,5.8dvh,68px); letter-spacing:.28em; text-indent:.28em; font-weight:650; }
-    .gate .primary { font-size:clamp(17px,1.35vw,23px); }
-    .gate span { position:absolute; right:9%; font:12px/1 system-ui; letter-spacing:-.2em; }
-    small { position:absolute; bottom:16px; color:#c9dbe3; text-shadow:0 1px 3px #000; font:11px var(--latin); letter-spacing:.18em; }
+    .wordmark {
+        display:flex; align-items:center; justify-content:center; gap:4%; margin-top:2.2%;
+        font:500 clamp(12px,min(1.13vw,1.84dvh),23px)/1.25 Georgia,serif;
+        letter-spacing:.46em; text-indent:.46em; text-shadow:0 1px 3px #102936;
+    }
+    .wordmark::before,.wordmark::after {
+        content:''; width:17%; height:6px; background:linear-gradient(90deg,#dcf8ff21,#fff);
+        clip-path:polygon(0 50%,92% 39%,96% 0,100% 50%,96% 100%,92% 61%);
+    }
+    .wordmark::after {scale:-1 1;}
+    button {
+        top:calc(84dvh - var(--header-height)); width:clamp(212px,18vw,352px);
+        min-height:clamp(48px,6.25dvh,72px); border:1px solid #e8ffffc9; padding:0;
+        corner-shape:bevel; border-radius:15px 0; overflow:hidden;
+        font:500 clamp(17px,1.24vw,24px)/1.35 var(--title-font); letter-spacing:.35em; text-indent:.35em;
+        color:#fff; text-shadow:0 1px 4px #102b38;
+        background:linear-gradient(108deg,#d2f5f653,transparent 31% 64%,#ddfefd57),#203b46c9;
+        box-shadow:inset 0 0 13px #dbffff1a,0 4px 26px #12273347;
+    }
+    button::before {
+        content:''; position:absolute; inset:0;
+        background:radial-gradient(#fff4 .6px,transparent .9px) 0 0 / 4px 4px;
+        mask-image:linear-gradient(113deg,#000,transparent 20% 80%,#000);
+    }
+    button svg {position:absolute; width:12%; right:8%; top:50%; translate:0 -60%;}
+    button:is(:hover,:focus-visible) {color:#233e48; text-shadow:none; background-color:#e7f7f6;}
+    button:focus-visible {outline-color:#fff; outline-offset:4px;}
+    button:active {background-color:#bbd9dc;}
+    @supports not (corner-shape:bevel) {
+        button {border-radius:0; clip-path:var(--cut);}
+        button:focus-visible {outline-color:currentColor; outline-offset:-5px;}
+    }
+    @media(hover:hover) {
+        @supports (corner-shape:bevel) {
+            button:hover {border-radius:24px 0 7px 0;}
+        }
+    }
+    small {
+        bottom:1dvh; color:#e5f4f5; text-shadow:0 1px 4px #102733;
+        font:11px var(--latin); letter-spacing:.18em;
+    }
     @media(max-aspect-ratio:7/5) {
-        .cover { justify-content:flex-start; padding-top:max(32px,calc(39vw - var(--header-height))); }
-        .identity { width:46vw; }
-        .gate {margin-top:4vh;}
+        .identity {width:min(45vw,54dvh);}
     }
     @media(max-aspect-ratio:4/5) {
-        .cover { padding-top:max(28px,calc(58vw + 4vh - var(--header-height))); }
-        .identity {width:min(78vw,416px);}
-        .gate {margin-top:clamp(24px,6vh,68px);}
+        .identity {width:min(70vw,50dvh,500px); top:calc(60dvh - var(--header-height));}
+        .wordmark {font-size:clamp(11px,2.7vw,18px);}
+        button {top:calc(80dvh - var(--header-height));}
     }
-    @media(min-aspect-ratio:3/5) and (max-aspect-ratio:4/5) {
-        .identity {max-width:calc(100% - 2 * var(--rail-space));}
-    }
-    @media(max-height:510px) and (min-aspect-ratio:7/5) {
-        .cover { min-height:calc(100dvh - var(--header-height)); padding-bottom:22px; }
-        .identity {width:min(32vw,56vh);}
-        .gate {margin-top:14px;gap:6px;}
-        small { display:none; }
+    @media(max-height:510px) {
+        .identity {top:calc(56dvh - var(--header-height)); width:min(65vw,51dvh);}
+        button {min-height:44px; width:190px; font-size:16px;}
+        small {display:none;}
     }
     @media(prefers-reduced-motion:no-preference) {
-        .cover {transition:opacity .38s ease-out;}
-        .cover[inert] {transition:opacity .24s,visibility 0s .24s; --motion-state:paused;}
-        .gate {transition:translate .34s ease-out;}
-        .cover[inert] .gate {translate:0 8px;}
-        .shine {animation:sweep 7.7s linear infinite; animation-play-state:var(--motion-state,running);}
-        .gate .cut {transition:clip-path .2s,filter .2s,translate .18s;}
-        .gate .cut:hover {clip-path:polygon(24px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 24px);}
-        .gate .cut:active {translate:0 2px;}
-        @keyframes sweep {0%,83% {translate:0} 100% {translate:640px}}
+        .cover {transition:opacity .4s ease-out;}
+        .cover[inert] {transition:opacity .24s,visibility 0s .24s;}
+        button {transition:transform .35s ease-out,background-color .24s,color .2s,border-radius .24s;}
+        .cover[inert] button {transform:translateY(8px);}
+        button svg {transition:transform .25s;}
+        button:hover svg {transform:translateX(13%);}
     }
 </style>

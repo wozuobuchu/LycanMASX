@@ -49,7 +49,7 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     }
     assert.ok(portraitBytes <= 320 * 1024);
     for (const path of assets) {
-        // The login, gallery and court share SectionTitle. Count its extracted CSS in the cold budget.
+        // The lobby, gallery and court share SectionTitle. Count its extracted CSS in the cold budget.
         assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog|SectionTitle)-[\w-]+\.css|mark-[\w-]+\.svg)$/);
         sizes[basename(path)] = brotliCompressSync(await readFile(new URL(path.slice(1), dist))).length;
     }
@@ -428,8 +428,11 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
             await guide.setViewportSize({ width, height });
             await guide.goto(visibleBars.origin + '/#/table');
             await guide.getByRole('button', { name: '注册并进入大厅' }).waitFor();
-            // A sized scrollbar exercises the desktop gutter even on systems with overlay scrollbars.
-            await guide.addStyleTag({ content: 'html::-webkit-scrollbar { width: 16px; }' });
+            // Login now scrolls internally. Give the document its own overflow for the gutter test.
+            await guide.addStyleTag({ content: `
+                html::-webkit-scrollbar { width: 16px; }
+                @media (max-height:400px) {body {min-height:calc(100dvh + 100px);}}
+            ` });
             await guide.evaluate(() => scrollTo(0, 80));
             const y = await guide.evaluate(() => scrollY);
             assert.equal(y > 0, height === 400);
@@ -530,6 +533,37 @@ test('portrait cover, motion preference and failure fallback in Edge', async t =
         await page.locator('#enter-game:focus').waitFor();
         assert.ok(page.url().endsWith('#/login'));
     }
+});
+
+test('cover fits the viewport and expanded login scrolls independently on a short touch screen', async t => {
+    const {origin,context} = await openReleaseBrowser(t,{hasTouch:true,reducedMotion:'reduce'});
+    const page = await context.newPage();
+    await page.goto(origin);
+    const enter = page.getByRole('button',{name:'进入游戏',exact:true});
+    const title = page.getByRole('heading',{name:'狼人杀'});
+    await enter.waitFor();
+    for (const [width,height] of [[1920,810],[1280,720],[768,1024],[390,844],[844,390],[320,400]]) {
+        await page.setViewportSize({width,height});
+        const logo = await title.boundingBox(), gate = await enter.boundingBox();
+        assert.ok(logo.y >= 0 && logo.y + logo.height < gate.y);
+        assert.ok(gate.width >= 44 && gate.height >= 44 && gate.y + gate.height <= height);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+            document.documentElement.scrollHeight <= innerHeight));
+    }
+    await enter.tap();
+    const server = page.getByLabel('游戏服务器');
+    await server.selectOption('custom');
+    await page.getByLabel('服务器地址').fill('mirror.'.repeat(13) + 'example.test');
+    await page.getByText('高级注册选项',{exact:true}).tap();
+    await page.getByText('使用已有身份凭据',{exact:true}).tap();
+    const submit = page.getByRole('button',{name:'使用凭据登录'});
+    await submit.scrollIntoViewIfNeeded();
+    const box = await submit.boundingBox();
+    assert.ok(box.height >= 44 && box.y >= 0 && box.y + box.height <= 400);
+    assert.ok(await page.locator('.login-plane').evaluate(el => el.scrollTop > 0 && !scrollY &&
+        el.scrollWidth === el.clientWidth));
+    await page.getByRole('button',{name:'返回封面'}).tap();
+    await page.locator('#enter-game:focus').waitFor();
 });
 
 test('expired automatic login keeps the form and error off the cover', async t => {
@@ -664,6 +698,8 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
     });
     const initialLight = await lightVariables();
     if (await page.evaluate(()=>matchMedia('(hover:hover)').matches)){
+        const portrait = page.locator('.mirror .portrait-layer');
+        const still = await portrait.boundingBox();
         const pan = await page.evaluate(async()=>{
             const samples=[];
             const stage=document.querySelector('.mirror');
@@ -683,6 +719,7 @@ test('cover keeps one cast and reverses the shard transition, gallery arrows hav
         assert.deepEqual(await lightVariables(), initialLight, 'pointer motion must not invalidate the lights');
         await page.mouse.move(5,20);
         await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.mirror .pan')).translate)<0);
+        assert.deepEqual(await portrait.boundingBox(), still, 'only loose reflections follow the pointer');
         await page.setViewportSize({width:390,height:800});
         await page.waitForFunction(()=>[...document.querySelectorAll('.mirror :is(.pan, .shards, .facets, .flare)')]
             .every(layer => getComputedStyle(layer).translate === 'none'));

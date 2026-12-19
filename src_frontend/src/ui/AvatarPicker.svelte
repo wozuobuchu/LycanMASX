@@ -72,25 +72,30 @@
 {/if}
 
 <style>
-    .avatar-trigger, .option {
+    .option {
         color: var(--ink); background: var(--panel); border: 1px solid var(--control-line);
         border-radius: var(--control-radius);
     }
-    .avatar-trigger { background:var(--glass); display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: start; }
-    .avatar-trigger > svg, .option > svg { width: 48px; height: 48px; flex: none; }
-    .automatic { color: var(--accent); background:var(--silver); clip-path:var(--cut); }
-    .current { display: grid; }
-    .current > span, .change { font-size: 13px; color: var(--muted); }
+    .avatar-trigger {
+        display:flex; align-items:center; gap:8px; min-height:48px; padding:4px 0; text-align:start;
+        color:var(--ink); background:transparent; border:0; border-bottom:1px solid var(--line);
+    }
+    .avatar-trigger > svg {width:34px; height:34px; flex:none;}
+    .option > svg {width:48px; height:48px; flex:none;}
+    .automatic {color:var(--accent);}
+    .current {display:flex; flex-wrap:wrap; gap:6px; font-size:14px;}
+    .current strong {font-weight:500;}
+    .current > span, .change {font-size:14px; color:var(--muted);}
     .change { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
     .change :global(svg) { width: 16px; }
     .avatar-dialog {
         width: min(608px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0;
-        color: var(--ink); background: var(--panel); border: 1px solid var(--control-line);
+        color: var(--ink); background:linear-gradient(132deg,#34505afa,#1b313bf7 68%,#294751fa); border: 1px solid var(--control-line);
         border-radius: var(--panel-radius); box-shadow: 0 16px 48px #01071388;
     }
     .avatar-dialog[open] { display: flex; flex-direction: column; }
-    .avatar-dialog::backdrop { background: #010711ce; }
-    header { background:var(--veil); display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
+    .avatar-dialog::backdrop { background: #0e2231a8; }
+    header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
     h2 { font-size: 26px; }
     .catalog { overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
     .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 8px; }
