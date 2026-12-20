@@ -1,6 +1,7 @@
 <script lang="ts">
     import { roles, type RoleId, templates, type TemplateId } from '../data/catalog';
-    import RoleDetail from './RoleDetail.svelte';
+    import { flushSync } from 'svelte';
+    import CharacterGallery from './guide/CharacterGallery.svelte';
     import CatalogList from './CatalogList.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
     import RoleEmblem from './RoleEmblem.svelte';
@@ -10,10 +11,16 @@
     let { section }: { section: GuideSection } = $props();
     const roleKeys = Object.keys(roles) as RoleId[];
     const templateKeys = Object.keys(templates) as TemplateId[];
+    let start = $state<RoleId>();
+    let gallery = $state<CharacterGallery>();
+    function openEntry(key:RoleId, button:HTMLButtonElement) {
+        flushSync(() => { start = key; });
+        gallery?.open(button);
+    }
 </script>
 
 {#if section === 'roles'}
-    <CatalogList kind="role" keys={roleKeys} nameOf={key => roles[key].name}>
+    <CatalogList kind="role" {openEntry} keys={roleKeys} nameOf={key => roles[key].name}>
         {#snippet thumbnail(key: RoleId)}
             <RoleCardArt role={key} emblemFallback />
         {/snippet}
@@ -21,10 +28,10 @@
             <small title="初始阵营">{roles[key].faction}阵营</small>
             <p class="ability-preview">{roles[key].summary}</p>
         {/snippet}
-        {#snippet children(key: RoleId)}
-            <RoleDetail role={key} />
-        {/snippet}
     </CatalogList>
+    {#if start}
+        <CharacterGallery {start} bind:this={gallery} onclose={() => start=undefined}/>
+    {/if}
 {:else}
     <CatalogList kind="template" keys={templateKeys} nameOf={key => templates[key].name}>
         {#snippet summary(key: TemplateId)}<small class="player-count">{templates[key].players} 人</small>{/snippet}

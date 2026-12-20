@@ -26,6 +26,8 @@ const errors: Record<string, string> = {
 };
 export function reason(error: unknown) {
     const code = error instanceof Error ? error.message : String(error);
+    if (error instanceof GameError && code === 'invalid_template' && error.detail.reason === 'requires_good_and_wolves')
+        return '配牌中至少需要一名好人和一名狼人，请调整角色张数';
     const details = error instanceof GameError ? [error.detail.field, error.detail.reason].filter(Boolean).join(' ') : '';
     return (errors[code] ?? ('操作未完成（' + code + '）')) + (details ? ' ' + details : '');
 }
@@ -50,6 +52,10 @@ export class Session {
     endpoint = $state('');
     displayName = $state('');
     messages = $state.raw<Fields[]>([]);
+    // Reading progress follows the retained history. Drafts also depend on who can receive them.
+    chatRead = $state<Record<string,string>>({});
+    chatDrafts = $state<Record<string,{text:string;intentId?:string}>>({});
+    private chatRunning?: boolean;
     private roomMessageIndex = 0;
     private memberNames = new Map<string,string>();
     history = $state.raw<HistoryEntry[]>([]);
@@ -59,6 +65,13 @@ export class Session {
     historyPending = $derived(this.readingHistory || this.waitingForBoard);
     queue?: ActionQueue;
     actionStatus = $state.raw<{key:string; state:State; code?:string; sequence?:string; lateReceipt?:LateReceipt} | null>(null);
+    // Chat has its own progress indicator. A failed or unresolved write still needs recovery controls.
+    get turnFeedback() {
+        const status=this.actionStatus;
+        if (!status || status.state==='accepted') return;
+        if (/^(game_chat|spectator_chat)(\/|$)/.test(status.key) && ['queued','sending','checking'].includes(status.state)) return;
+        return status;
+    }
     private logScope = '';
     private memoryCursor?: Cursor;
     private management?: {write:RoomWrite; key:string; verify:boolean};
@@ -74,13 +87,20 @@ export class Session {
     private readonly profile?: string;
     constructor(navigate: Navigate, profile?: string) { this.navigate = navigate; this.profile = profile; }
 
+    private clearChat() {
+        this.messages = [];
+        this.chatRead = {};
+        this.chatDrafts = {};
+        this.chatRunning = undefined;
+    }
+
     reset() {
         ++this.generation;
         clearTimeout(this.retryTimer);
         this.client?.disconnect();
         this.client = undefined;
         this.online = this.connecting = this.pendingRoom = false;
-        this.pair = null; this.bound = this.lastRoom = null; this.messages = []; this.memberNames.clear(); this.rooms = [];
+        this.pair = null; this.bound = this.lastRoom = null; this.clearChat(); this.memberNames.clear(); this.rooms = [];
         this.history = []; this.evidenceFrames = []; this.logScope = ''; this.memoryCursor = undefined; this.queue = undefined; this.actionStatus = null;
         this.readingHistory = false; this.waitingForBoard = false;
         this.management = undefined; this.managementStatus = '';
@@ -112,8 +132,11 @@ export class Session {
             change: () => {
                 if (generation !== this.generation || this.client !== client) return;
                 const room = client.feed?.roomId ?? null;
+                // During automatic reconnect there is no board. Keep chat until the new pair
+                // identifies the audience or the server confirms that we left the room.
+                if (room === null && client.connection && !client.recoveringRoom && this.chatRunning !== undefined) this.clearChat();
                 if (room !== this.lastRoom) {
-                    this.messages = []; this.memberNames.clear();
+                    this.memberNames.clear();
                     if (this.online && client.connection) this.navigate(room === null ? 'lobby' : 'table');
                     this.lastRoom = room;
                     this.deckResetAt = '0';
@@ -136,12 +159,19 @@ export class Session {
                     const scope = JSON.stringify([endpoint,client.credentials?.recordingKey,pair.self.user_id,room,pair.room.game_id,pair.self.private_stream_id]);
                     const scopeChanged = scope !== this.logScope;
                     if (scopeChanged) {
-                        this.logScope = scope; this.messages = []; this.history = [];
+                        this.logScope = scope; this.clearChat(); this.history = [];
                         this.evidenceFrames = [];
                         this.memoryCursor = pair.room.game_id === null ? undefined : {game_id:pair.room.game_id,
                             private_stream_id:pair.self.private_stream_id, public_seq:'0', private_seq:'0'};
                         if (!this.queue?.hasPending) this.actionStatus = null;
+                    } else if (this.chatRunning !== pair.room.running) {
+                        // At settlement the public transcript stays, but "main" now sends to the idle room.
+                        this.chatDrafts = {};
                     }
+                    this.chatRunning = pair.room.running;
+                    // A finished warning must not replace the instructions of a later window.
+                    if (previousPair && previousPair.room.window_id!==pair.room.window_id && !this.queue?.hasPending &&
+                        !this.profile && this.turnFeedback) this.actionStatus=null;
                     if (this.profile && pair !== previousPair) appendEvidence(this.evidenceFrames,snapshotEvidence(pair));
                     // Each new feed restores its own history even when reconnecting to the same game and stream.
                     if (scopeChanged || firstPair) {
@@ -214,6 +244,13 @@ export class Session {
             if (this.client !== client) return;
             if (state !== 'queued') this.sending[key] = state === 'sending';
             const status = this.actionStatus = {key,state,code,sequence,lateReceipt};
+            const chatId = state === 'accepted' && !this.profile && this.queue?.acceptedChatId;
+            if (chatId) {
+                for (const [channel,draft] of Object.entries(this.chatDrafts)) {
+                    if (draft.intentId === chatId) delete this.chatDrafts[channel];
+                }
+            }
+            if (state === 'unknown') this.reconcileChatEcho();
             void lateReceipt?.then(receipt => {
                 // A late reply settles the old write. A reopened action still needs a new selection.
                 if (receipt && this.client === client && this.actionStatus === status && !isInvalidated(state))
@@ -265,7 +302,15 @@ export class Session {
         }
         this.history = [streams.public, streams.private].flatMap(rows =>
             [...rows.values()].sort((a,b) => compareSeq(a.event.seq,b.event.seq)).slice(-LIVE_EVENTS_PER_STREAM));
+        this.reconcileChatEcho();
     }
+
+    // Reconnection can finish verification before the chat stream has delivered our echo, or vice versa.
+    // Use the existing queue's sender, window, channel and sequence checks. Never retry a chat here.
+    private reconcileChatEcho() {
+        if (!this.profile && this.pair && this.actionStatus?.state === 'unknown') this.queue?.confirmChatEcho(this.pair);
+    }
+
     act(action:Action,args:Fields = {}) { return this.queue?.submit(action,args); }
 
     private scheduleReconnect(generation: number) {

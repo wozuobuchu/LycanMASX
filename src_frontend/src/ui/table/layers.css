@@ -1,0 +1,331 @@
+/* Keep the roster in its own track. No message, fold or animation sizes it. */
+.roster-play {position:relative;--ribbon:76px;}
+.members>.judge-slot {
+    position:absolute; top:0; height:var(--ribbon); width:min(68%,630px);
+    inset-inline:0; margin-inline:auto; z-index:5;
+}
+.private-label {font-size:12px;letter-spacing:.1em;color:var(--role-ink);}
+.dock-rest {
+    display:flex;align-items:center;justify-content:center;gap:14px;color:var(--ink);min-width:0;
+    background:var(--glass);border-block:1px solid var(--hairline);padding:6px 12px;overflow:auto;
+}
+.player-dock .turn-receipt {font-size:14px;overflow-wrap:anywhere;}
+.player-dock .turn-receipt:is([data-submit-state=failed],[data-submit-state=unknown]) {color:var(--red);}
+.turn-description {min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+.turn-description>small {display:block;color:var(--muted);font-weight:600;margin-top:4px;}
+.player-dock :is(.turn-card,.turn-rest) {
+    position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;height:100%;padding:8px 19px 8px 15px;color:var(--ink);
+}
+.turn-card .turn-tabs {flex:none;min-height:45px;margin:0;}
+.player-dock .turn-title {margin:0;line-height:1.3;}
+.turn-card #turn-content {display:flex;flex-direction:column;min-height:0;flex:1;}
+.turn-card .turn-description {flex:1;min-height:0;}
+/* Fit a complete row of choices between the tabs and the fixed confirmation buttons. */
+.turn-card:has(.turn-tabs) .turn-description {container-type:size;}
+.turn-card:has(.turn-tabs) .chips {margin-top:0;}
+.turn-card:has(.turn-tabs) .chips button {min-height:min(44px,100cqh);padding-block:2px;font-size:13px;}
+.turn-card[data-action=sheriff_candidacy] .turn-description {align-content:safe center;}
+.turn-card .turn-controls {flex:none;margin:2px 0 0;flex-wrap:nowrap;}
+.turn-card .turn-controls button {position:relative;min-width:0;line-height:1.25;}
+.turn-card .turn-controls button[aria-busy=true]::before {position:absolute;right:3px;bottom:2px;}
+.turn-controls.signup button {width:104px;}
+.turn-controls.signup button[aria-pressed=true] {
+    opacity:1;clip-path:none;border-color:transparent;color:var(--accent);font-weight:700;
+    background:var(--tab-face);
+}
+.turn-controls.signup button[aria-pressed=true]::after {content:"";position:absolute;pointer-events:none;opacity:1;}
+.turn-rest .turn-receipt,.turn-rest p {
+    margin-block:auto;min-height:0;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;
+}
+.turn-rest .turn-receipt:has(button) {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;}
+.turn-rest .turn-receipt button {flex:none;font-size:13px;clip-path:var(--cut);}
+.turn-rest .turn-title {overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;}
+.turn-rest:not(.turn-result) .turn-title {margin-block:auto;}
+.turn-result .turn-title {font-size:clamp(20px,1.7cqw,24px);color:var(--accent);text-wrap:balance;}
+.turn-result p {width:68%;font-size:14px;}
+.turn-result::after {
+    content:"";position:absolute;inset:6% 3% 6% auto;width:min(32%,196px);pointer-events:none;
+    background:url('../../../assets/table/confirmed.svg') center / contain no-repeat;
+}
+.personal-notice {position:absolute;z-index:6;pointer-events:none;}
+.personal-notice .judge-slot {width:100%;height:100%;}
+@media(prefers-reduced-motion:no-preference) {
+    @keyframes turn-light {from {opacity:.62;}}
+    .turn-result::after {animation:turn-light .2s ease-out;}
+    @keyframes lift-note {from {opacity:.2;transform:translateY(9px);}}
+    .table-fold[open] .fold-body {animation:lift-note .2s ease-out;}
+}
+@container table (min-width:900px) {
+    .members:has(.live-phase,[data-scene=result]) {
+        --arena:clamp(294px,calc(100dvh - 412px),640px);
+        grid-template-rows:44px var(--arena);
+    }
+    /* The first playable row starts 50px below the assembly's top edge. */
+    .members>.judge-slot {top:-8px;height:56px;}
+    .members .live-phase .landscape {height:min(var(--well),calc(var(--arena) - 78px));}
+    .live-phase .phase-strip,.live-phase .phase-details {
+        max-height:38px;overflow:auto;line-height:16px;padding:2px 4px;scrollbar-width:thin;
+    }
+    .player-dock {
+        --dock-height:180px;
+        grid-template-columns:minmax(280px,40%) minmax(0,1fr);grid-template-rows:var(--dock-height);
+        grid-auto-flow:row;gap:0 10px;align-items:stretch;
+    }
+    .live-table[data-running=false] .player-dock {grid-template-rows:114px;}
+    .live-table[data-running=false] .player-dock:not(:has(.dock-rest)) {
+        width:min(540px,100%);align-self:center;grid-template-columns:100%;
+    }
+    .player-dock .personal-column[open]:not(:modal) {
+        --art-width:min(33%,164px); --record-height:44px; --record-gap:8px; --hand-padding:5px;
+        position:static;display:flex;flex-direction:column;gap:var(--record-gap);min-width:0;min-height:0;height:100%;overflow:visible;
+    }
+    .player-dock .personal-sheet {position:relative;min-height:0;flex:1;grid-template-columns:var(--art-width) minmax(0,1fr);
+        grid-template-rows:minmax(0,1fr) auto;padding:var(--hand-padding) 10px var(--hand-padding) 0;gap:3px 7px;}
+    .personal-column .personal-art {grid-row:1/-1;align-self:stretch;min-height:0;}
+    .personal-column .personal-art>img {height:100%;max-height:110px;max-width:100%;object-fit:contain;}
+    /* Let the portrait share the disclosure row without sizing the dock or its hit targets. */
+    .personal-column .personal-art .role-art {
+        inset:calc(-8px - var(--hand-padding)) 0 calc(-1 * (var(--record-height) + var(--record-gap) + var(--hand-padding)));
+    }
+    .personal-column .personal-tools {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;}
+    .personal-column .personal-tools button {flex:none;font-size:13px;padding:4px 8px;}
+    .personal-column .identity-copy {--title-size:clamp(16px,1.6cqw,22px);line-height:1;}
+    .personal-column .identity-copy .section-title {gap:0 8px;}
+    .personal-column .identity-copy .section-title small {font-size:9px;letter-spacing:.1em;}
+    .personal-column .identity-copy>small {display:inline-block;vertical-align:top;line-height:1.3;margin:2px 0 0 12px;}
+    .personal-column .table-fold { /* Anchor the private sheet to its own disclosure row. */
+        position:relative;margin:0;flex:none;
+    }
+    .personal-column .table-fold summary {
+        margin-left:calc(var(--art-width) + 7px); min-height:var(--record-height);
+        font-size:14px; padding:4px 12px; gap:6px;
+    }
+    .personal-column .record-count {font-size:12px;}
+    .personal-column .fold-body {
+        position:absolute;z-index:5;bottom:calc(100% + 4px);inset-inline:0;
+        padding:14px 18px;max-height:min(42dvh,360px);overflow:auto;
+        font-size:14px;line-height:1.6;scrollbar-width:thin;
+        box-shadow:var(--shadow);
+    }
+    .personal-column .fold-body::before {
+        content:"";position:absolute;inset:0 0 auto;height:60px;pointer-events:none;
+        background:linear-gradient(125deg,transparent 68%,#ffffff50 68% 82%,transparent 82%);
+    }
+    .personal-column .fold-body ol {margin:8px 0 0;padding-inline-start:22px;}
+    .personal-column .fold-body li {padding:5px 0;border-top:1px solid var(--line);}
+    .personal-column .table-fold summary::after {transform:rotate(225deg);}
+    .personal-column .table-fold[open] summary::after {transform:rotate(45deg);}
+    .personal-notice {height:70px;width:38%;bottom:calc(100% + 5px);left:1%;}
+    @media(max-height:748px) {
+        .members:has(.live-phase) {--arena:clamp(250px,calc(100dvh - 384px),336px);}
+    }
+    .player-dock .turn-slot {grid-area:1/2;height:100%;}
+    @media(max-height:730px) {
+        .roster-play {--ribbon:64px;}
+        .player-dock {--dock-height:160px;}
+        .turn-card:has(.turn-tabs) .turn-caption {display:none;}
+        .player-dock .personal-column[open]:not(:modal) {--hand-padding:2px; --record-gap:6px;}
+        .player-dock .personal-tools button {min-height:44px;}
+    }
+}
+@container court (min-width:830px) {
+    .turn-card:not(:has(.chips,.turn-tabs)) #turn-content {display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;}
+    .turn-card:not(:has(.chips,.turn-tabs)) .turn-description {max-height:100%;}
+    .turn-card:not(:has(.chips,.turn-tabs)) .turn-controls {align-self:center;}
+    .turn-card .turn-controls button {min-width:78px;}
+}
+@container table (width < 900px) {
+    .roster-play {--ribbon:58px;--dial-size:clamp(92px,16dvh,144px);}
+    .roster-play .members:has(.live-phase) .dais {height:var(--dial-size);}
+    .roster-play .live-phase .landscape {min-height:0;height:calc(var(--dial-size) - 24px);}
+    .roster-play .live-phase .phase-copy {display:flex;align-items:center;gap:3px 7px;flex-wrap:wrap;padding:3px 9%;width:100%;justify-content:center;}
+    .roster-play .live-phase .landscape:has(.apparition) .phase-copy {width:53%;padding-inline:7% 0;}
+    .roster-play .live-phase .landscape:has(.orator) .phase-copy {
+        position:absolute;left:4%;width:36%;padding:0;flex-flow:column nowrap;gap:1px;line-height:1.2;
+    }
+    .roster-play .live-phase .phase-copy h2 {font-size:17px;margin:0;}
+    .roster-play .live-phase .phase-copy time {font-size:19px;margin:0;}
+    .live-phase .phase-strip,.live-phase .phase-details {
+        display:inline-flex;flex-wrap:nowrap;max-width:48%; white-space:nowrap;overflow:auto;
+        font-size:12px;line-height:16px;height:24px;vertical-align:top;scrollbar-width:thin;
+    }
+    .live-phase .phase-strip,.live-phase .phase-details {justify-content:flex-start;}
+    .members:has(.live-phase)>.assembly {height:var(--ribbon);flex:none;}
+    .members:has(.live-phase)>.judge-slot,.personal-notice {
+        top:var(--dial-size);width:min(100%,520px);height:var(--ribbon);inset-inline:0;margin-inline:auto;
+    }
+    .members:has(.live-phase)>.judge-slot:has(.bulletin)~.assembly,.roster-play:has(.personal-notice) .members>.assembly {visibility:hidden;}
+    .members:has([data-scene=result])>.judge-slot {width:100%;top:0;}
+    .members:has([data-scene=result]) {padding-top:var(--ribbon);}
+    .roster-play .player-dock {position:static;}
+    .roster-play {--turn-height:clamp(140px,19dvh,164px);}
+    .roster-play .turn-slot {min-width:0;height:var(--turn-height);}
+    /* The first row must fit in the scroller, including the 5px board inset on both sides. */
+    .live-table[data-running=true] .roster-play {
+        grid-template-rows:max(calc(var(--dial-size) + var(--ribbon) + 130px),calc(var(--room-height) - var(--turn-height) - 6px)) auto;
+    }
+    .roster-play .player-dock :is(.turn-card,.turn-rest) {padding:5px 8px;gap:1px;}
+    .roster-play .turn-card:has(.turn-tabs) {padding-block:1px;}
+    .turn-card .turn-tabs {scrollbar-width:none;}
+    .turn-card .turn-caption {display:none;}
+    .turn-card .turn-controls button {flex:auto;padding-inline:3px;font-size:12px;}
+    .turn-description>small {font-size:12px;line-height:1.3;}
+    .player-dock .turn-receipt,.turn-result p {font-size:13px;}
+    .turn-result::after {top:32%;bottom:2%;}
+    .dock-rest {min-height:54px;gap:6px;font-size:13px;padding:4px 6px;}
+    @media(max-height:660px) {
+        .roster-play {
+            --dial-size:88px;--ribbon:52px;
+            --turn-height:clamp(120px,calc(var(--room-height) - 276px),140px);
+        }
+        .roster-play .turn-description p {line-height:1.2;}
+    }
+}
+/* A landscape phone cannot stack the dial, a complete seat row and the controls. */
+@media (max-height:560px) {
+    @media (701px <= width < 950px) {
+        .shell:has(.live-table) {margin-left:calc(var(--tab-width) + 4px);}
+    }
+    @container table (530px <= width < 900px) {
+        .table-heading {flex-wrap:nowrap;gap:6px;}
+        .table-heading>div:first-child {flex:1;min-width:0;gap:0 8px;}
+        .table-heading .info-cells {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}
+        .table-heading .info-cells li {max-width:none;white-space:nowrap;padding:1px 5px;}
+        .table-heading :is(.heading-tools,.drawer-tools) {flex:none;gap:4px;}
+        .drawer-tools button {padding-inline:6px;}
+        .roster-play,.live-table[data-running=true] .roster-play {
+            --phase-width:clamp(252px,40cqw,342px);
+            --turn-height:clamp(120px,calc(var(--room-height)*.52),164px);
+            --dial-size:clamp(88px,calc(var(--room-height) - var(--turn-height) - 6px),170px);
+            grid-template-columns:var(--phase-width) minmax(0,1fr);
+            grid-template-rows:var(--ribbon) minmax(0,1fr) auto;
+            height:max(212px,var(--room-height));
+            gap:0 8px;
+        }
+        .roster-play .members {display:contents;}
+        .roster-play .dais {grid-area:1/1/3/2;align-self:start;}
+        .roster-play .player-dock {grid-area:3/1;min-width:0;}
+        .turn-result .turn-title {font-size:clamp(16px,2.5cqw,20px);}
+        .roster-play .assembly {grid-area:1/2;min-width:0;}
+        .roster-play .roster-list {grid-area:2/2/4/3;}
+        .roster-play .live-board {grid-template-columns:repeat(auto-fit,minmax(120px,1fr));}
+        .roster-play .members>.judge-slot,.roster-play .personal-notice {
+            grid-area:1/2;top:0;width:100%;
+        }
+        .roster-play .members:has(.result-sheet)>.judge-slot {grid-area:1/1/2/2;}
+        .live-table[data-running=false] .roster-play:has(.dock-rest) {grid-template-rows:var(--ribbon) minmax(162px,1fr) auto;}
+        .members:has(.result-sheet) .dais {padding-top:var(--ribbon);}
+        .roster-play [data-scene=result] .phase-copy {line-height:1.2;}
+        .assembly:has(.result-sheet)>h2 {padding:0;}
+        .assembly:has(.result-sheet)>h2 span,.assembly:has(.result-sheet)>h2::before {display:none;}
+    }
+}
+/* Short windows keep a usable action strip and scroll only the rows that cannot fit. */
+@media (max-height:680px) {
+    .shell:has(.live-table) {margin-top:4px;}
+    .table-heading.page-heading {margin-bottom:4px;}
+    .table-heading h1 {font-size:19px;}
+    @container table (min-width:900px) {
+        .roster-play {--ribbon:54px;gap:6px;}
+        .player-dock {--dock-height:144px;}
+        .members {--arena:clamp(246px,calc(100dvh - 300px),360px);}
+        .members:has(.live-phase) {--arena:max(192px,calc(100dvh - 332px));}
+        .members .dais .landscape {height:min(var(--well),calc(var(--arena) - 102px));}
+        .members .live-phase .landscape {height:min(var(--well),calc(var(--arena) - 44px));}
+        .members .live-phase :is(.phase-strip,.phase-details) {max-height:22px;}
+        .members .phase-copy {width:100%;gap:1px;padding-top:min(12%,calc(var(--arena)*.09));}
+        .members .phase-copy h2 {font-size:16px;}
+        .members .phase-copy time {font-size:17px;}
+        .members .phase-copy :is(small,span) {font-size:11px;}
+        .player-dock :is(.turn-card,.turn-rest) {padding-block:4px;gap:1px;}
+        .player-dock .turn-title {font-size:16px;}
+        .turn-card .turn-caption {display:none;}
+        .personal-column .identity-copy {--title-size:16px;}
+        .personal-column .identity-copy>small {font-size:11px;margin-top:1px;}
+        .personal-column .identity-copy .section-title {flex-wrap:nowrap;gap:5px;}
+        .personal-column .identity-copy .section-title small {display:none;}
+        .player-dock .personal-sheet {gap:0 6px;}
+        .personal-column .personal-tools button {margin-block:0;}
+        .personal-notice {max-height:64px;bottom:100%;}
+        /* Short windows should expose the next seat without reducing the menu target. */
+        .members .live-board {padding-block:0;}
+        .members .wing {padding-block:2px;gap:5px;}
+    }
+}
+
+/* Keep the two pieces in the same light, without clipping the skill or history popovers. */
+.player-dock .turn-slot, .player-dock .dock-rest, .personal-column .personal-sheet {
+    position:relative; isolation:isolate; border:0; box-shadow:none; background:none;
+}
+.player-dock .turn-slot::before, .player-dock .dock-rest::before, .personal-column .personal-sheet::before {
+    content:""; position:absolute; pointer-events:none; z-index:-1; inset:0;
+    clip-path:polygon(0 7%,17% 0,100% 0,100% 84%,96% 100%,0 100%);
+    background:var(--dots),var(--glass);
+    box-shadow:inset 0 1px var(--tint,var(--accent)),inset 0 -1px var(--hairline);
+}
+.player-dock .personal-sheet::before {
+    clip-path:polygon(4% 0,100% 0,100% 94%,57% 100%,0 100%,0 16%);
+    background:var(--role-glass);
+}
+@container table (min-width:900px) {
+    /* Extend only the backing through the disclosure row, leaving the overlay anchor in place. */
+    .player-dock .personal-sheet[data-hand]::before {
+        height:var(--dock-height);
+        clip-path:polygon(4% 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 12%);
+    }
+}
+.player-dock .personal-art::before {
+    content:""; position:absolute; inset:0 3%; z-index:-1;
+    background:linear-gradient(29deg,#adc8d3ad,transparent 48%,#f6f6ff40 48.5%,#9ba6ae22);
+    clip-path:polygon(0 10%,97% 0,87% 77%,24% 100%);
+}
+.player-dock .turn-caption {width:max-content;padding:0 20px 0 10px;border-left:3px solid var(--accent);background:var(--veil);letter-spacing:.09em;}
+.player-dock .turn-title {font-family:var(--title-font);font-weight:700;letter-spacing:.03em;}
+.player-dock .turn-controls button {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability:focus-visible {outline-offset:-4px;}
+.player-dock .turn-controls button:focus-visible {outline-offset:-5px;}
+.player-dock .submitted {position:absolute;inset:0;margin:0;padding:0;border:0;pointer-events:none;}
+.player-dock .submitted summary {
+    display:flex;align-items:center;justify-content:center;gap:8px;width:max-content;margin-left:auto;margin-right:5px;
+    min-height:44px;padding-inline:8px;color:var(--accent);font-weight:600;pointer-events:auto;
+}
+.player-dock .submitted summary::after {
+    content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);
+}
+.player-dock .submitted[open] summary::after {transform:translateY(2px) rotate(225deg);}
+.player-dock .submitted[open] summary {color:var(--ink);}
+.player-dock .submitted>strong {position:absolute;top:12px;left:16px;color:var(--ink);font-size:14px;}
+.player-dock .submitted>div {
+    position:absolute;inset:44px 16px 8px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;
+    color:var(--ink);font-size:14px;border-top:1px solid var(--hairline);
+}
+.turn-slot:has(.submitted[open]) :is(.turn-card,.turn-rest) {visibility:hidden;}
+.turn-slot:has(.submitted) :is(.turn-tabs,.turn-title),.turn-card:has(.signup) .turn-title {margin-right:96px;}
+.turn-slot:has(.submitted) .turn-card .turn-title {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+
+.personal-column .fold-body {overscroll-behavior:contain;scrollbar-gutter:stable;}
+.personal-column {
+    --role-glass:var(--dots),var(--role-wash),var(--glass);
+}
+.personal-column:modal {background:var(--sheet);}
+.personal-column .table-fold {background:none; border:0;}
+.personal-column .table-fold summary {
+    color:var(--role-ink); background:var(--role-wash),var(--silver);
+    clip-path:var(--cut); outline-offset:-5px;
+}
+.personal-column .record-count {font-weight:500; margin-left:auto;}
+.personal-column .personal-tools button[aria-pressed=true] {
+    color:var(--role-ink); background:var(--role-wash),var(--control);
+    border-color:var(--role-ink);
+}
+.personal-column .table-fold summary:hover {background:var(--raised);}
+.personal-column .table-fold[open] summary {background:var(--role-ink); color:var(--on-canvas);}
+.personal-column .table-fold[open] .record-count {color:inherit;}
+.personal-column .table-fold summary::after {border-color:currentColor; margin-inline-start:4px;}
+.personal-column .table-fold summary:focus-visible {outline-color:currentColor;}
+.personal-column .fold-body {
+    background:var(--role-wash),var(--sheet); color:var(--ink); backdrop-filter:blur(14px);
+    border-top:2px solid var(--role-ink);
+}
+.personal-column .fold-body:focus-visible {outline:2px solid var(--role-ink);outline-offset:-3px;}

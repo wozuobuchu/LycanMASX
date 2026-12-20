@@ -385,7 +385,7 @@ export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[],
     }) : [];
     return JSON.stringify({
         task:speechTask(actions,board.speaker,hand.seat) +
-            '根据自己收到的报告和各席说过的原话寻找矛盾，判断是否修正上次立场。邀请按 decision_id 分别答复。上警后可以争取警徽、回应质疑，听到新证据也可正式退水。',
+            '根据本席掌握的信息，完成当前行动。如有邀请，按 decision_id 分别答复。',
         evidenceGuide:'deckGuide 是本局公开牌组的角色和原生技能说明，具体座位身份要从本席可见的证据判断。public 与 private 的 seq 编号仅用于本人回查。chat 是具名玩家主张。私有知识中，skill_received 表示你已收到匿名赠予的一次性技能，可用「受赠」、技能名或窗口回查。skill_choice 记录你提交的技能和原选座号，实际效果可能受换位、反射或保护影响。witch_wounds 是当时获知的刀口，空数组表示空刀。cooperative_poison_result 是协作是否获批。查验记录中的座号是原先选的目标。',
         objective, roleRule:roles[role]?.summary, referencePlay:roles[role]?.play, configuration: board.configuration,
         wolfTactics:isWolf ? wolfTactics(board.configuration) : undefined,

@@ -1,12 +1,16 @@
 import type { Glyph } from '../data/game-art';
 import { roles, type RoleId } from '../data/catalog.ts';
-import { object, type Fields } from '../protocol/messages.ts';
-import { choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName } from './game-labels.ts';
+import { isId, object, type Fields } from '../protocol/messages.ts';
+import { actions, choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName } from './game-labels.ts';
 
 export type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
     'duel' | 'shot' | 'burst' | 'shield' | 'revote' | 'sweep' | 'return' | 'delay' |
     'ballots' | 'verdict' | 'badge' | 'transfer' | 'discard' | 'end' | 'knowledge';
-export type Bulletin = { text: string; motion: Motion; glyph: Glyph; seats: number[]; role?: RoleId };
+export type Bulletin = {
+    text: string; motion: Motion; glyph: Glyph; seats: number[];
+    period?: Period; phase?: string; windowId?: string;
+    role?: RoleId; votes?: [number,number][];
+};
 export type Period = 'start' | `night/${number}` | `day/${number}`;
 
 export function periodOf(value: Fields): Period | undefined {
@@ -47,15 +51,16 @@ type Describe = (event: Fields, previous?: Period) => Bulletin;
 const catalog: Record<string, Describe> = {
     window_opened(m, previous) {
         const phase = String(m.phase), period = periodOf(m);
+        const caption = {phase, period, windowId: isId(m.window_id) ? m.window_id : undefined};
         const speakers = seats(m.speaker);
         let text = phaseNames[phase] ?? '新行动窗口';
         if (speakers.length) text += ' ' + listed(speakers);
         if (period && previous && period !== previous) {
             const night = period.startsWith('night/');
-            return cue(`第 ${night ? m.night : m.day} ${night ? '夜 入夜' : '天 日出'} ${text}`,
-                night ? 'night' : 'sunrise', night ? 'night' : 'day', speakers);
+            return {...cue(`第 ${night ? m.night : m.day} ${night ? '夜 入夜' : '天 日出'} ${text}`,
+                night ? 'night' : 'sunrise', night ? 'night' : 'day', speakers), ...caption};
         }
-        return cue(text, speakers.length ? 'speech' : 'window', speakers.length ? 'speaking' : phaseGlyphs[phase] ?? 'judge', speakers);
+        return {...cue(text, speakers.length ? 'speech' : 'window', speakers.length ? 'speaking' : phaseGlyphs[phase] ?? 'judge', speakers), ...caption};
     },
     death: m => cue(seat(m.seat) + ' 出局', 'out', 'out', seats(m.seat)),
     card_revealed(m) {
@@ -71,15 +76,20 @@ const catalog: Record<string, Describe> = {
     },
     ballots(m) {
         const affected: unknown[] = [];
+        const votes: [number,number][] = [];
         if (Array.isArray(m.votes)) {
             for (const vote of m.votes) {
                 if (!vote || typeof vote !== 'object') continue;
                 affected.push(vote.seat);
-                if (vote.submission === 'cast') affected.push(vote.target);
+                if (vote.submission === 'cast') {
+                    affected.push(vote.target);
+                    const [from] = seats(vote.seat), [to] = seats(vote.target);
+                    if (from !== undefined && to !== undefined) votes.push([from,to]);
+                }
             }
         }
         const title = (m.kind === 'sheriff' ? '警长' : '放逐') + (m.round === 1 ? '重投' : '投票');
-        return cue(title + ' 公开票型', 'ballots', 'vote', seats(...affected));
+        return {...cue(title + ' 公开票型', 'ballots', 'vote', seats(...affected)), votes};
     },
     crow_votes_added(m) {
         return cue((m.round ? '放逐 PK' : '放逐') + ' 乌鸦加票：' + seat(m.target) + ' 增加 ' + m.extra_votes + ' 票', 'ballots', 'crow_curse', seats(m.target));
@@ -108,6 +118,52 @@ export function judgeEvent(event: Fields, previous?: Period): Bulletin | undefin
     if (Object.hasOwn(catalog, key)) return catalog[key](event, previous);
 }
 
+function skillChoiceText(record: Fields) {
+    const origin = object(record.source) ? record.source.origin : undefined;
+    const parts = [(origin && origin !== 'role' ? sourceName(origin) + '的' : '') + skillName(record.skill)];
+    if (Array.isArray(record.targets) && record.targets.length) parts.push('目标 ' + seatList(record.targets));
+    if (record.selected_skill) parts.push('赠予' + skillName(record.selected_skill));
+    if (Array.isArray(record.helpers) && record.helpers.length) parts.push('邀请 ' + seatList(record.helpers));
+    if (typeof record.direction === 'string') parts.push(choices[record.direction] ?? record.direction);
+    return parts.join('，');
+}
+
+/** Describe the server's current private submission independently of the last transport receipt. */
+export function submissionText(row: Fields): string {
+    switch (row.action) {
+        case 'use_skill': return skillChoiceText(row);
+        case 'vote': return row.target === null ? '弃权' : '投票给 ' + seatName(row.target);
+        case 'sheriff_candidacy': return row.standing ? '已参选' : '未参选';
+        case 'decision': return '邀请 ' + row.decision_id + ' · ' + (row.choice === 'reject' ? '拒绝' : choices[String(row.choice)] ?? row.choice);
+        default: return actions[String(row.action)] ?? String(row.action);
+    }
+}
+
+/** Only current private submissions can supply targets. A formal withdrawal has no submission row. */
+export function turnResult(phase: string, submitted: Fields[], acceptedKey?: string) {
+    if (acceptedKey==='sheriff_candidacy' && (phase==='sheriff_speech' || phase==='tie_speech'))
+        return {title:'已退水',hint:'等待其他候选人发言。'};
+    if (!submitted.length) return;
+    if (submitted.length>1) return {title:`已提交 ${submitted.length} 项行动`,hint:'可在「本窗已提交」中查看详情。'};
+    const row=submitted[0];
+    switch (row.action) {
+        case 'vote':
+            return {title:row.target===null ? '已弃权' : '已投给 '+seatName(row.target),hint:'等待其他玩家投票。'};
+        case 'sheriff_candidacy':
+            return {title:row.standing ? '已上警' : '已选择不上警',hint:'等待报名结束。'};
+        case 'use_skill': {
+            const targets=Array.isArray(row.targets) ? row.targets : [];
+            const inspect=row.skill==='inspect_alignment' || row.skill==='inspect_role';
+            const title=inspect && targets.length===1 ? '已选择查验 '+seatName(targets[0]) : '已提交'+skillName(row.skill);
+            const hint=targets.length && !inspect ? '目标 '+seatList(targets) : phase==='night_actions' ? '等待夜间行动结束。' : '等待本轮行动结束。';
+            return {title,hint};
+        }
+        case 'decision': return {title:'已答复',hint:submissionText(row)};
+        case 'pass': return {title:'已放弃剩余行动',hint:'等待本轮行动结束。'};
+        default: return {title:'已提交',hint:submissionText(row)};
+    }
+}
+
 export function knowledgeText(record: Fields): string {
     const period = periodOf(record);
     const when = period ? (period.startsWith('night/') ? `第 ${record.night} 夜` : `第 ${record.day} 天`) + ' · ' : '';
@@ -115,16 +171,7 @@ export function knowledgeText(record: Fields): string {
     if (record.kind === 'skill_received') return when + '你收到了一次性技能：' + skillName(record.skill);
     if (record.kind === 'witch_wounds' && Array.isArray(record.targets))
         return when + (record.targets.length ? '刀口为 ' + seatList(record.targets) : '空刀');
-    if (record.kind === 'skill_choice') {
-        const origin = object(record.source) ? record.source.origin : undefined;
-        const skill = (origin && origin !== 'role' ? sourceName(origin) + '的' : '') + skillName(record.skill);
-        const parts = ['已提交' + skill];
-        if (Array.isArray(record.targets) && record.targets.length) parts.push('目标 ' + seatList(record.targets));
-        if (record.selected_skill) parts.push('赠予' + skillName(record.selected_skill));
-        if (Array.isArray(record.helpers) && record.helpers.length) parts.push('邀请 ' + seatList(record.helpers));
-        if (typeof record.direction === 'string') parts.push(choices[record.direction] ?? record.direction);
-        return when + parts.join('，');
-    }
+    if (record.kind === 'skill_choice') return when + '已提交' + skillChoiceText(record);
     if (record.kind === 'cooperative_poison_result')
         return when + '对 ' + target + ' 的协作毒药' + (record.approved ? '获批' : '未获批');
     if (typeof record.role === 'string') return when + target + ' 为' + roleName(record.role);
@@ -135,10 +182,11 @@ export function knowledgeText(record: Fields): string {
 }
 
 export function privateKnowledge(event: Fields): Bulletin | undefined {
-    if (event.event !== 'knowledge') return;
+    // The action card acknowledges the choice. Keep it in private history without delaying the actual result.
+    if (event.event !== 'knowledge' || event.kind === 'skill_choice') return;
     if (event.kind === 'skill_received') return cue(knowledgeText(event), 'knowledge', 'grant_skill');
     const affected = seats(event.target, event.paired_target, ...(Array.isArray(event.targets) ? event.targets : []));
-    const glyph = event.kind === 'witch_wounds' ? 'wolf_attack' : event.kind === 'skill_choice' ? 'hand' :
+    const glyph = event.kind === 'witch_wounds' ? 'wolf_attack' :
         event.kind === 'cooperative_poison_result' ? 'cooperative_poison' : 'inspect_role';
     return cue(knowledgeText(event), 'knowledge', glyph, affected);
 }

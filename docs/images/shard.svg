@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="100" viewBox="0 0 1000 100">
+  <title>关于这款游戏</title>
+  <style>
+    @media (max-width: 600px) {
+      .heading { font-size: 46px; letter-spacing: 2px; transform: translateY(11px) }
+      .subtitle { display: none }
+    }
+  </style>
+  <defs>
+    <radialGradient id="sky" cx="825" cy="52" r="370" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 39) scale(1 .25)">
+      <stop stop-color="#e7fcff"/><stop offset=".28" stop-color="#8fbfd3"/>
+      <stop offset=".65" stop-color="#3b5f82"/><stop offset="1" stop-color="#132d46"/>
+    </radialGradient>
+    <linearGradient id="ink">
+      <stop stop-color="#203f58"/><stop offset=".22" stop-color="#12283e"/>
+      <stop offset=".43" stop-color="#132b43"/><stop offset=".7" stop-color="#132b43" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fir" d="M0 0v-12l-15 4 9-9-7 2 9-10-6 2 7-10-5 2 6-9-3 1 5-17 5 17-3-1 6 9-5-2 7 10-6-2 9 10-7-2 9 9-14-4V0Z"/>
+    <path id="star" d="M0-12 1-1 15 0 1 1 0 12-1 1-15 0-1-1Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1000v100H0z"/>
+  <g transform="translate(825 44)" stroke="#efffff" fill="none">
+    <circle r="33" fill="#f2ffff"/><circle r="40" stroke-opacity=".73"/>
+    <circle r="50" stroke-dasharray="1 5.28" stroke-width="2"/>
+    <path d="M-86 0h29M57 0h45M0-46v11M-33-33l7 7m59-7-7 7"/>
+  </g>
+  <path fill="#d5f5fd" opacity=".66" d="m588 35 112-6 41 5 49 1zm251 11 51-5 35 1 27-3 35 7zm-9 8 53-3 5 3z"/>
+  <path fill="#7898b6" d="M411 77 555 29 598 49 648 17 726 66 771 59 827 71 892 32 905 39 943 19 1000 46V100H411Z"/>
+  <path fill="#e0f5fc" opacity=".66" d="m611 41 37-24 40 25-36-15-2 7-7-10zm242 15 39-24 13 7 38-20 34 16-34-9-16 13 4-9-23 14-14-5-9 8 2-6z"/>
+  <path fill="#405d7d" d="M394 56 560 46 610 69 675 40 770 78 840 82 943 47 1000 53V100H394Z"/>
+  <path fill="#24415d" d="M469 38 562 54 646 77 714 68 816 94 883 75 906 76 1000 33V100H469Z"/>
+  <g fill="#1a354e">
+    <use href="#fir" transform="translate(598 90) scale(.94)"/><use href="#fir" transform="translate(624 89) scale(.74)"/>
+    <use href="#fir" transform="translate(894 97) scale(.61)"/><use href="#fir" transform="translate(909 91) scale(.89)"/>
+    <use href="#fir" transform="translate(958 94) scale(1.58)"/>
+  </g>
+  <path fill="#0c1e33" d="M416 100V52l126 4 111 31 93-17 34 3 25-4-31 16-4 7-15 8Zm422 0 62-12 22-9 78-20v41Z"/>
+  <path fill="#b4d7ea" d="m658 87 88-17 34 3 25-4-44 10 6-4-15-1-31 9 5-4Z"/>
+  <!-- The wolf silhouette also appears in the masthead. -->
+  <g fill="#0c1e33" transform="translate(708 12) scale(.55)">
+    <path d="M54 69Q63 82 48 96L51 110Q57 110 58 114L45 118 39 94 43 78ZM91 67L84 87 83 101Q89 101 90 106H77L76 89 79 70Z"/>
+    <path d="M-14 107Q1 98 11 75Q18 53 40 51L74 48Q93 46 100 27L104 10L113 20L118 11L123 19Q127 16 133 16L146 4Q151 4 150 10L136 29L128 36L126 53L122 50Q122 64 109 75L106 90 107 102Q115 103 116 109L102 108 95 79 90 73Q71 78 47 71Q45 85 27 100L27 116Q35 115 36 122L20 124 18 99 30 77Q14 107-14 107Z"/>
+    <path fill="#557998" d="M18 66Q28 52 45 53L79 49Q99 44 105 24L100 46L93 55L94 50Q82 58 56 56Q34 54 18 66Z"/>
+    <path fill="#fff" d="M122 24L130 21L126 26Z"/>
+  </g>
+  <g fill="#0c1e33">
+    <use href="#fir" transform="translate(547 95) scale(1.7)"/><use href="#fir" transform="translate(578 93) scale(1.1)"/>
+    <use href="#fir" transform="translate(930 100) scale(1.2)"/><use href="#fir" transform="translate(987 97) scale(2.1)"/>
+  </g>
+  <path fill="url(#ink)" d="M0 0h1000v100H0z"/>
+  <path fill="#b4ecff" opacity=".09" d="M0 0h124L0 39ZM0 62l94 38H0Zm339 38 125-66L447 0h156L430 61l18-11Zm151 0L611 0h34ZM896 100 1000 8v92Z"/>
+  <path fill="none" stroke="#ceefff" opacity=".56" d="M353 100 464 34 447 0m17 34 129-34M511 100 611 0M877 100l65-55L927 0m15 45 58-29"/>
+  <path fill="#e4faff" d="M380 100l84-66-33 34zm124 0 81-73-73 73zm404-22 34-33 37-18-34 21Z"/>
+  <path fill="#da4365" d="M413 100l77-46-32 29Zm46-72 28-23-7 11Zm35 19 12-10-3 8Zm436 53 54-31-18 17Z"/>
+  <g fill="#ebffff">
+    <use href="#star" x="464" y="34"/><use href="#star" x="942" y="45"/>
+    <use href="#star" transform="translate(683 16) scale(.5)"/><use href="#star" transform="translate(531 27) scale(.4)"/>
+  </g>
+  <g transform="translate(56 50)">
+    <circle r="32" fill="none" stroke="#9cd6eb" stroke-dasharray="1 4" opacity=".8"/>
+    <path fill="none" stroke="#b9e9f5" d="M0-38 38 0 0 38-38 0ZM-43 0h12M31 0h12"/>
+    <path fill="#f2ffff" d="M-23-1-3-21-10-5-3 19ZM2-22 22-2 6-5 0 6Z"/>
+    <path fill="#79bdd9" d="M-23-1-10-5-3 19ZM2-22 6-5 0 6ZM-8-5-2-13 0 6Z"/>
+    <path fill="#f05676" d="M22-2 0 22 8 0Z"/>
+  </g>
+  <text class="heading" x="112" y="55" fill="#f4fbff" font-family="Songti SC,STZhongsong,SimSun,Noto Serif CJK SC,serif" font-size="39" font-weight="bold" letter-spacing="4">关于这款游戏</text>
+  <g class="subtitle">
+    <text x="114" y="79" fill="#afd8ec" font-family="Georgia,serif" font-size="14" letter-spacing="4">ABOUT THE GAME</text>
+    <path fill="#b5dcec" d="M315 74h59l5-3 5 3-5 3-5-2h-59Z"/>
+  </g>
+  <path d="M6 6H994V94H6Z" fill="none" stroke="#e1faff" stroke-opacity=".28"/>
+  <path fill="none" stroke="#e0f7ff" stroke-width="2" d="M6 18V6h12M982 6h12v12M6 82v12h12m964 0h12V82"/>
+</svg>

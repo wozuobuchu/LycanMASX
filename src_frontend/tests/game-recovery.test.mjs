@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, enter, forwardSocket, player, seatAndReady, toggleCardLock } from './room-browser.mjs';
+import { openChat, button, configure, createTable, currentSpeaker, enter, forwardSocket, player, sampleCourt, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 async function advanceTo(host, server, match) {
     for (let n=0;n<90;++n) {
@@ -38,32 +38,48 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
     const fault=await receiptFault(page,server.url,'create_room',false);
     await button(page,'创建房间').click();
     assert.equal(await button(page,'创建房间').getAttribute('aria-busy'),'true');
+    await page.locator('#tool-handle').click();
     await page.locator('#tool-guide').click();
     await page.getByRole('heading',{name:'图鉴',exact:true}).waitFor();
     await page.getByRole('button',{name:'关闭侧栏'}).click();
     await page.locator('.live-table').waitFor({timeout:15000});
     await page.getByText('已核对，房间操作已生效').waitFor();
     assert.equal(fault.count,1);
-    let firstId, release;
+    let firstId, repeatId, release, releaseRepeat;
     const held=new Promise(resolve=>{release=resolve;});
+    const repeating=new Promise(resolve=>{releaseRepeat=resolve;});
     await forwardSocket(page,server.url,server.url,m=>{
         if(m.data?.text==='连续第一条') firstId=m.request_id;
-    },async m=>{ if(firstId && m.request_id===firstId) await held; });
+        if(m.data?.text==='重新输入') repeatId=m.request_id;
+    },async m=>{
+        if(firstId && m.request_id===firstId) await held;
+        if(repeatId && m.request_id===repeatId) await repeating;
+    });
     await page.reload();
+    await openChat(page);
     const channel=page.locator('[data-channel="spectator"]');
     const input=channel.getByLabel('发言内容'), send=button(channel,'发送发言');
     try {
         await input.fill('连续第一条'); await send.click();
-        await page.waitForFunction(()=>document.querySelector('[data-channel="spectator"] button')?.getAttribute('aria-busy')==='true');
+        await send.and(page.locator('[aria-busy="true"]')).waitFor();
         await input.fill('连续第二条'); await send.click();
     } finally { release(); }
     await channel.locator('li').filter({hasText:'连续第二条'}).waitFor();
     assert.equal(await channel.locator('li').filter({hasText:'连续第一条'}).count(),1);
     await page.waitForFunction(()=>document.querySelector('[data-channel="spectator"] textarea')?.value==='');
+    try {
+        await input.fill('重新输入'); await send.click();
+        await send.and(page.locator('[aria-busy="true"]')).waitFor();
+        await input.fill(''); await input.fill('重新输入');
+    } finally { releaseRepeat(); }
+    await send.and(page.locator('[aria-busy="false"]')).waitFor();
+    assert.equal(await input.inputValue(),'重新输入');
     const chat=await receiptFault(page,server.url,'spectator_chat',false);
+    await openChat(page);
     await channel.getByLabel('发言内容').fill('房内只发一次');
     await button(channel,'发送发言').click();
     await button(page,'重新核对').waitFor();
+    await openChat(page);
     await button(channel,'发送发言').click();
     await page.reload();
     await button(page,'重新核对').click();
@@ -147,20 +163,20 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
         await seer.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
     }
     await button(seer,'查验阵营').click();
-    await seer.getByRole('button',{name:'查验阵营 展开'}).click();
+    await inspect.waitFor();
     await seer.locator('[data-target-seat]').first().focus();
     await seer.keyboard.press('Space');
     await inspect.locator('[data-accept]').focus(); await seer.keyboard.press('Enter');
     await seer.locator('[data-submit-state="accepted"]').waitFor();
     await advanceTo(host,server,{phase:'day_speech'});
-    const speakers=await Promise.all(seats.map(p=>p.locator('[data-action="end_speech"]').count()));
-    const speaker=seats[speakers.indexOf(1)];
+    const speaker=await currentSpeaker(host,seats);
     await speaker.setViewportSize({width:320,height:680});
     assert.ok(await speaker.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     const speech=await receiptFault(speaker,server.url,'game_chat');
     await button(speaker,'前往发言').click();
     const channel=speaker.locator('[data-channel="game"]');
     assert.equal(await channel.getByLabel('发言内容').getAttribute('placeholder'),'公开发言');
+    await openChat(host);
     const readonly=host.getByLabel('发言内容');
     assert.equal(await readonly.getAttribute('placeholder'),'公开发言　当前不可发言');
     assert.ok(await readonly.isDisabled());
@@ -169,8 +185,22 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await host.locator('.composer').evaluate(form=>form.requestSubmit());
     await channel.getByLabel('发言内容').fill('本窗发言，只发送一次');
     await button(channel,'发送发言').click();
-    await speaker.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    try {
+        await speaker.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
+    } catch (error) {
+        // Distinguish a missed click from a missing echo or a stale receipt without logging message bodies.
+        const state=await speaker.evaluate(()=>({
+            connected:!!document.querySelector('.live-table'),
+            drawer:!!document.querySelector('.chat-column[open]'),
+            hasDraft:!!document.querySelector('.composer textarea')?.value,
+            receipt:document.querySelector('[data-submit-state]')?.dataset.submitState,
+            sent:document.querySelectorAll('.chat-history li.mine').length,
+        }));
+        console.error('Speech recovery', {writes:speech.count,dropped:!speech.drop,...state});
+        throw error;
+    }
     if (!await channel.isVisible()) await button(speaker,'打开聊天').click();
+    assert.equal(await channel.getByLabel('发言内容').inputValue(),'','the restored receipt clears the original draft');
     await channel.getByText('本窗发言，只发送一次',{exact:false}).first().waitFor();
     assert.equal(await channel.locator('li').filter({hasText:'只发送一次'}).count(),1);
     const recovered=channel.locator('li.mine').filter({hasText:'只发送一次'});
@@ -179,8 +209,10 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(await recovered.locator('.byline span').innerText(),seat+' 号席');
     assert.equal(await recovered.locator('use').getAttribute('href'),await speaker.getByRole('article',{name:seat+' 号席 玩家'+seat,exact:true}).locator('.animal use').getAttribute('href'));
     assert.match(await recovered.locator('use').getAttribute('href'), /#bear$/);
+    assert.equal(speech.drop,false,'the successful speech receipt must actually have been withheld');
     assert.equal(speech.count,1);
     assert.equal(chatWrites.get(host) ?? 0,0);
+    await openChat(host);
     await host.locator('[data-chat-tab="spectator"]').click();
     await host.getByLabel('发言内容').fill('观战席可以发言');
     await button(host,'发送发言').click();
@@ -195,8 +227,10 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     },(_m,_route,upstream)=>{transport=upstream;});
     await observer.reload();
     const spectatorTab=observer.locator('[data-chat-tab="spectator"]');
+    await openChat(observer);
     await spectatorTab.click();
     await observer.locator('.chat-history').getByText('观战席可以发言',{exact:true}).waitFor();
+    await observer.getByLabel('发言内容').fill('等下一位发完再说');
     pause=true; transport.close();
     try {
         await observer.locator('.live-table').waitFor({state:'detached'});
@@ -204,10 +238,14 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
         await button(host,'发送发言').click();
         await host.locator('.chat-history').getByText('离线期间的消息',{exact:true}).waitFor();
     } finally { release(); }
+    await openChat(observer);
+    await spectatorTab.locator('.chat-unread').waitFor();
+    assert.equal(await spectatorTab.locator('.chat-unread').innerText(),'1','only the message sent during recovery is unread');
     await spectatorTab.click();
     const missed=observer.locator('.chat-history').getByText('离线期间的消息',{exact:true});
     await missed.waitFor();
     assert.equal(await missed.count(),1);
+    assert.equal(await observer.getByLabel('发言内容').inputValue(),'等下一位发完再说');
     const oldWindow=await host.locator('.live-phase').getAttribute('data-window');
     const endSpeech=await receiptFault(speaker,server.url,'end_speech');
     await button(speaker,'结束发言').click();
@@ -220,6 +258,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await button(form,'弃权').click();
     await voter.locator('[data-submit-state="accepted"]').waitFor({timeout:20000});
     assert.equal(ballot.count,1);
+    if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
     await button(host,'房间管理').click();
     host.once('dialog',d=>d.accept());
     await button(host,'关闭房间').click();
@@ -228,7 +267,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(await closure.getByRole('list',{name:'参赛名单'}).getByRole('listitem').count(),6);
 });
 
-test('sheriff signup folds after each answer and public exile ballots start expanded', {timeout:120000}, async t=>{
+test('sheriff choices, withdrawal and votes stay in place through a runoff', {timeout:120000}, async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await player(context,origin,server.url,'竞选房主');
     await button(host,'创建房间').click();
@@ -240,20 +279,94 @@ test('sheriff signup folds after each answer and public exile ballots start expa
     await button(host,'开始发牌').click();
     await advanceTo(host,server,{phase:'sheriff_signup'});
     const card=host.locator('.turn-card[data-action="sheriff_candidacy"]');
-    const summary=button(host,'竞选警长 展开');
-    await button(card,'不上警').click();
-    await summary.click();
-    await button(guests[0].locator('.turn-card'),'竞选警长').click();
-    await button(guests[0],'竞选警长 展开').waitFor();
-    await button(card,'竞选警长').click();
-    await summary.waitFor();
+    const layout='.turn-slot,.player-dock,.personal-sheet,.seat-wrap,.phase-copy';
+    const submitted=host.locator('.submitted');
+    await card.waitFor();
+    await sampleCourt(host,layout+',.turn-controls button',async()=>{
+        await button(card,'不上警').click();
+        await card.locator('[data-skip][aria-pressed=true]').waitFor();
+    });
+    await submitted.locator('summary').click();
+    await submitted.getByText('未参选',{exact:true}).waitFor();
+    await submitted.locator('summary').click();
+    // Keep a confirmed answer while a change waits for its reply, then reject just that attempt.
+    const {promise:rejection,resolve:intercept}=Promise.withResolvers();
+    let captured=false;
+    await forwardSocket(host,server.url,server.url,(m,route)=>{
+        if (captured || m.data?.action!=='sheriff_candidacy') return;
+        captured=true;
+        intercept(()=>route.send(JSON.stringify({op:m.op,request_id:m.request_id,ok:false,error:'forbidden'})));
+        return false;
+    });
+    await host.setViewportSize({width:844,height:390});
     await host.reload();
-    await summary.waitFor();
+    await card.locator('[data-skip][aria-pressed=true]').waitFor();
+    await sampleCourt(host,layout+',.turn-controls button',async()=>{
+        await button(card,'上警').click();
+        const receipt=card.locator('.turn-receipt');
+        await card.locator('[data-submit-state=sending]').waitFor();
+        assert.equal(await button(card,'不上警').getAttribute('aria-pressed'),'true');
+        assert.ok(await button(card,'上警').isDisabled());
+        await submitted.locator('summary').click();
+        await submitted.getByText('未参选',{exact:true}).waitFor();
+        const rejectChange=await rejection;
+        rejectChange();
+        await card.locator('[data-submit-state=failed]').waitFor();
+        assert.ok(await receipt.evaluate(el=>{
+            const body=el.closest('.turn-slot').getBoundingClientRect(), box=el.getBoundingClientRect();
+            return box.y>=body.y && box.bottom<=body.bottom;
+        }));
+        assert.equal(await button(card,'不上警').getAttribute('aria-pressed'),'true');
+        await button(card,'上警').click();
+        await card.locator('[data-accept][aria-pressed=true]').waitFor();
+    });
+    await host.reload();
+    await card.locator('[data-accept][aria-pressed=true]').waitFor();
+    assert.ok(await button(card,'不上警').isEnabled());
+    await host.setViewportSize({width:320,height:720});
+    const title=await card.locator('.turn-title').boundingBox(), record=await submitted.locator('summary').boundingBox();
+    assert.ok(title.x+title.width<=record.x);
+    await submitted.locator('summary').click();
+    await submitted.getByText('已参选',{exact:true}).waitFor();
+    await submitted.locator('summary').click();
+    await host.setViewportSize({width:1280,height:800});
+    await Promise.all(guests.map((p,i)=>button(p.locator('.turn-card'),i<2?'上警':'不上警').click()));
+    await host.locator('[data-phase=sheriff_speech]').waitFor();
+    const speaker=Number(await host.locator('.orator').getAttribute('data-speaker'));
+    const seats=[host,...guests], withdraw=speaker===0 ? 1 : 0, candidate=seats[withdraw];
+    await button(candidate.locator('.personal-sheet'),'退水').click();
+    await sampleCourt(candidate,layout,async()=>{
+        await button(candidate.locator('.turn-card'),'退水').click();
+        await candidate.locator('.turn-result').getByText('已退水',{exact:true}).waitFor();
+    });
+    await advanceTo(host,server,{phase:'sheriff_vote'});
+    const voters=seats.slice(3), targets=[0,1,2].filter(i=>i!==withdraw);
+    const first=voters[0];
+    await first.setViewportSize({width:320,height:720});
+    await first.locator('[data-target-seat="'+targets[0]+'"]').click();
+    await sampleCourt(first,layout,async()=>{
+        await button(first,'确认投票').click();
+        await first.locator('.turn-result').getByText('已投给 '+targets[0]+' 号',{exact:true}).waitFor();
+    });
+    await voters[1].locator('[data-target-seat="'+targets[1]+'"]').click();
+    await button(voters[1],'确认投票').click();
+    await button(voters[2],'弃权').click();
+    await host.locator('[data-phase=tie_speech]').waitFor();
+    const finalist=seats[targets[0]];
+    await button(finalist.locator('.personal-sheet'),'退水').click();
+    await button(finalist.locator('.turn-card'),'退水').click();
+    await finalist.locator('[data-phase=tie_speech]').waitFor({state:'detached'});
+    assert.equal(await finalist.locator('.turn-result').count(),0);
     await advanceTo(host,server,{phase:'exile_vote'});
+    await openChat(host);
     const ballots=host.locator('.chat-history details');
     assert.equal(await ballots.filter({hasText:'警长投票 公开票型'}).evaluate(el=>el.open),false);
     await server.advance();
     const exile=ballots.filter({hasText:'放逐投票 公开票型'}).first();
+    // A fresh decision can close the chat. The public ballot itself must still start expanded.
+    await exile.waitFor({state:'attached'});
+    assert.equal(await exile.evaluate(el=>el.open),true);
+    await openChat(host);
     await exile.locator('p').first().waitFor();
     await exile.locator('summary').click();
     const count=await host.locator('.chat-history li').count();
@@ -262,7 +375,7 @@ test('sheriff signup folds after each answer and public exile ballots start expa
     assert.equal(await exile.evaluate(el=>el.open),false);
 });
 
-test('a knight can fold a duel during speech and resume the same selection', {timeout:120000},async t=>{
+test('selecting a duel again keeps its target through reload and the hand drawer', {timeout:120000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await player(context,origin,server.url,'房主');
     await button(host,'创建房间').click();
@@ -277,10 +390,15 @@ test('a knight can fold a duel during speech and resume the same selection', {ti
     async function checkHighlight(seat) {
         const card=seat.locator('xpath=ancestor::article');
         await seat.page().mouse.move(0,0);
-        const original=await card.evaluate(el=>getComputedStyle(el).borderColor);
+        // The hover highlight is painted on the glass surface beneath the transparent hit target.
+        const surface=()=>card.evaluate(el=>getComputedStyle(el,'::after').backgroundImage);
+        const original=await surface();
+        assert.notEqual(original,'none');
         await seat.hover();
         assert.equal(await seat.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
-        assert.notEqual(await card.evaluate(el=>getComputedStyle(el).borderColor),original);
+        assert.notEqual(await surface(),original);
+        await seat.page().mouse.move(0,0);
+        assert.equal(await surface(),original);
     }
     const directory=new URL('../build/test-results/',import.meta.url);
     await mkdir(directory,{recursive:true});
@@ -315,21 +433,20 @@ test('a knight can fold a duel during speech and resume the same selection', {ti
     await knight.keyboard.press('ArrowRight'); await picked.waitFor();
 
     await ability.click();
-    const summary=knight.getByRole('button',{name:'决斗 展开'});
-    await summary.waitFor(); assert.equal(await knight.locator('[data-target-seat]').count(),0);
-    await knight.reload(); await summary.waitFor();
+    await picked.waitFor();
+    assert.equal(await ability.getAttribute('aria-pressed'),'true');
+    await knight.reload(); await picked.waitFor();
     await knight.setViewportSize({width:320,height:720});
-    await summary.screenshot({path:fileURLToPath(new URL('turn-collapsed-320.png',directory)),animations:'disabled'});
-    await summary.focus(); await knight.keyboard.press('Enter');
+    await knight.locator('.turn-card').screenshot({path:fileURLToPath(new URL('turn-duel-320.png',directory)),animations:'disabled'});
+    await duel.focus(); await knight.keyboard.press('Enter');
     await picked.waitFor(); assert.ok(await duel.evaluate(el=>el===document.activeElement));
     assert.ok(await knight.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 
-    await button(knight,'我的底牌').click(); await ability.click(); await summary.waitFor();
     await button(knight,'我的底牌').click(); await ability.click(); await picked.waitFor();
-    await button(knight,'我的底牌').click(); await ability.click(); await summary.waitFor();
+    assert.equal(await duel.getAttribute('aria-selected'),'true');
     await advanceTo(knight,server,{phase:'exile_vote'});
     await knight.locator('.turn-card[data-action="vote"]').waitFor();
-    assert.equal(await summary.count(),0);
+    assert.equal(await picked.count(),0);
 });
 
 test('same-name skill tabs preserve independent drafts and reconcile withdrawals at 320px', {timeout:240000},async t=>{
@@ -348,10 +465,15 @@ test('same-name skill tabs preserve independent drafts and reconcile withdrawals
         candidates:[1,2],min_targets:1,max_targets:1,helpers:[3,4],helper_count:1,
     }));
     const pass={action:'pass'}, vote={action:'vote',candidates:[1,2,null]};
-    let available=[...copies,pass];
-    await forwardSocket(page,server.url,server.url,undefined,(message,route)=>{
+    let available=[...copies,pass], submitted=[];
+    await forwardSocket(page,server.url,server.url,(message,route)=>{
+        if (message.data?.action!=='use_skill') return;
+        route.send(JSON.stringify({op:message.op,request_id:message.request_id,ok:false,error:'forbidden'}));
+        return false;
+    },(message,route)=>{
         if (message.event!=='private_snapshot' || message.window_id!==window) return;
         message.current_game.skills=copies;
+        message.current_game.submitted=submitted;
         message.actions=available;
         route.send(JSON.stringify(message));
         return false;
@@ -393,10 +515,11 @@ test('same-name skill tabs preserve independent drafts and reconcile withdrawals
     await second.tap(); await checkDraft(2,4);
     await button(page,'我的底牌').tap();
     await page.locator('[data-ability="cooperative_poison"][title$="实例 102"]').tap();
-    const summary=page.getByRole('button',{name:labels[1]+' 展开'});
-    await summary.waitFor();
-    await page.reload(); await summary.waitFor();
-    assert.equal(await page.locator('[data-target-seat]').count(),0);
+    await checkDraft(2,4);
+    await page.reload();
+    await second.waitFor();
+    assert.equal(await selected(),labels[1]);
+    await checkDraft(2,4);
 
     // A spectator membership change publishes a new paired snapshot in the same window.
     async function leaveAsObserver() {
@@ -406,21 +529,53 @@ test('same-name skill tabs preserve independent drafts and reconcile withdrawals
         await observer.getByRole('heading',{name:'游戏大厅'}).waitFor();
     }
     available=[copies[0],copies[2],pass];
+    submitted=[{...copies[1],targets:[2],helpers:[4]}];
     await leaveAsObserver();
     await first.waitFor();
     assert.equal(await selected(),labels[0]);
     await checkDraft(1,3);
 
+    // Even on a short phone the choice row must fit and a rejection must come into view.
+    await page.setViewportSize({width:568,height:320});
+    const description=page.locator('.turn-description');
+    assert.ok(await description.evaluate(el=>{
+        const row=el.querySelector('.chips').getBoundingClientRect(), box=el.getBoundingClientRect();
+        return row.y>=box.y && row.bottom<=box.bottom+1;
+    }));
+    await description.evaluate(el=>el.scrollTop=el.scrollHeight);
+    assert.ok(await description.evaluate(el=>el.scrollTop>0));
+    await button(page,'确认使用').tap();
+    const failed=description.locator('[data-submit-state=failed]');
+    await failed.waitFor();
+    assert.ok(await failed.evaluate(el=>el.parentElement.scrollTop===0));
+    await page.setViewportSize({width:320,height:800});
+
+    // The review occupies the card, so a seat tap must reveal the draft it just changed.
+    const record=page.locator('.submitted summary');
+    await record.tap();
+    await page.locator('.submitted[open]').waitFor();
+    await seat(4).tap();
+    await first.waitFor();
+    await checkDraft(1,4);
+    await record.tap();
+    await page.locator('.submitted[open]').waitFor();
     available=[vote,pass];
     await enter(observer,room);
     const passTab=tab('放弃本窗剩余行动');
     await passTab.tap();
+    await record.tap();
+    await page.locator('.submitted[open]').waitFor();
+    const previous=submitted;
+    submitted=[];
     available=[vote,pass,copies[0]];
     await leaveAsObserver();
+    await record.waitFor({state:'detached'});
     await passTab.waitFor({state:'detached'});
     assert.equal(await selected(),'投票');
+    submitted=previous;
     available=[vote,pass];
     await enter(observer,room);
+    await record.waitFor();
     await passTab.waitFor();
     assert.equal(await selected(),'投票');
     assert.equal(await page.locator('.live-phase').getAttribute('data-window'),window);
@@ -444,7 +599,7 @@ test('two real invitations stay separate when a target leaves while a helper is 
     async function propose(witch,target,helpers) {
         const form=pages[witch].locator('[data-skill="cooperative_poison"]');
         const ability=pages[witch].locator('[data-ability="cooperative_poison"]:enabled');
-        if (await ability.getAttribute('aria-expanded')!=='true') await ability.click();
+        if (await ability.getAttribute('aria-pressed')!=='true') await ability.click();
         await pages[witch].locator('[data-target-seat="'+target+'"]').click();
         await button(form,'选协助者').click();
         for (const h of helpers) await pages[witch].locator('[data-target-seat="'+h+'"]').click();
@@ -462,10 +617,12 @@ test('two real invitations stay separate when a target leaves while a helper is 
     }
     await advanceTo(host,server,{step:'witch'});
     const fallen=pages[villagers[5]];
+    await openChat(fallen);
     await fallen.locator('[data-chat-tab="spectator"]').click();
     await fallen.getByLabel('发言内容').fill('我已出局');
     await button(fallen,'发送发言').click();
-    await host.locator('[data-chat-tab="spectator"]').click();
+    // A live spectator message opens its channel without a competing click on the disappearing tab.
+    await host.locator('[data-chat-tab="spectator"][aria-pressed="true"]').waitFor();
     const deadLine=host.locator('li.chat').filter({hasText:'我已出局'});
     assert.equal(await deadLine.locator('.byline span').innerText(),villagers[5]+' 号席');
     assert.equal(await deadLine.locator('strong').innerText(),'玩家'+villagers[5]);
@@ -494,8 +651,11 @@ test('two real invitations stay separate when a target leaves while a helper is 
     assert.equal(await helper.getByLabel('发言内容').inputValue(),'');
     assert.equal(await helper.getByLabel('发言内容').getAttribute('placeholder'),'仅本组协助者可见');
     const strip=await helper.locator('.chat-tabs').boundingBox(), close=await button(helper,'关闭聊天').boundingBox();
-    assert.ok(strip.x+strip.width<=close.x);
+    const composer=await helper.getByLabel('发言内容').boundingBox();
+    assert.ok(composer.y>=close.y+close.height);
+    assert.ok(strip.y>=composer.y+composer.height);
     const firstPeer=pages[villagers[3]], peerTab=firstPeer.locator('[data-chat-tab="invite/'+doomed+'"]');
+    await openChat(firstPeer);
     await firstPeer.locator('[data-chat-tab="main"]').click();
     const channel=helper.locator('[data-channel="collaboration"][data-invite="'+doomed+'"]');
     await channel.getByLabel('发言内容').fill('只在本邀请讨论');
@@ -513,6 +673,7 @@ test('two real invitations stay separate when a target leaves while a helper is 
     await helper.setViewportSize({width:1280,height:800});
     const otherGroup=pages[villagers[4]];
     assert.equal(await otherGroup.locator('[data-chat-tab="invite/'+doomed+'"]').count(),0);
+    await openChat(otherGroup);
     await otherGroup.locator('[data-chat-tab^="invite/"]').click();
     assert.equal(await otherGroup.getByText('只在本邀请讨论',{exact:false}).count(),0);
     let reached, resume;

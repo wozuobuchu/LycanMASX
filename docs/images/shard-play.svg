@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="100" viewBox="0 0 1000 100">
+  <title>开始游戏</title>
+  <style>
+    @media (max-width: 600px) {
+      .heading { font-size: 46px; letter-spacing: 2px; transform: translateY(11px) }
+      .subtitle { display: none }
+    }
+  </style>
+  <defs>
+    <radialGradient id="sky" cx="805" cy="64" r="405" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 44.8) scale(1 .3)">
+      <stop stop-color="#fff8ce"/><stop offset=".28" stop-color="#ffd6b2"/>
+      <stop offset=".65" stop-color="#9199b0"/><stop offset="1" stop-color="#465975"/>
+    </radialGradient>
+    <linearGradient id="ink">
+      <stop stop-color="#394a66"/><stop offset=".22" stop-color="#202c43"/>
+      <stop offset=".43" stop-color="#22334c"/><stop offset=".7" stop-color="#22334c" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fir" d="M0 0v-12l-15 4 9-9-7 2 9-10-6 2 7-10-5 2 6-9-3 1 5-17 5 17-3-1 6 9-5-2 7 10-6-2 9 10-7-2 9 9-14-4V0Z"/>
+    <path id="star" d="M0-12 1-1 15 0 1 1 0 12-1 1-15 0-1-1Z"/>
+    <g id="house">
+      <path fill="#34425c" d="M0 0v-17l13-12 27 7v22Z"/>
+      <path fill="#182c41" d="M-4-15 13-32h20l12 17H24L12-27Z"/>
+      <path stroke="#fff1b2" stroke-width="3" d="M8-14v6m8-6v6m13-6v5m6-5v5"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1000v100H0z"/>
+  <g transform="translate(805 47)" fill="none" stroke="#fffbe5">
+    <circle r="31" fill="#fffbe5"/><circle r="40" stroke-width="6" stroke-dasharray="1 8.666"/>
+    <circle r="47" opacity=".73"/><path d="M-105 0h52M53 0h96M0-46v10m-37-26 10 18m-33 0 17 12m80-30-10 18m33 0L43-32"/>
+  </g>
+  <path fill="#fff4d5" opacity=".7" d="m533 37 122-10 27 1 20-6 44 13zm172 14 53-3 27 1 37 3zm141-23 69-9 8 2 77-8v14Z"/>
+  <path fill="#9c8191" d="M409 42 527 49 653 16 712 47 738 33 801 66 837 53 886 59 962 13 1000 31v69H409Z"/>
+  <path fill="#ffe6cc" d="m604 29 49-13 59 31 26-14 32 17-29-10-8 9-1-7-20 9-51-24 1 6-15-10Zm288 26 70-42 38 18-39-10-17 15 3-10Z"/>
+  <path fill="#6c667d" d="M470 20 565 32 628 62 667 48 779 74 875 64 929 47 951 49 1000 28v72H470Z"/>
+  <path fill="#454d68" d="M474 36 570 67 611 60 739 83 812 68 877 73 1000 42v58H474Z"/>
+  <g fill="#3b455d">
+    <use href="#fir" transform="translate(616 92)"/><use href="#fir" transform="translate(596 94) scale(1.45)"/>
+    <use href="#fir" transform="translate(931 84) scale(.78)"/><use href="#fir" transform="translate(947 80) scale(1.2)"/>
+  </g>
+  <use href="#house" x="716" y="88"/><use href="#house" x="750" y="96"/>
+  <use href="#house" x="862" y="86"/><use href="#house" x="902" y="93"/>
+  <g transform="translate(831 88)">
+    <path fill="#424960" d="M-52 0v-23l21-19 44 12V0Z"/>
+    <path fill="#1c2e47" d="M-60-19-32-47H2l22 24h-38l-18-18Z"/>
+    <path fill="#505370" stroke="#172c43" stroke-width="2" d="M-8-5v-51l9-8 9 8v51Z"/>
+    <path fill="#152839" d="M-12-52 1-83 14-52 1-60Zm0 16h26l-4 3H-8Z"/>
+    <path stroke="#142839" d="M1-92v25M-3-82h9"/>
+    <circle cx="1" cy="-46" r="5" fill="#fff3b8"/>
+    <path fill="#ffedaa" d="M-35-14v-7q3-7 6 0v7Zm-10 1v-7q2-5 4 0v7Zm18 0v-7q2-5 4 0v7Zm25-10v-5q3-6 6 0v5Z"/>
+  </g>
+  <path fill="#182c41" d="M421 100V52l123-9 63 28 98 13 48 13 63-22 51-2 38 10 95-38v55Z"/>
+  <g fill="#182c41">
+    <use href="#fir" transform="translate(568 81) scale(1.6)"/><use href="#fir" transform="translate(638 97) scale(.65)"/>
+    <use href="#fir" transform="translate(965 90) scale(1.24)"/><use href="#fir" transform="translate(992 88) scale(1.92)"/>
+  </g>
+  <path fill="#38445c" d="M692 25q8 0 11 5 1-7 10-9-7 4-9 12Zm33-10q4-1 7 2 1-4 7-5-5 2-7 8Zm-57 3 6 1 5-4-5 7Z"/>
+  <path fill="url(#ink)" d="M0 0h1000v100H0z"/>
+  <path fill="#fff1cf" opacity=".09" d="M0 0h130L0 49Zm0 83 55-13 51 30H0Zm352 17 166-75 58 75Zm104 0L630 0H518ZM882 100l118-94v94Z"/>
+  <path stroke="#ffebd1" fill="none" opacity=".6" d="M353 100 517 26 533 0M517 26l59 74m-59-74 113-26m234 100 69-60L911 0m22 40 67 20"/>
+  <path fill="#fff1d5" d="m353 100 164-74-63 35Zm164-74 98-26h15ZM864 100l69-60-43 46Z"/>
+  <path fill="#e85866" d="m425 100 70-54-21 31Zm88-79 3-19-11 16Zm33 32-7-14 11 11ZM905 100l58-42-19 23Z"/>
+  <g fill="#fff6e5"><use href="#star" x="517" y="26"/><use href="#star" x="933" y="40"/></g>
+  <g transform="translate(56 50)">
+    <circle r="32" fill="none" stroke="#ffdfb7" stroke-dasharray="1 4" opacity=".8"/>
+    <path fill="none" stroke="#ffdfb7" d="M0-38 38 0 0 38-38 0ZM-43 0h12M31 0h12"/>
+    <path fill="#83b3c6" d="m-24-7 10-6 7 29-2 2Z"/>
+    <path fill="#f06272" d="m13-13 11 6-14 25-3-2Z"/>
+    <rect x="-11" y="-17" width="22" height="33" fill="#fff5dc"/>
+    <path fill="#35405a" d="M0-11 7 0 0 10-7 0Z"/>
+    <path fill="#f05c69" d="M0-5 3 0 0 5-3 0Z"/>
+  </g>
+  <text class="heading" x="112" y="55" fill="#f4fbff" font-family="Songti SC,STZhongsong,SimSun,Noto Serif CJK SC,serif" font-size="39" font-weight="bold" letter-spacing="4">开始游戏</text>
+  <g class="subtitle">
+    <text x="114" y="79" fill="#ffdfb7" font-family="Georgia,serif" font-size="14" letter-spacing="4">HOW TO PLAY</text>
+    <path fill="#ffdfb7" d="M284 74h90l5-3 5 3-5 3-5-2h-90Z"/>
+  </g>
+  <path d="M6 6H994V94H6Z" fill="none" stroke="#e1faff" stroke-opacity=".28"/>
+  <path fill="none" stroke="#e0f7ff" stroke-width="2" d="M6 18V6h12M982 6h12v12M6 82v12h12m964 0h12V82"/>
+</svg>

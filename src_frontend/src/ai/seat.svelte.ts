@@ -1008,6 +1008,8 @@ export class HostedSeat {
                 if (passive) { this.status = '等待新事件'; return; }
                 const delay = deadline() - performance.now() - WAIT_ACTION_RESERVE_MS;
                 if (delay > 0) {
+                    // Show the current wait in the roster even when the last batch step saved a note.
+                    this.status = '等待新事件';
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
                     return;
                 }
@@ -1120,7 +1122,7 @@ export class HostedSeat {
             const elapsedMs = performance.now()-started;
             const batchId = localId();
             const entry = {batchId,requestPurpose:permit.purpose,seat:pair.self.current_game!.seat,version:pair.room.version,window,publicSeq:delivered.public,privateSeq:delivered.private,
-                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:36,input,
+                model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:37,input,
                 queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
             const record = (outcome: string) => this.recordDecision(archive,memory,pair,{...entry,outcome});
             if (!result.ok && !currentTurn()) {

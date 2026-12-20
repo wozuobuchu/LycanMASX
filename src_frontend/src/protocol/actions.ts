@@ -179,6 +179,11 @@ export class ActionQueue {
     acceptedInWindow(pair: Pair, key: string) {
         return this.lastAccepted?.key === key && sameWindow(this.lastAccepted,pair);
     }
+    /** Match a confirmed chat to its original draft even if a new connection restored the write. */
+    get acceptedChatId() {
+        const intent = this.lastAccepted;
+        if (intent?.action.action === 'game_chat' || intent?.action.action === 'spectator_chat') return intent.id;
+    }
     /** Let a hosted seat reconsider an invalidated selection once, including after a restore. */
     takeReopenedAction(pair: Pair) {
         const intent = this.reopenedAction;
@@ -262,6 +267,10 @@ export class ActionQueue {
 
     submit(action: Action, args: Fields) {
         return this.enqueue(action,args)?.finished;
+    }
+    /** Return the persisted intent ID, or undefined if this draft could not be queued. */
+    submitChat(action: Action, text: string) {
+        return this.enqueue(action,{text})?.receipt().id;
     }
     submitTracked(action: Action, args: Fields, step: StepRef, independentHandoff?: boolean) {
         return this.enqueue(action,args,step,independentHandoff);
@@ -496,6 +505,15 @@ export class ActionQueue {
     private canHandOffSpeech(intent: Intent, pair: Pair) {
         return this.hosted && intent.action.action === 'game_chat' && intent.action.channel === 'game' &&
             sameWindow(intent,pair) && pair.self.actions.some(action => action.action === 'end_speech');
+    }
+
+    /** Accept a human chat echo from the live or restored history without initiating verification or a retry. */
+    confirmChatEcho(pair: Pair) {
+        const intent = this.pending;
+        if (this.hosted || !intent?.sequence || intent.result !== 'unknown' || intent.action.action !== 'game_chat'
+            || !sameGame(intent,pair) || !matchesChat(intent,pair,this.history())) return;
+        if (this.settlePending) this.settlePending('accepted');
+        else this.finish(intent,'accepted');
     }
 
     /** Resolve a lost receipt from later authoritative evidence without repeating the write. */

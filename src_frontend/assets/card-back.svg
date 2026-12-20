@@ -1,14 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 96" fill="none">
-  <rect width="64" height="96" rx="4" fill="#534859"/>
-  <g stroke="#bfb2c1">
-    <rect x="1" y="1" width="62" height="94" rx="3"/>
-    <path d="M7 70V26Q7 13 32 7q25 6 25 19v44q0 13-25 19Q7 83 7 70Z" opacity=".55"/>
-    <circle cx="32" cy="48" r="19" opacity=".44" stroke-width=".7"/>
-    <path d="M32 20v5m0 46v5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
+  <defs>
+    <linearGradient id="ink" x2=".7" y2="1">
+      <stop stop-color="#657d82"/><stop offset=".43" stop-color="#263c45"/><stop offset=".75" stop-color="#2b3c48"/><stop offset="1" stop-color="#735c69"/>
+    </linearGradient>
+    <linearGradient id="foil" x2=".8" y2=".55">
+      <stop stop-color="#c3e6e2"/><stop offset=".36" stop-color="#789698"/><stop offset=".67" stop-color="#e9f4ee"/><stop offset="1" stop-color="#c3acb6"/>
+    </linearGradient>
+    <pattern id="grain" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#e8f3ed" opacity=".26"/></pattern>
+    <g id="end">
+      <path fill="url(#grain)" d="M0 0h240L0 131Z"/>
+      <path fill="url(#foil)" opacity=".2" d="M0 3 118 90 38 66 0 172ZM131 72 238 9 187 92 180 54Z"/>
+      <path fill="#d0eeee" opacity=".15" d="M4 208 59 87 40 173ZM179 0 119 122 135 64Z"/>
+      <path stroke="url(#foil)" d="M0 24 118 90 188 16H61L15 62V188M32 2 13 20V77M235 77 142 38 30 180"/>
+      <path fill="url(#foil)" d="M8 8H93L26 13 8 53ZM120 29 128 50 120 68 112 50ZM203 34 213 32 186 63Z"/>
+      <path fill="#f5c4ce" d="M38 89 29 110 53 78Z"/>
+    </g>
+  </defs>
+  <path fill="url(#ink)" d="M0 0h240v360H0Z"/>
+  <use href="#end"/><use href="#end" transform="rotate(180 120 180)"/>
+  <path fill="#1a3039" fill-opacity=".86" stroke="url(#foil)" stroke-width="2" d="M120 74 220 171 120 286 20 189Z"/>
+  <path stroke="#c4dfdf" opacity=".56" d="M46 148 120 93 194 148M58 225 120 268 182 225"/>
+  <g transform="translate(53 113) scale(1.675)">
+    <g fill-rule="evenodd">
+    <path fill="#effaf6" d="M38 14 23 17 3 3 10 33 3 47 14 44 11 54 27 59 40 77 36 59 30 47 18 40 30 43 35 53ZM11 13 22 22 15 29Z"/>
+    <path fill="#b5d1d2" d="M42 14 57 17 77 3 70 33 77 47 66 44 69 54 53 59 40 77 44 59 50 47 62 40 50 43 45 53ZM69 13 58 22 65 29Z"/>
+    <path fill="#729499" d="M10 33 23 28 38 14 31 38 16 32 3 47ZM70 33 57 28 42 14 49 38 64 32 77 47Z"/>
+    <path fill="#ffe0e7" d="M18 35 29 39 30 43 22 40Z"/>
+    <path fill="#effffb" d="M62 35 51 39 50 43 58 40Z"/>
+    <path fill="#d1e6e5" d="M40 19 43 45 40 56 37 45ZM36 60H44L40 66Z"/>
+    <path fill="#f8b4c7" d="M40 1 44 8 40 15 36 8Z"/>
   </g>
-  <g fill="#bfb2c1">
-    <path id="crescent" d="M23 43a5.3 5.3 0 1 0 0 10 6.25 6.25 0 0 1 0-10Z"/>
-    <use href="#crescent" transform="translate(64) scale(-1 1)"/>
   </g>
-  <circle cx="32" cy="48" r="5.4" fill="#f3efe8"/>
+  <path stroke="url(#foil)" stroke-width="4" d="M2 2H238V358H2Z"/>
 </svg>

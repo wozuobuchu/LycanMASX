@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="edge" x1=".25" y1="0" x2=".48" y2="1">
+      <stop stop-color="#fff"/><stop offset=".34" stop-color="#e3fbff" stop-opacity=".4"/>
+      <stop offset=".7" stop-color="#a2d5e7" stop-opacity=".6"/><stop offset="1" stop-color="#f0ffff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1=".6" x2="1" y2=".2">
+      <stop stop-color="#9ae7fb" stop-opacity=".18"/><stop offset=".48" stop-color="#267996" stop-opacity=".76"/>
+      <stop offset="1" stop-color="#84d9ee" stop-opacity=".34"/>
+    </linearGradient>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r=".7" fill="white"/>
+    </pattern>
+  </defs>
+  <!-- A clear outer facet peeks out from behind the portrait. -->
+  <g transform="rotate(-10 169 8)">
+    <path fill="#d9f8ff" fill-opacity=".15" stroke="#efffff" stroke-opacity=".84" stroke-width=".9" d="M2 54 73 14 169 8 131 40 54 96Z"/>
+    <path fill="url(#edge)" opacity=".66" d="M2 54 73 14 169 8 80 35Z"/>
+    <path fill="url(#dots)" opacity=".5" d="M18 67 42 41 108 25 54 96Z"/>
+    <path fill="#fff" d="M2 54 73 14 54 28ZM73 14 169 8 91 16Z"/>
+  </g>
+  <!-- Sweep the portrait end down to the lower left. -->
+  <path fill="url(#edge)" d="M7 129 78 22 42 99ZM6 173 77 22 103 104ZM6 173 161 131 218 168ZM174 19 241 18 190 97Z"/>
+  <path fill="#efffff" opacity=".5" d="M0 180 46 116 80 133ZM6 173 167 148 112 170ZM54 75 78 22 197 19Z"/>
+  <path fill="url(#dots)" opacity=".65" d="M6 173 78 22 244 18 178 169Z"/>
+  <path fill="url(#blue)" d="M437 162 478 12 588 9 545 99 600 77 534 148 516 160Z"/>
+  <path fill="#efffff" opacity=".46" d="M394 163 452 12 487 12 451 37ZM505 145 588 9 545 99ZM437 162 600 77 534 148Z"/>
+  <path fill="url(#dots)" opacity=".57" d="M392 163 447 13 478 12 418 163ZM523 127 553 10 588 9 545 99 600 77 534 148Z"/>
+  <path fill="url(#edge)" d="M451 179 583 108 530 156Z"/>
+  <path fill="none" stroke="#f1ffff" stroke-width=".9" d="M78 21.6 588 9 516 160.2 6 172.8ZM8 144 56 52 87 23M0 180 74 139 185 130M478 12 436 174 546 146 600 77 545 99"/>
+  <path fill="#fff" d="M6 173 78 22 48 94ZM0 180 152 131 62 155ZM78 22 588 9 410 16ZM6 173 516 160 204 165ZM410 177 598 78 483 145Z"/>
+  <!-- Opposing slivers cross the unbroken edges of the pane. -->
+  <path fill="#a0d9e8" fill-opacity=".42" stroke="#f1ffff" stroke-width=".8" d="M149 1 365 17 424 37ZM192 143 247 162 401 179Z"/>
+  <path fill="url(#edge)" d="M149 1 365 17 396 27ZM192 143 247 162 401 179Z"/>
+  <path fill="#fff" d="M149 1 424 37 304 17ZM192 143 401 179 275 161Z"/>
+  <path fill="#fff" d="M414 15 474 11 478 0 478 11 510 11 478 14 471 40 474 14ZM10 166 40 158 45 137 44 157 78 151 44 160 40 177 40 161Z"/>
+</svg>

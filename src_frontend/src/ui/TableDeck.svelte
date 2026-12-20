@@ -4,14 +4,11 @@
     import type { DeckLock } from './deck-lock.svelte';
     import type { Configuration } from '../protocol/messages';
     import GameGlyph from './GameGlyph.svelte';
-    import InfoCells from './InfoCells.svelte';
     import { ruleNames, ruleValueName } from './game-labels';
 
     let { name, configuration, lock }: { name: string; configuration: Configuration; lock?: DeckLock } = $props();
     const groups = $derived(Object.entries(configuration.deck));
     const total = $derived(groups.reduce((sum, [, count]) => sum + count, 0));
-    const ruleCells = $derived(Object.entries(ruleNames).map(([key, label]) =>
-        label + ' ' + ruleValueName(configuration.rules[key])));
 
     const titleId = $props.id();
     let showing = $state(false);
@@ -36,7 +33,11 @@
         <div class="deck-body">
             <DeckCards deck={configuration.deck} {lock}/>
             <h3>房规</h3>
-            <InfoCells label="本局房规" items={ruleCells}/>
+            <ul class="deck-rules" aria-label="本局房规">
+                {#each Object.entries(ruleNames) as [key, label]}
+                    <li>{label} <strong>{ruleValueName(configuration.rules[key])}</strong></li>
+                {/each}
+            </ul>
         </div>
     </dialog>
 {/if}
@@ -44,7 +45,7 @@
 <style>
     .deck-dialog {
         width: min(740px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0;
-        color: var(--ink); background: var(--paper); border: 1px solid var(--rim); border-radius: 7px;
+        color: var(--ink); background: var(--sheet); border: 1px solid var(--rim);
     }
     .deck-dialog[open] { display: flex; flex-direction: column; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--rim); }
@@ -52,4 +53,18 @@
     .deck-title span { font-size: 14px; color: var(--muted); }
     .deck-body { padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
     h3 { border-top: 1px solid var(--rim); padding-top: 12px; }
+    .deck-rules {
+        display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+        margin:0; padding:0; list-style:none; font-size:12px;
+    }
+    .deck-rules li {
+        display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 6px;
+        padding:6px 10px; background:var(--control); border:1px solid var(--hairline);
+    }
+    .deck-rules strong {color:var(--accent); margin-left:auto;}
+    @media(max-width:520px) {
+        .deck-rules {gap:4px;}
+        .deck-rules li {flex-direction:column; padding:5px 2px;}
+        .deck-rules strong {margin:0;}
+    }
 </style>

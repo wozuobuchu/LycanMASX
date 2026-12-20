@@ -78,9 +78,19 @@
     }
     async function perform(task: () => Promise<void>, returnToList = false) {
         if (pending) return;
+        const trigger = document.activeElement;
         pending = true; notice = '';
         try { await task(); } catch (error) { notice = error instanceof Error ? error.message : '操作失败'; return; }
-        finally { pending = false; }
+        finally {
+            pending = false;
+            await tick();
+            // Disabling a focused button can drop focus, and a new notice shortens the editor.
+            if (trigger instanceof HTMLButtonElement && trigger.isConnected && trigger.closest('#ai-content') &&
+                (document.activeElement === document.body || document.activeElement === trigger)) {
+                trigger.focus();
+                trigger.scrollIntoView({block:'nearest'});
+            }
+        }
         if (returnToList && !detailOpen) await backToList();
     }
     async function save() {
@@ -121,14 +131,14 @@
 </script>
 
 <div class="manager">
-    <div class="ai-tabs" role="tablist" aria-label="AI 管理分类">
+    <div class="ai-tabs framed-tabs" role="tablist" aria-label="AI 管理分类">
         {#each tabs as item,i}
             <button role="tab" id={'ai-tab-'+i} aria-selected={tab === item} aria-controls="ai-content"
                 tabindex={tab === item ? 0 : -1} disabled={pending} onclick={() => switchTab(item)}
                 onkeydown={e => tabKey(e,i)}><GameGlyph name={i === 0 ? 'seated' : 'gear'} />{item}</button>
         {/each}
     </div>
-    <div role="tabpanel" id="ai-content" class:dispatch-page={tab === '房间调度'} aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
+    <div role="tabpanel" id="ai-content" aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
     {#if tab === '房间调度'}
         <AiDispatch {items} {session}
             repair={id => { switchTab('AI 配置'); choose(id); void startEdit('edit'); }} />
@@ -152,7 +162,7 @@
             </div>
             {#if edit || active}
                 <section class="profile-detail" aria-label="配置详情">
-                    <button class="back" disabled={pending} onclick={backToList}>‹ 返回名单</button>
+                    <button class="back" disabled={pending} onclick={() => { notice = ''; void backToList(); }}>‹ 返回名单</button>
                     {#if edit}
                         <form class="editor" onsubmit={e => { e.preventDefault(); void perform(save,true); }}>
                             <h3>{edit === 'new' ? '新增 AI' : edit === 'copy' ? '复制配置' : '编辑配置'}</h3>
@@ -195,36 +205,50 @@
 
 <style>
     .manager { min-height:0; min-width:0; display:flex; flex-direction:column; }
-    .ai-tabs { display:flex; gap:20px; border-bottom:1px solid var(--line); flex:none; }
-    .ai-tabs button,.back,.add { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--muted); cursor:pointer; }
-    .ai-tabs button { padding:6px 3px; min-height:44px; border-bottom:3px solid transparent; }
-    .ai-tabs button[aria-selected=true] { border-color:var(--plum); color:var(--ink); font-weight:650; }
-    [role=tabpanel] { min-height:0; overflow:auto; overscroll-behavior:contain; }
-    .dispatch-page { display:flex; flex-direction:column; }
-    .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0; }
+    .ai-tabs { flex:none; padding-bottom:1px; }
+    .back,.add { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--muted); cursor:pointer; }
+    .ai-tabs button {flex:1 1 0; max-width:166px; padding:0 4px;}
+    [role=tabpanel] { display:flex; flex-direction:column; min-height:0; overflow:auto; overscroll-behavior:contain; }
+    /* Keep save errors and probe results in view even when the editor or roster scrolls. */
+    .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0;
+        overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
     .library-list,.profile-detail { min-width:0; }
     .list-title,.detail-heading { display:flex; align-items:center; gap:9px; }
     .list-title { justify-content:space-between; }
     h3 { margin:0; font:600 20px var(--title-font); }
     small { font:400 13px/1.45 system-ui; color:var(--muted); overflow-wrap:anywhere; }
-    .add { min-height:40px; color:var(--plum); font-weight:650; white-space:nowrap; }
+    .add { min-height:44px; color:var(--plum); font-weight:650; white-space:nowrap; }
     .empty { color:var(--muted); font-size:14px; line-height:1.6; }
     ul { list-style:none; margin:4px 0 0; padding:0; }
     .profile { display:flex; gap:9px; align-items:center; width:100%; text-align:left; padding:10px 7px; color:var(--ink);
         border:1px solid transparent; border-bottom-color:var(--line); background:none; }
-    .profile[aria-current] { border:1px solid #b7a5b1; border-radius:5px; background:var(--soft); }
+    .profile[aria-current] { border:1px solid var(--accent); background:var(--soft); }
     .profile:hover { background:var(--item-hover); }
     .profile span { display:grid; min-width:0; overflow-wrap:anywhere; }
     .avatar { width:34px; height:34px; flex:none; } .large { width:44px; height:44px; }
-    .profile-detail { background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:16px; align-self:start; overflow-wrap:anywhere; }
+    .profile-detail { background:var(--glass); border:1px solid var(--line); padding:16px; align-self:start; overflow-wrap:anywhere; }
     dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
     dt { color:var(--muted); } dd { margin:0; }
     .editor { display:grid; gap:12px; } .back { display:none; }
-    .delete { color:#844b46; } .notice { margin:6px 0 12px; padding:8px 12px; background:var(--soft); border-radius:4px; }
+    .delete { color:var(--pink); }
+    .notice { flex:none; max-height:30dvh; overflow:auto; overflow-wrap:anywhere; margin-bottom:8px; padding:8px 12px;
+        background:var(--soft); border-left:3px solid var(--accent); }
     @container (max-width:520px) {
         .library { display:block; margin:10px 0; } .profile-detail { display:none; }
         .show-detail .library-list { display:none; } .show-detail .profile-detail { display:block; }
-        .back { display:flex; min-height:38px; padding:0; margin-bottom:6px; }
-        .ai-tabs { gap:12px; } .ai-tabs button { font-size:14px; }
+        .back { display:flex; min-height:44px; padding:0; margin-bottom:6px; }
+        .ai-tabs button { font-size:14px; }
+    }
+    .profile[aria-current] {box-shadow:inset 3px 0 var(--accent);}
+    .add:hover,.back:hover {color:var(--ink);}
+    .add:focus-visible {outline-offset:-2px;}
+    .list-title small {color:var(--accent);font:600 14px var(--latin);}
+    .profile-detail h3 {color:var(--accent);}
+    @container(max-width:310px) {
+        .ai-tabs button {font-size:13px;gap:4px;}
+        .profile-detail {padding:10px;}
+    }
+    @media(forced-colors:active) {
+        .profile[aria-current] { text-decoration:underline; }
     }
 </style>

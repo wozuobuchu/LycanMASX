@@ -146,6 +146,17 @@ function mockDecisionRequest(t, onRequest) {
     };
 }
 
+test('the shared task focuses on the current action and keeps invitations separate',async t=>{
+    const request=mockDecisionRequest(t), p=player([decision('1'),decision('2')]);
+    const invites=await request(p);
+    assert.equal(invites.task,'根据本席掌握的信息，完成当前行动。如有邀请，按 decision_id 分别答复。');
+    assert.deepEqual(invites.options.map(a=>a.decision_id),['1','2']);
+    p.room.current_game.phase='exile_vote';
+    p.self.actions=[{action:'vote',candidates:[3,null]}];
+    const ballot=await request(p);
+    assert.equal(ballot.task,invites.task);
+});
+
 test('the model receives each recall page once, including snapshots, retries and restored cursors',async t=>{
     const request=mockDecisionRequest(t), p=player([decision('1')]);
     const rows=Array.from({length:30},(_,i)=>({stream:'public',event:{event:'chat',window_id:'8',seq:String(i+1),text:'原话'+i}}));
@@ -368,7 +379,8 @@ test('crow prompt separates private curse selections from public anonymous bonus
     const selection={event:'knowledge',kind:'skill_choice',seq:'1',skill:'crow_curse',targets:[2]};
     Object.assign(p.self.current_game,{role:'crow',dealt_role:'crow',skills:[{skill:'crow_curse',previous_targets:[2]}]});
     const own=await request(p,[{stream:'public',event:bonus},{stream:'private',event:selection}]);
-    assert.match(own.private.skills[0].rule,/不能连续两晚选同一原座/);
+    assert.equal(own.private.skills[0].rule,skills.crow_curse.effect);
+    assert.match(own.private.skills[0].rule,/不能连续两晚选同一人/);
     assert.deepEqual(own.history[1].recent[0].targets,[2]);
     Object.assign(p.self.current_game,{role:'seer',dealt_role:'seer',skills:[]});
     const other=await request(p,[{stream:'public',event:bonus}]);
@@ -546,12 +558,12 @@ test('personal prompt uses the current role guide and only the skills actually h
     ];
     const input=inspect(p);
     assert.match(input.referencePlay,/警徽流/);
-    assert.match(input.referencePlay,/移交窗口/);
+    assert.match(input.referencePlay,/验谁.*验出好人.*验出狼.*警徽交给谁/);
     assert.deepEqual(input.private.skills.map(s=>s.rule),[skills.protect.effect,skills.poison.effect]);
     assert.deepEqual(input.private.skills.map(s=>s.remaining),[null,1]);
 });
 
-test('a shortened game clock frees a shared model slot before the next ballot expires',async t=>{
+test('each key has 64 slots and a queued ballot sees its remaining request budget when a slot expires',async t=>{
     t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});
     t.mock.method(performance,'now',()=>Date.now());
     const previous=Object.getOwnPropertyDescriptor(globalThis,'Worker');
@@ -570,12 +582,16 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     const end=performance.now()+5000;
     let calibrated=end;
     const observed=new Map();
-    const launch=(label,deadline)=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'shared-clock',reasoningEffort:'low'},
+    const launch=(label,deadline,apiKey='shared-clock')=>requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey,reasoningEffort:'low'},
         deadline,controller.signal,remaining=>{observed.set(label,remaining);return label;},()=>{});
     const stale=launch('旧窗口',()=>calibrated);
-    launch('同桌一',()=>end);
-    launch('同桌二',()=>end);
+    for(let i=1;i<64;i++)launch('同桌'+i,()=>end);
+    assert.equal(started.size,64);
     const ballot=launch('等候投票',()=>end-4000);
+    const other=launch('另一密钥',()=>end,'other-clock');
+    assert.equal(started.size,65);
+    started.get('另一密钥').onmessage({data:{ok:true,calls:[ballotCall]}});
+    assert.equal((await other).ok,true);
     assert.equal(started.has('等候投票'),false);
     calibrated=performance.now()+40;
     refreshMoveDeadlines();
@@ -583,13 +599,15 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
     await Promise.resolve();
     assert.equal(started.get('旧窗口').stopped,true,'the expired Worker must release its credential slot');
     assert.ok(started.has('等候投票'),'the queued ballot must start while it can still be submitted');
+    assert.equal(observed.get('等候投票'),960);
+    assert.equal(started.get('等候投票').timeoutMs,960);
     started.get('等候投票').onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await stale).reason,'timeout');
     assert.equal((await ballot).ok,true);
     for(const [available,budget] of [[180000,60000],[16000,16000],[9000,9000]]){
         const end=performance.now()+available;
         const primary=launch('发言',()=>end);
-        assert.equal(observed.get('发言'),available);
+        assert.equal(observed.get('发言'),budget);
         assert.equal(started.get('发言').timeoutMs,budget);
         t.mock.timers.tick(budget);
         assert.equal((await primary).reason,'timeout');
@@ -597,6 +615,7 @@ test('a shortened game clock frees a shared model slot before the next ballot ex
         if(available>budget){
             const recovery=launch('补发',()=>end);
             assert.equal(started.get('补发').timeoutMs,Math.min(60000,available-budget));
+            assert.equal(observed.get('补发'),started.get('补发').timeoutMs);
             started.get('补发').onmessage({data:{ok:true,calls:[ballotCall]}});
             assert.equal((await recovery).ok,true);
         }
@@ -727,14 +746,14 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
     };
     assert.equal(await start(8000),null);
     assert.equal(workers.length,0);
-    const paid=start(8001), importing=start(8001), third=start(8001), queued=start(8001);
-    assert.equal(workers.length,3);
+    const paid=start(8001), unpaid=Array.from({length:64},()=>start(8001));
+    assert.equal(workers.length,64);
     workers[0].onmessage({data:{ready:true}});
     workers[0].onmessage({data:{dispatched:true}});
     t.mock.timers.tick(1);
     workers[1].onmessage({data:{ready:true}});
-    assert.deepEqual(await Promise.all([importing,third,queued]),[null,null,null]);
-    assert.deepEqual(workers.map(w=>!!w.sent),[true,false,false]);
+    assert.deepEqual(await Promise.all(unpaid),Array(64).fill(null));
+    assert.deepEqual(workers.filter(w=>w.sent),[workers[0]]);
     t.mock.timers.tick(100);
     assert.equal(workers[0].stopped,undefined);
     workers[0].onmessage({data:{ok:true,calls:[ballotCall]}});

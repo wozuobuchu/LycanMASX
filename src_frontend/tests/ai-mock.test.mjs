@@ -62,6 +62,34 @@ for (const version of [1, 2]) test('profile upgrade clears version '+version+' a
     await page.getByRole('button',{name:'查看 新版'}).waitFor();
 });
 
+test('AI editor keeps validation, focus and effort selection visible on short screens', async t => {
+    const {origin,context} = await openReleaseBrowser(t,{reducedMotion:'reduce',forcedColors:'active'});
+    const page = await context.newPage();
+    await page.goto(origin+'/#/lobby?panel=ai');
+    const panel = page.getByRole('dialog',{name:'AI 管理'});
+    await button(page,'新增 AI').click();
+    assert.notEqual(await panel.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+    await page.getByLabel('模型厂商').selectOption('openai');
+    const efforts = page.getByRole('group',{name:'思考强度'});
+    const backgrounds = await efforts.locator('label span').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).backgroundColor));
+    assert.notEqual(backgrounds[0],backgrounds[1]);
+    await page.getByLabel('AI 昵称').fill('本机测试');
+    const save = button(page,'保存配置');
+    const error = panel.getByRole('status').filter({hasText:'请填写'});
+    for (const viewport of [{width:320,height:400},{width:900,height:360}]) {
+        await page.setViewportSize(viewport);
+        await save.focus();
+        await page.keyboard.press('Enter');
+        await error.waitFor();
+        assert.ok(await save.evaluate(el=>el === document.activeElement));
+        for (const item of [error,save]) assert.ok(await item.evaluate(el=>{
+            const rect = el.getBoundingClientRect();
+            return [rect.top+1,rect.bottom-1].every(y=>el.contains(document.elementFromPoint(rect.x+rect.width/2,y)));
+        }), 'AI save and error must both be visible');
+        await page.emulateMedia({forcedColors:'none'});
+    }
+});
+
 test('local profiles save, copy and test their selected effort and provider key', async t => {
     const {origin,context} = await openReleaseBrowser(t);
     const page = await context.newPage();
@@ -394,6 +422,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         if (action === 'close') await page.getByRole('button', { name: '关闭侧栏' }).click();
         else await tool('帮助').click();
         await stopped;
+        if(action==='close') await page.locator('#tool-handle').click();
         await tool('AI 管理').click();
         await button(page,'查看 AI-1').waitFor();
         assert.equal(await status.count(),0);

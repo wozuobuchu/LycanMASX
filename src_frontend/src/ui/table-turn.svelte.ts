@@ -17,14 +17,11 @@ const empty = ():Draft => ({targets:[],helpers:[],choice:'',skill:'',pickingHelp
 
 /** One instance per game window. Always validate drafts against the latest paired snapshot. */
 export class TableTurn {
-    private signupSequence?: string;
     constructor(private pair:()=>Pair, private scope:string) {
         try {
             const saved=JSON.parse(sessionStorage.getItem('lycan:turn-selection') ?? 'null');
             if (!object(saved) || saved.scope!==scope || !object(saved.drafts)) return;
             if (typeof saved.selected==='string') this.selected=saved.selected;
-            if (typeof saved.signupSequence==='string') this.signupSequence=saved.signupSequence;
-            this.collapsed=!!this.selected && saved.collapsed===true;
             for (const [key,d] of Object.entries(saved.drafts)) {
                 if (!object(d) || !Array.isArray(d.targets) || !Array.isArray(d.helpers)) continue;
                 this.drafts[key]={targets:d.targets.filter(Number.isInteger),helpers:d.helpers.filter(Number.isInteger),
@@ -34,7 +31,7 @@ export class TableTurn {
         } catch { /* Browser storage is optional. */ }
     }
     private save() {
-        try { sessionStorage.setItem('lycan:turn-selection',JSON.stringify({scope:this.scope,selected:this.selected,collapsed:this.collapsed,drafts:this.drafts,signupSequence:this.signupSequence})); }
+        try { sessionStorage.setItem('lycan:turn-selection',JSON.stringify({scope:this.scope,selected:this.selected,drafts:this.drafts})); }
         catch { /* Continue with this window's in-memory selection. */ }
     }
     reconcile(available:Action[]) {
@@ -50,20 +47,12 @@ export class TableTurn {
                 this.drafts[key]={...draft,targets,helpers,choice,skill}; changed=true;
             }
         }
-        if (this.selected && !this.tasks.some(item=>actionKey(item)===this.selected)) {this.selected=''; this.collapsed=false; changed=true;}
-        const hand=this.pair().self.current_game;
-        if (hand?.last_sequence!=null && hand.last_sequence!==this.signupSequence && hand.submitted?.some(s=>s.action==='sheriff_candidacy')) {
-            // Fold once per confirmed signup so reopening it to change the answer survives later snapshots.
-            this.signupSequence=hand.last_sequence;
-            const active=this.active;
-            if (active?.action==='sheriff_candidacy') {this.selected=actionKey(active); this.collapsed=true;}
-            changed=true;
-        }
+        if (this.selected && !this.tasks.some(item=>actionKey(item)===this.selected)) {this.selected=''; changed=true;}
         if (changed) this.save();
     }
     label(a:Action) {return turnLabel(a,this.pair().room.current_game?.phase);}
-    collapsed = $state(false);
     private selected = $state('');
+    showingRecord = $state(false);
     private drafts = $state<Record<string,Draft>>({});
     get tasks() {
         const all = this.pair().self.actions;
@@ -75,19 +64,13 @@ export class TableTurn {
             !canInterruptSpeech(a) &&
             !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true)));
     }
-    expanded(a:Action) {
+    isActive(a:Action) {
         const current=this.active;
-        return !this.collapsed && !!current && actionKey(a)===actionKey(current);
+        return !!current && actionKey(a)===actionKey(current);
     }
     open(a:Action) {
+        this.showingRecord=false;
         this.selected=actionKey(a);
-        this.collapsed=false;
-        this.save();
-    }
-    toggleAbility(a:Action) {
-        const wasExpanded=this.expanded(a);
-        this.selected=actionKey(a);
-        this.collapsed=wasExpanded;
         this.save();
     }
     private get draft() { return this.drafts[this.active ? actionKey(this.active) : ''] ?? empty(); }
@@ -98,11 +81,12 @@ export class TableTurn {
     get helpers() { return this.draft.helpers.filter(s=>this.active?.helpers?.includes(s)); }
     get pickingHelpers() { return !!this.active?.helper_count && this.draft.pickingHelpers; }
     pickGroup(helpers:boolean) { this.change({pickingHelpers:helpers}); }
-    eligible(seat:number) { return !this.collapsed && !!(this.pickingHelpers ? this.active?.helpers : this.active?.candidates)?.includes(seat); }
-    picked(seat:number) { return !this.collapsed && (this.pickingHelpers ? this.helpers : this.targets).includes(seat); }
+    eligible(seat:number) { return !!(this.pickingHelpers ? this.active?.helpers : this.active?.candidates)?.includes(seat); }
+    picked(seat:number) { return (this.pickingHelpers ? this.helpers : this.targets).includes(seat); }
     toggle(seat:number) {
         const a = this.active;
         if (!a || !this.eligible(seat)) return;
+        this.showingRecord=false;
         const previous = this.pickingHelpers ? this.helpers : this.targets;
         const limit = this.pickingHelpers ? a.helper_count! : a.action === 'vote' ? 1 : a.max_targets ?? 0;
         const next = previous.includes(seat) ? previous.filter(s=>s!==seat) :

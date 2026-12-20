@@ -1,0 +1,122 @@
+/* Desktop and mobile share a single dialog so folding never destroys a draft. */
+.chat-return b {font:600 12px var(--latin); color:var(--pink);}
+.live-table .chat-column[open] {
+    overflow:hidden;
+    background:var(--sheet);
+    border-top:2px solid var(--control-line);
+    backdrop-filter:blur(18px);
+}
+.live-table .chat-column[open]:not(:modal) {
+    position:fixed; inset:0 max(18px,env(safe-area-inset-right)) 0 auto; margin-block:auto;
+    z-index:10; width:clamp(420px,35vw,580px); height:min(82dvh,890px);
+    box-shadow:var(--shadow); border-color:var(--hairline); border-top-color:var(--accent);
+}
+.live-table .chat-column:modal {
+    margin:auto max(2vw,env(safe-area-inset-right)) auto auto; max-height:min(91dvh,880px);
+    width:min(96vw,520px); height:min(88dvh,780px);
+}
+.chat-shell {display:flex; flex-direction:column; height:100%; padding:14px;}
+.chat-heading {display:flex; align-items:center; flex:none; gap:4px; padding-bottom:6px;}
+.chat-heading .icon-button {position:static; margin:0; background:transparent; border:0;}
+.chat-heading .pin[aria-pressed=true] {background:var(--item-selected); color:var(--accent);}
+.chat-heading .fold-chevron {font:17px var(--latin); color:var(--accent);}
+.chat-crest {
+    flex:1; min-width:0; display:flex; gap:9px; align-items:center; padding:8px 10px;
+    color:var(--ink); background:var(--veil);
+    font:700 21px var(--title-font); letter-spacing:.16em;
+}
+.chat-crest small {color:var(--muted); font:600 10px var(--latin); letter-spacing:.19em;}
+.chat-crest::after {
+    content:""; flex:1; height:18px;
+    background:linear-gradient(144deg,#ddebf0,#adbaba1a 45%,#ffe1ef99);
+    clip-path:polygon(0 92%,78% 80%,89% 6%,85% 77%,100% 67%,76% 100%);
+}
+
+.conversation {display:flex; flex-direction:column; min-height:0; flex:1; position:relative;}
+.chat-history {
+    flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; scrollbar-width:thin;
+    margin:0; padding:16px 8px; list-style:none; overflow-wrap:anywhere;
+    border-block:1px solid var(--hairline); background:var(--item-hover);
+}
+.chat-history li {margin:0 0 9px; font-size:14px; line-height:1.6;}
+.chat-history summary {cursor:pointer; padding-block:5px;}
+.chat-history .system,.chat-history .empty-chat {color:var(--muted); text-align:center; font-size:12px;}
+.chat-history .system {padding-block:5px;}
+.chat-history li.judge {
+    padding:9px 12px 10px; color:var(--ink); margin:10px 4px;
+    background:var(--veil),var(--control);
+}
+.chat-history .judge b {display:flex; align-items:center; gap:5px; color:var(--accent); font:600 12px var(--title-font); letter-spacing:.12em;}
+.chat-history .chat {display:flex; align-items:flex-start; margin:0 0 16px; gap:10px;}
+.chat-history .chat-avatar {width:42px; height:42px; flex:none;}
+.chat-history .message-body {min-width:0; max-width:calc(100% - 57px);}
+.chat-history .byline {
+    display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:4px;
+    color:var(--muted); font-size:13px;
+}
+.chat-history .byline strong {color:var(--ink);}
+.chat-history .byline span {white-space:nowrap;}
+.chat-history .message-body p {
+    display:table; white-space:pre-wrap; padding:8px 14px 8px 11px;
+    background:var(--control); border-top:1px solid var(--hairline); color:var(--ink); box-shadow:inset 0 1px #ffffff0c;
+    clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 9px) 100%,0 100%);
+}
+.chat-history .mine {flex-direction:row-reverse;}
+.chat-history .mine .byline {justify-content:flex-end;}
+.chat-history .mine .byline strong {color:var(--pink);}
+.chat-history .mine p {margin-left:auto; background:linear-gradient(115deg,#dbb8c9cc,#e3cfd9df); border-top-color:#f2b0c97a;}
+.chat-history :is([data-channel-kind=faction],[data-channel-kind=collaboration]) p {border-left:3px solid #df88ae;}
+.chat-history [data-channel-kind=spectator] p {border-left:3px solid #91c4bf;}
+.new-lines {align-self:center;}
+
+/* Only the channel strip scrolls. The send button stays in the second grid column. */
+.composer {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start;
+    flex:none; margin-top:4px; gap:6px;
+}
+.composer textarea {
+    grid-column:1/-1; display:block; width:100%; min-width:0; height:3.75em; max-height:clamp(52px,21dvh,154px);
+    padding:9px 10px; resize:none; outline-offset:-2px;
+    font:inherit; font-size:14px; line-height:1.4; color:var(--ink); background:var(--field); border:1px solid var(--rim);
+}
+.composer textarea::placeholder {color:var(--muted); opacity:1;}
+.composer textarea:focus {height:10em;}
+@media (forced-colors:none) {
+    .composer textarea:focus-visible {outline:none; box-shadow:inset 0 0 0 2px var(--accent);}
+}
+.chat-tabs {
+    align-items:center; min-width:0; max-width:330px;
+    overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scroll-padding:2px;
+    scrollbar-color:var(--control-line) transparent;
+}
+.chat-tabs .tab-title {overflow:hidden; text-overflow:ellipsis;}
+.chat-unread {flex:none; padding:1px 3px; background:var(--pink); color:var(--on-canvas); font-size:11px;}
+.chat-column .chat-tabs button {
+    flex:0 0 min(110px,50%); min-width:0; padding:8px 4px; gap:3px; font-size:13px;
+}
+.composer .send {justify-self:end; min-width:104px; clip-path:var(--cut);}
+.composer .send:focus-visible {outline-offset:-5px;}
+
+@container table (max-width:460px) {
+    .chat-shell {padding:10px;}
+}
+@media(max-height:580px), (max-width:370px) {
+    .chat-crest small {display:none;}
+    .chat-history {padding:6px 2px;}
+    .chat-history .chat-avatar {width:32px; height:32px;}
+    .composer .send {min-width:64px;}
+}
+@media(max-height:520px) {
+    .live-table .chat-column[open]:not(:modal) {height:90dvh;}
+    .chat-shell {padding:5px 9px;}
+    .composer {margin-top:3px; gap:2px;}
+    .composer textarea:focus {height:5em;}
+}
+@media(max-height:400px) {
+    .chat-heading {padding:0;}
+}
+@media(prefers-reduced-motion:no-preference) {
+    .live-table .chat-column[open]:not(:modal) {animation:slide-glass .24s ease-out;}
+    .composer textarea {transition:height .21s ease-out;}
+    @keyframes slide-glass {from {opacity:.4; transform:translateX(6px);}}
+}

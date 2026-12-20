@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { playerAvatarHref, cardBack, seatStates } from '../data/game-art';
+    import { playerAvatarHref, vacantSeat, cardBack, seatStates } from '../data/game-art';
     import { roles, type RoleId } from '../data/catalog';
     import type { Member, Pair, Participant } from '../protocol/messages';
     import type { Session } from './session.svelte';
@@ -42,12 +42,21 @@
         void session.perform(op+'/'+target_id,(c,progress)=>session.roomWrite(c,op,{target_id},progress));
     }
 </script>
-<article class="seat" class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+<article class="seat" class:own={self} class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+    {#if number!==null}
+        <span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>
+        <svg class="silver-cut" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 300 120" fill="currentColor">
+            <path opacity=".42" d="M0 23 85 1 67 7 114 118 86 93 31 120 44 109 16 105 33 94Z"/>
+            <path opacity=".66" d="M3 31 12 14 67 7ZM26 100 103 81 54 102 32 115 45 102Z"/>
+            <path d="M39 12 138 0 87 9 101 54 69 11ZM244 110 300 82 272 104Z"/>
+        </svg>
+    {/if}
     {#if announcement && number!==null && announcement.seats.includes(number)}
         {#key announcement}<span aria-hidden="true" class="judge-mark" data-motion={announcement.motion}
             class:receiver={announcement.motion==='transfer' && announcement.seats[1]===number}></span>{/key}
     {/if}
-    <div class="seat-head"><b>{number===null ? '观战' : String(number).padStart(2,'0')+' 席'}</b>
+    <div class="seat-head"><b>{#if number===null}观战{:else}<em>{String(number).padStart(2,'0')}</em>席{/if}</b>
+        {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label="警长" title="警长" role="img">✧</span>{/if}
         {#if mark}
             <span class="seat-mark" role="img" aria-label={'我的标记：'+mark.label} title={'我的标记：'+mark.label}><IdentityStamp {mark} compact/></span>
         {/if}
@@ -74,7 +83,14 @@
                 </div>
             </div>
         {/if}</div>
-    <div class="seat-body">{#if !member && !player}<GameGlyph name="empty" size={25}/>{:else}<svg class="animal" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>{/if}
+    <div class="seat-body">
+        <span class:image-splinter={number!==null} aria-hidden="true">
+            {#if !member && !player}
+                <svg class="join" viewBox="0 0 64 64"><use href={vacantSeat}/></svg>
+            {:else}
+                <svg class="animal" viewBox="0 0 64 64"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>
+            {/if}
+        </span>
         <div class="seat-person"><strong>{name}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/>{number===null && member?.online ? '观战中' : seatStates[seatState]}{self ? ' 我' : ''}{member && !member.online && seatState!=='offline' ? ' 离线' : ''}</small>{/if}</div></div>
     {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/>{roles[face as RoleId].name}
         {:else if wolfLabel}<GameGlyph name="wolf_attack" size={15}/>{wolfLabel}

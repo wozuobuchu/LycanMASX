@@ -2,19 +2,19 @@
     let { name }: { name: 'help' | 'guide' | 'ai' | 'forward' | 'back' | 'close' | 'replay' } = $props();
 </script>
 
-<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+    stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" focusable="false">
     {#if name === 'help'}
-        <circle cx="12" cy="12" r="9" />
+        <path d="M3 8l5-5h13v13l-5 5H3Z"/>
         <path d="M9.5 9a2.5 2.5 0 0 1 5 .2c0 2-2.5 2.1-2.5 4.3m0 3h.01" />
     {:else if name === 'guide'}
-        <path d="M4 5.5q4.5-1.5 8 1 3.5-2.5 8-1v13q-4.5-1.5-8 1-3.5-2.5-8-1Zm8 1v13" />
+        <path d="M2 6l10 3 10-3v13l-10 2-10-2Zm10 3v12M5 3l7 2 7-2" />
     {:else if name === 'ai'}
-        <path d="M12 2.5C13 8 15 11 21.5 12 15 13 13 16 12 21.5 11 16 9 13 2.5 12 9 11 11 8 12 2.5Z" />
+        <path d="M12 2L16 9 22 12 16 15 12 22 8 15 2 12 8 9ZM4 4l2 2m12 12 2 2M12 10v4"/>
     {:else if name === 'replay'}
-        <path d="M3.5 5.5V11H9m-5.2-.3a8.3 8.3 0 1 1 1.5 6.3M12 7v5l3 2" />
+        <path d="M3 5v6h6M3 11l5-8h9l5 9-5 9H8l-3-5m7-9v5l3 2"/>
     {:else if name === 'close'}
-        <path d="m6 6 12 12M18 6 6 18" />
+        <path d="M4 12h16" stroke-width="3" transform="skewX(-20) translate(4 0)"/>
     {:else}
         <path d="M4 12h16m-6-6 6 6-6 6" transform={name === 'back' ? 'rotate(180 12 12)' : undefined} />
     {/if}

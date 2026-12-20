@@ -100,6 +100,13 @@ if(NOT DEFINED ENV{VCPKG_BINARY_SOURCES})
 endif()
 
 if(CMAKE_HOST_WIN32)
+    # MSVC can fail with D8050 when vcpkg builds use the inherited Windows temp directory.
+    set(install_temp "${dependencies_root}/tmp")
+    file(MAKE_DIRECTORY "${install_temp}")
+    cmake_path(NATIVE_PATH install_temp native_temp)
+    set(ENV{TEMP} "${native_temp}")
+    set(ENV{TMP} "${native_temp}")
+
     set(vcpkg_executable "${vcpkg_root}/vcpkg.exe")
     run_checked(cmd /d /c call "${vcpkg_root}/bootstrap-vcpkg.bat" -disableMetrics)
 else()
@@ -110,6 +117,10 @@ endif()
 include("${project_root}/cmake/drogon-overlay.cmake")
 set(drogon_port "${dependencies_root}/drogon-ports/${latest_revision}/drogon")
 prepare_drogon_overlay("${vcpkg_root}/ports/drogon" "${drogon_port}" "${drogon_repository}" "${drogon_commit}")
+
+# Only report a package if vcpkg generated a failure report during this install.
+set(install_report "${dependencies_root}/installed/vcpkg/issue_body.md")
+file(REMOVE "${install_report}")
 message(STATUS "Installing manifest dependencies for ${TRIPLET} with Drogon at ${drogon_commit}")
 execute_process(COMMAND "${vcpkg_executable}" install "--triplet=${TRIPLET}"
     "--overlay-ports=${drogon_port}"
@@ -119,7 +130,12 @@ execute_process(COMMAND "${vcpkg_executable}" install "--triplet=${TRIPLET}"
     "--x-packages-root=${dependencies_root}/packages"
     RESULT_VARIABLE install_result)
 if(NOT install_result STREQUAL "0")
-    message(FATAL_ERROR "vcpkg install failed (${install_result}) with Drogon at ${drogon_commit}.")
+    set(details "See the vcpkg output above and logs under\n  ${dependencies_root}/buildtrees/")
+    if(EXISTS "${install_report}")
+        file(STRINGS "${install_report}" failed_package REGEX "^Package: " LIMIT_COUNT 1 LIMIT_INPUT 1024)
+        set(details "${failed_package}\nFailure report\n  ${install_report}")
+    endif()
+    message(FATAL_ERROR "vcpkg install failed (${install_result}) for ${TRIPLET}.\n${details}")
 endif()
 
 file(SHA256 "${project_root}/vcpkg.json" current_manifest_hash)

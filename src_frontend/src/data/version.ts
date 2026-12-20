@@ -1,1 +1,1 @@
-export const FRONTEND_VERSION = 'alpha-0.0.4';
+export const FRONTEND_VERSION = 'alpha-1.0.1';

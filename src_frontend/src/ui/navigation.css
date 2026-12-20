@@ -1,0 +1,94 @@
+/* Keep the glass and its lower glint inside the height shared with the table and cover. */
+.masthead {
+    --ink:var(--on-canvas);
+    background:
+        linear-gradient(100deg,#b8edf833,transparent 24%,#d7ffff57 52%,transparent 69%,#c7ecf533) bottom / 100% 1px no-repeat,
+        linear-gradient(118deg,transparent 45%,#cbf5ff0c 45.1%,transparent 58% 81%,#d5f7ff0e 81.1%,transparent 92%),
+        linear-gradient(#bde8f20b,#0b263215);
+    backdrop-filter:blur(4px) saturate(112%);
+    text-shadow:0 0 2px #06202ad9,0 1px 6px #092435b3;
+}
+.header-inner {
+    display:flex; align-items:center; min-height:var(--header-height); gap:40px;
+    margin-inline:var(--gutter);
+}
+.brand {
+    display:inline-flex; align-items:center; gap:10px; min-height:44px; white-space:nowrap;
+    font:700 24px/1 var(--title-font); letter-spacing:.1em;
+}
+.brand img {filter:drop-shadow(0 2px 4px #0c232c59);}
+.brand:hover {color:var(--accent);}
+.main-nav {
+    flex:1; max-width:312px; min-height:min(48px,calc(var(--header-height) - 10px));
+    font-size:15px; letter-spacing:.1em;
+}
+.main-nav a,.guide-nav a {flex:1; min-width:44px;}
+.guide-nav {flex:none; margin:6px clamp(12px,2vw,20px) 0; font-size:14px;}
+.client-version {
+    margin-left:auto; padding:7px 12px 7px 26px; white-space:nowrap;
+    font:500 12px/1 var(--latin); font-variant-numeric:tabular-nums; letter-spacing:.14em;
+    background:linear-gradient(115deg,transparent 11px,#c7edee8c 11px 12px,#c7ebf015 12px,transparent);
+}
+@media (width < 900px) {
+    .client-version {display:none;}
+}
+@media (max-width:700px) {
+    .header-inner {gap:20px; padding-left:42px;}
+    .brand {font-size:22px; gap:6px;}
+    .brand img {width:28px; height:28px;}
+    .main-nav {max-width:240px; font-size:14px; letter-spacing:0;}
+}
+@media (max-width:520px) {
+    .header-inner {justify-content:space-between; padding-left:38px; gap:4px;}
+    .brand {font-size:18px; gap:4px;}
+    .main-nav {max-width:204px;}
+}
+
+/* Keep the frame inside the hit area, even in horizontally scrolling strips.
+   Reverse the corner contrast on the dark header and let the artwork show through. */
+.framed-tabs,.turn-controls.signup {
+    display:flex;
+    --tab-rest:#193f5011; --tab-hover:#e6ffff38;
+    --tab-face:linear-gradient(112deg,#d1eeed57,#d1eeed87 70%,#d9ffff4c);
+    --tab-corners:linear-gradient(145deg,#386473,var(--accent) 60%,#327788);
+}
+.main-nav {
+    --tab-rest:#081d2d30; --tab-hover:#081d2d50;
+    --tab-face:linear-gradient(112deg,#d1eeed12,#b2ebfa28 70%,#d9ffff18);
+    --tab-corners:linear-gradient(145deg,#c3dfdf,#ecffff 60%,#bbdddd);
+}
+.framed-tabs > :is(a,button) {
+    position:relative; isolation:isolate; display:inline-flex; align-items:center; justify-content:center;
+    min-height:44px; gap:6px; border:0; background:transparent;
+    color:var(--muted); font-weight:600; white-space:nowrap;
+}
+.framed-tabs > ::before,.framed-tabs > ::after {
+    content:""; position:absolute; z-index:-1; pointer-events:none;
+}
+.framed-tabs > ::before {inset:2px 0; background:var(--tab-rest);}
+.main-nav > a {color:var(--ink);}
+.framed-tabs > ::after, .turn-controls.signup > [aria-pressed=true]::after {
+    --corner:linear-gradient(#000 0 0);
+    inset:0; border:2px solid var(--accent); border-image:var(--tab-corners) 1;
+    mask:var(--corner) top left,var(--corner) top right,var(--corner) bottom left,var(--corner) bottom right;
+    mask-size:7px 7px; mask-repeat:no-repeat;
+    opacity:0;
+}
+@media (hover:hover) {
+    .framed-tabs > :where(a,button:enabled):hover::before {background:var(--tab-hover);}
+}
+.framed-tabs > :is([aria-current=page],[aria-selected=true],[aria-pressed=true]) {
+    color:var(--ink);
+    &::before {
+        background:radial-gradient(ellipse 46% 28% at 50% 112%,#92edf359,transparent),var(--tab-face);
+        box-shadow:inset 0 0 0 1px #cff5f319;
+    }
+    &::after {opacity:1;}
+    @media (forced-colors:active) {
+        &::before {border:2px solid Highlight;}
+    }
+}
+.framed-tabs > :focus-visible {outline:2px solid currentColor; outline-offset:-5px;}
+@media (prefers-reduced-motion:no-preference) {
+    .framed-tabs > ::after {transition:opacity .16s;}
+}

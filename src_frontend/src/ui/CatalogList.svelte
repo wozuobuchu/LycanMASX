@@ -2,19 +2,21 @@
     import { flushSync, type Snippet } from 'svelte';
     import DetailDialog from './DetailDialog.svelte';
 
-    let { keys, nameOf, kind, thumbnail, summary, children }: {
+    let { keys, nameOf, kind, thumbnail, summary, children, openEntry }: {
         keys: readonly Key[];
         nameOf: (key: Key) => string;
         kind: 'role' | 'template' | 'help';
         thumbnail?: Snippet<[Key]>;
         summary?: Snippet<[Key]>;
-        children: Snippet<[Key]>;
+        children?: Snippet<[Key]>;
+        openEntry?: (key: Key, button: HTMLButtonElement) => void;
     } = $props();
     const labels = { role: '角色', template: '模板', help: '帮助' };
     let selected = $state<Key>();
     let detail = $state<DetailDialog>();
 
     function open(key: Key, button: HTMLButtonElement) {
+        if (openEntry) return openEntry(key,button);
         flushSync(() => { selected = key; });
         detail?.open(button);
     }
@@ -34,7 +36,7 @@
 </ul>
 {#if selected !== undefined}
     <DetailDialog bind:this={detail} {kind} title={nameOf(selected)} onclose={() => selected = undefined}>
-        {@render children(selected)}
+        {@render children?.(selected)}
     </DetailDialog>
 {/if}
 
@@ -45,6 +47,8 @@
         gap: 12px; min-height: 56px; padding: 14px 8px; border-radius: var(--control-radius);
     }
     .catalog-row.role-card { grid-template-columns: clamp(48px, 6vw, 64px) minmax(0, 1fr) auto; align-items: start; }
+    .role-card {background:var(--glass);}
+    .role-card:hover {box-shadow:inset 2px 0 var(--accent);}
     .row-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .role-card .row-copy { display: block; }
     .catalog-row + .catalog-row::before {

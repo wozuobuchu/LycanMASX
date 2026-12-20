@@ -112,7 +112,16 @@ try {
         $instance = Get-Process -Id $saved.id -ErrorAction SilentlyContinue
         # Pin the process handle before comparing its birth time or sending a signal.
         if ($instance -and $instance.Handle -and $instance.StartTime.ToUniversalTime().Ticks.ToString() -eq $saved.started -and $instance.Path -eq $saved.path) {
-            if ($Action -eq 'run') { [IO.File]::WriteAllText($ResultFile, "Already running: $url (PID $($instance.Id))"); return }
+            if ($Action -eq 'run') {
+                if (-not $backend) {
+                    & (Find-FrontendNode) (Join-Path $ProjectRoot 'scripts/dev-service.mjs') --check
+                    if ($LASTEXITCODE -notin 0, 20) { throw 'Frontend probe could not run. The existing service has been left running.' }
+                }
+                if ($backend -or $LASTEXITCODE -eq 0) {
+                    [IO.File]::WriteAllText($ResultFile, "Already running: $url (PID $($instance.Id))")
+                    return
+                }
+            }
             Stop-OwnedService $instance
         }
         Remove-Item -LiteralPath $record
@@ -133,13 +142,18 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'node_modules/vite/bin/vite.js') -PathType Leaf)) { throw 'Run scripts/download-env.ps1 first.' }
         $launch.FilePath = Find-FrontendNode
         $env:Path = (Split-Path -Parent $launch.FilePath) + ';' + $env:Path
-        $launch.ArgumentList = 'node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort'
+        $launch.ArgumentList = 'scripts/dev-service.mjs'
     }
     if (Test-Listener $port) { throw "Port $port is already in use by another instance." }
     if ($backend) {
         $instance = Start-Process @launch
     } else {
-        # Keep Vite off the caller's keyboard and running after stdin reaches EOF.
+        foreach ($stream in 'stdout','stderr') {
+            $log = Join-Path $runtime "$stream.log"
+            if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination "$log.previous" -Force }
+        }
+        $launch.Remove('RedirectStandardOutput')
+        $launch.Remove('RedirectStandardError')
         $launch.RedirectStandardInput = Join-Path $runtime 'stdin.empty'
         [IO.File]::WriteAllBytes($launch.RedirectStandardInput, [byte[]]@())
         $previousCI = $env:CI
@@ -157,7 +171,14 @@ try {
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             if ($instance.HasExited) { throw "Startup failed (exit $($instance.ExitCode)). See $runtime." }
-            if (Test-Listener $port) { [IO.File]::WriteAllText($ResultFile, "Running: $url (PID $($instance.Id))"); return }
+            if (Test-Listener $port) {
+                if (-not $backend) {
+                    & $launch.FilePath (Join-Path $ProjectRoot 'scripts/dev-service.mjs') --check
+                    if ($LASTEXITCODE -ne 0) { throw "Frontend not responding. See $runtime/health.log." }
+                }
+                [IO.File]::WriteAllText($ResultFile, "Running: $url (PID $($instance.Id))")
+                return
+            }
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $deadline)
         throw "Startup timed out. See $runtime."

@@ -43,6 +43,9 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     assert.ok(await host.getByRole('checkbox',{name:'全选'}).isChecked());
     await botRow(host,9).getByRole('status').filter({hasText:'观战'}).waitFor();
     await botRow(host,9).getByRole('checkbox').uncheck();
+    const selectAll=host.getByRole('checkbox',{name:'全选'});
+    assert.equal(await selectAll.evaluate(el=>el.indeterminate && getComputedStyle(el,'::before').content!=='none'),true);
+    assert.equal(await botRow(host,9).getByRole('checkbox').evaluate(el=>getComputedStyle(el).appearance),'none');
     const first=await openSeat(host,1);
     await first.getByLabel('游玩席位').selectOption('4');await button(first,'移到游玩席').click();
     await first.getByRole('status').filter({hasText:'4 号席'}).waitFor();
@@ -51,6 +54,11 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
         await botRow(host,n+1).getByRole('status').filter({hasText:new RegExp(seat+' 号席.*已准备')}).waitFor();
     }
     assert.equal(await first.getByRole('status').innerText(),'4 号席 已准备');
+    const statusBox=await first.getByRole('status').boundingBox();
+    const toggleBox=await button(first,'管理 AI-1').boundingBox();
+    assert.ok(toggleBox.width>=44 && toggleBox.height>=44);
+    assert.ok(statusBox.x+statusBox.width<=toggleBox.x || statusBox.y>=toggleBox.y+toggleBox.height,
+        'seat controls must not cover the ready status');
     assert.equal(await first.locator('.description small').textContent(),'qwen3.8-flash 思考 关');
     const tableSeat = host.locator('.seat-body').filter({has:host.getByText('AI-1',{exact:true})});
     assert.match(await tableSeat.locator('.animal use').getAttribute('href'),/#qwen$/);
@@ -90,6 +98,8 @@ for (const width of [320,390,1440]) test('multi-select dispatch preserves seats,
     await button(host,'房间管理').click();await button(host,'离开房间').click();
     await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
     gates.get(7).release.resolve();
+    await host.locator('#tool-rail').waitFor({state:'hidden'});
+    await host.locator('#tool-handle').click();
     await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,8).getByText('已离开原房间，未继续调度').waitFor();
     assert.equal(actions.filter(a=>a==='join_room').length,7);
@@ -197,6 +207,8 @@ test('a bot waits for restored history and permissions on cross-table recovery a
     const observerId=await observer.evaluate(url=>sessionStorage.getItem('lycan:user:'+url),server.url);
     const room=await host.locator('.live-table').getAttribute('data-room');
     let transport;
+    // The observer was opened last. Keep the active host's drawer out of background tab throttling.
+    await other.bringToFront();
     for(const [attempt,decision] of decisions.entries()){
         const reconnect=Promise.withResolvers(), proceed=Promise.withResolvers();
         const sync=Promise.withResolvers(), deliver=Promise.withResolvers();
@@ -356,6 +368,10 @@ test('one browser hosts five isolated AI identities through the management drawe
     assert.ok(inputs.every(v=>v.notes.every(note=>note.text.startsWith(firstDealMarker+v.private.seat))));
     assert.ok(accepted.every(a=>!JSON.stringify(a).includes(firstDealMarker)));
     const previousGame=await host.locator('.live-table').getAttribute('data-game');
+    // Public player messages may have opened the right-hand sheet above the result.
+    if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
+    await host.locator('[data-outcome][open] summary').click();
+    assert.equal(await host.locator('[data-outcome]').evaluate(el=>el.open),false);
     await button(host,'准备').click();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
     await host.getByRole('checkbox',{name:'全选'}).check();

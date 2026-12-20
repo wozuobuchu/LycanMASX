@@ -62,7 +62,7 @@ async function playBoard(host, pages, server, preset) {
                 await new Promise(r => setTimeout(r,20));
             if (document.querySelector('.live-phase')?.dataset.window !== view.id) return 0;
             const poison = document.querySelector('[data-ability="poison"]:enabled');
-            if (poison && poison.getAttribute('aria-expanded')!=='true') { poison.click(); await Promise.resolve(); }
+            if (poison && poison.getAttribute('aria-pressed')!=='true') { poison.click(); await Promise.resolve(); }
             const card=document.querySelector('.turn-card');
             if (!card) return 0;
             const {action,skill}=card.dataset;
@@ -134,6 +134,7 @@ test('every preset and the custom collaboration deck finish and redeal through t
         assert.ok(evidence.casts>0,'At least one browser action was submitted');
         await seatAndReady(pages,count);
         assert.ok(await host.locator('[data-outcome]').evaluate(el => el.open));
+        await host.locator('[data-outcome][open] summary').click();
         await button(host,'开始发牌').click();
         await host.waitForFunction(id=>document.querySelector('.live-table')?.dataset.running==='true' &&
             document.querySelector('.live-table').dataset.game!==id,first);

@@ -6,12 +6,12 @@
     import { roleName } from './game-labels';
     import DetailDialog from './DetailDialog.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
-    import RoleDetail from './RoleDetail.svelte';
+    import CharacterGallery from './guide/CharacterGallery.svelte';
 
     let {deck, lock}: {deck: Record<string, number>; lock?: DeckLock} = $props();
     const lockId = $props.id();
     let viewing = $state<{role: string; copy: number}>();
-    let detail = $state<DetailDialog>();
+    let detail = $state<DetailDialog | CharacterGallery>();
 
     function open(role: string, copy: number, button: HTMLButtonElement) {
         flushSync(() => { viewing = {role, copy}; });
@@ -53,17 +53,22 @@
 </ul>
 {#if viewing}
     {@const {role, copy} = viewing}
-    <DetailDialog bind:this={detail} kind="role" title={roleName(role)} onclose={() => viewing = undefined}>
-        {#snippet controls()}
-            {#if lock && copy < deck[role]}
-                {@const locked = isLocked(role, copy)}
-                <button class="lock-toggle icon-button" type="button" aria-label="锁定这张牌" aria-pressed={locked}
-                    onclick={() => lock?.toggle(role, copy)}>{@render lockIcon(locked)}</button>
-            {/if}
-        {/snippet}
-        {#if Object.hasOwn(roles, role)}<RoleDetail role={role as RoleId} />
-        {:else}<p>暂无该角色的图鉴资料。</p>{/if}
-    </DetailDialog>
+    {#if Object.hasOwn(roles,role)}
+        <CharacterGallery bind:this={detail} start={role as RoleId} onclose={()=>viewing=undefined}>
+            {#snippet card()}
+                <small>配牌　{roleName(role)} · 第 {copy + 1} 张</small>
+                {#if lock && copy < deck[role]}
+                    {@const locked = isLocked(role, copy)}
+                    <button class="lock-toggle" type="button" aria-label="锁定这张牌" aria-pressed={locked}
+                        onclick={() => lock?.toggle(role, copy)}>{@render lockIcon(locked)}{locked ? '解除锁定' : '锁定这张牌'}</button>
+                {/if}
+            {/snippet}
+        </CharacterGallery>
+    {:else}
+        <DetailDialog bind:this={detail} kind="role" title={roleName(role)} onclose={() => viewing = undefined}>
+            <p>暂无该角色的图鉴资料。</p>
+        </DetailDialog>
+    {/if}
 {/if}
 
 <style>
@@ -78,12 +83,14 @@
     .deck-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .card-face { position: relative; display: block; border-radius: var(--control-radius); }
     @media (hover: hover) {
-        .deck-card:hover .card-face { box-shadow: 0 4px 10px rgb(48 41 35 / .24); }
+        .deck-card:hover .card-face { box-shadow: 0 4px 10px #70ecff44; }
     }
     @media (hover: hover) and (prefers-reduced-motion: no-preference) {
         .card-face { transition: transform 140ms ease-out, box-shadow 140ms ease-out; }
         .deck-card:hover .card-face { transform: translateY(-3px); }
     }
-    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 2px; border-radius: 5px; color: #fff7df; background: #302923; pointer-events: none; }
-    button.lock-toggle[aria-pressed="true"] { color: #fff7df; background: var(--plum); border-color: var(--plum); }
+    .card-lock { position: absolute; top: 3px; right: 3px; display: grid; padding: 4px; clip-path:var(--cut); color:#081322; background:#cee9eb; pointer-events: none; }
+    button.lock-toggle {flex:none;display:flex;align-items:center;gap:8px;background:var(--control);min-height:44px;
+        border:1px solid var(--control-line);color:var(--ink);padding:6px 14px;}
+    button.lock-toggle[aria-pressed="true"] { color:var(--on-silver); background:var(--silver); border-color:var(--accent); }
 </style>

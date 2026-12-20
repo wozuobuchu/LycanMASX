@@ -1,47 +1,84 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
     import mark from '../../assets/mark.svg?no-inline';
+    import MirrorScene from './effects/MirrorScene.svelte';
+    import Cover from './cover/Cover.svelte';
     import Login from './Login.svelte';
     import Directory from './Lobby.svelte';
     import { Session } from './session.svelte';
+    import { FRONTEND_VERSION } from '../data/version';
     import { storedIdentity } from '../protocol/servers';
+    import Notice from './Notice.svelte';
     import SidePanel from './SidePanel.svelte';
     import Icon from './Icon.svelte';
     import { panels, readRoute, routeHref, views, type Panel, type View } from './route';
     import './app.css';
+    import './navigation.css';
 
     let route = $state(readRoute(location.hash));
     const navigation: View[] = ['lobby', 'table', 'replay'];
     const tools: Panel[] = ['help', 'guide', 'ai'];
+    let entered = $state(false);
     const session = new Session(view => {
+        entered = true;
         location.hash = view === 'table' && route.view !== 'table' ? routeHref('table', undefined, undefined) : viewHref(view);
     });
+    const auth = $derived(!session.online && route.view !== 'replay');
+    const onCover = $derived(auth && route.view === 'login' && !entered);
+    async function showLogin(open: boolean) {
+        entered = open;
+        if (!open && route.view !== 'login') {
+            // A hashchange runs after tick(), so render the cover before restoring focus.
+            route.view = 'login';
+            location.hash = viewHref('login');
+        }
+        await tick();
+        document.querySelector<HTMLElement>(open ? '.login-card select' : '#enter-game')?.focus({preventScroll:true});
+    }
     const needsRoom = $derived(route.view === 'table' && session.bound === null && !session.connecting && !session.pendingRoom);
     const activeView = $derived(needsRoom && session.online ? 'lobby' : route.view);
     const roomTools = $derived(session.online && session.bound !== null && route.view !== 'replay');
     let dock: HTMLDivElement;
     let hovered = $state(false), pinned = $state(false);
     let restoreFocus = true;
-    const toolsVisible = $derived(!roomTools || hovered || pinned || !!route.panel);
-    $effect(() => {
-        if (!roomTools) { hovered = false; pinned = false; }
-    });
+    const toolsVisible = $derived(hovered || pinned || !!route.panel);
 
-    function collapse(focus = true) {
+    let previewTimer: number | undefined;
+    function cancelPreview() {
+        window.clearTimeout(previewTimer);
+        previewTimer = undefined;
+    }
+    async function openTools() {
+        cancelPreview();
+        pinned = true;
+        await tick();
+        document.getElementById('tool-help')?.focus({preventScroll:true});
+    }
+    async function collapse(focus = true) {
+        cancelPreview();
         hovered = pinned = false;
         if (route.panel) {
             restoreFocus = focus;
             closePanel();
-        } else if (focus) document.getElementById('tool-handle')?.focus({preventScroll:true});
+        } else if (focus) {
+            await tick();
+            document.getElementById('tool-handle')?.focus({preventScroll:true});
+        }
     }
     function outside(event: PointerEvent) {
-        if (roomTools && toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
+        cancelPreview();
+        if (event.target instanceof Element && event.target.closest(".main-nav")) return;
+        if (toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
     }
-    function trackMouse(event: PointerEvent) {
-        if (!roomTools || event.pointerType !== 'mouse') return;
-        const inside = dock.contains(event.target as Node);
-        if (inside && !(event.relatedTarget instanceof Node && dock.contains(event.relatedTarget))) hovered = true;
-        else if (!inside) hovered = false;
+    function leaveDock() {
+        cancelPreview();
+        hovered = false;
+    }
+    function preview(event: PointerEvent) {
+        if (event.pointerType === 'mouse' && !toolsVisible && previewTimer === undefined && !event.buttons && innerWidth > 700) {
+            // Give a click on the handle time to finish before replacing its hit area.
+            previewTimer = window.setTimeout(() => { hovered = true; }, 240);
+        }
     }
     onMount(() => {
         const update = async () => {
@@ -56,14 +93,20 @@
             if (previous && !route.panel) {
                 hovered = pinned = false;
                 await tick();
-                if (restoreFocus) document.getElementById(roomTools ? 'tool-handle' : 'tool-' + previous)?.focus({ preventScroll: true });
+                if (restoreFocus) document.getElementById('tool-handle')?.focus({ preventScroll: true });
                 restoreFocus = true;
             }
         };
         window.addEventListener('hashchange', update);
         const endpoint = sessionStorage.getItem('lycan:server');
-        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) void session.login(endpoint);
-        return () => { session.reset(); window.removeEventListener('hashchange', update); };
+        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) {
+            entered = true;
+            void session.login(endpoint);
+        }
+        const visibility = () => document.documentElement.style.setProperty('--motion-state', document.hidden ? 'paused' : 'running');
+        visibility();
+        document.addEventListener('visibilitychange', visibility);
+        return () => { cancelPreview(); document.removeEventListener('visibilitychange', visibility); session.reset(); window.removeEventListener('hashchange', update); };
     });
     function viewHref(view: View) {
         return routeHref(view, route.panel, route.section);
@@ -73,8 +116,9 @@
     }
 </script>
 
-<svelte:window onpointerdown={outside} onpointerover={trackMouse} onkeydown={(event) => {
-    if (event.key === 'Escape' && (route.panel || (roomTools && toolsVisible)) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
+<svelte:window onpointerdown={outside} onblur={leaveDock} onkeydown={(event) => {
+    cancelPreview();
+    if (event.key === 'Escape' && (route.panel || toolsVisible) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
         event.preventDefault();
         collapse();
     }
@@ -86,42 +130,74 @@
         <div id="role-emblem-sheet" hidden aria-hidden="true">{@html sheet.default}</div>
     {/await}
 {/if}
+{#if auth}
+    <div class="auth-bg"><MirrorScene entering={!onCover} covered={!!route.panel}/></div>
+{:else}
+    {#await import('./scenes/PrismBackdrop.svelte') then scene}
+        <scene.default day={session.pair?.room.current_game?.day} night={session.pair?.room.current_game?.night} subtle={activeView !== 'table'} covered={!!route.panel}/>
+    {:catch}
+        <!-- Keep the solid backdrop when the decorative chunk is offline. -->
+    {/await}
+{/if}
 <header class="masthead">
     <div class="header-inner">
         <a class="brand" href={viewHref(session.online ? 'lobby' : 'login')} aria-label={session.online ? '狼人杀 大厅' : '狼人杀 登录'}><img src={mark} alt="" width="36" height="36" />狼人杀</a>
-        <nav class="main-nav" aria-label="主导航">
+        <nav class="main-nav framed-tabs" aria-label="主导航">
             {#each navigation as item}
                 <a href={viewHref(item)} aria-current={activeView === item ? 'page' : undefined}>{views[item]}</a>
             {/each}
         </nav>
+        <small class="client-version">{FRONTEND_VERSION}</small>
     </div>
 </header>
-<main class="shell" class:at-table={activeView === 'table'}>
-    {#if session.notice}<div class="game-notice" role="status">{session.notice}</div>{/if}
-    {#if session.managementStatus}<div class="game-notice" role="status">{session.managementStatus}</div>{/if}
-    {#if session.pendingRoom}<p role="status">正在恢复房间</p>{/if}
-    {#if session.gap}<p class="game-notice">本机录像有缺口</p>{/if}
-    {#if session.recoveryError}<p class="game-notice">历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></p>{/if}
-    {#if needsRoom}
-        <p class="game-notice" role="status">请先在大厅创建或加入房间，再进入牌桌。</p>
-    {/if}
+<main class="shell" class:cover-page={auth} class:at-table={activeView === 'table'}>
+    <div class="notice-stack">
+        {#if !onCover && session.notice}<Notice onclose={()=>session.notice=''}>{session.notice}</Notice>{/if}
+        {#if session.managementStatus}{#key session.managementStatus}<Notice>{session.managementStatus}</Notice>{/key}{/if}
+        {#if session.gap}<Notice>本机录像有缺口</Notice>{/if}
+        {#if session.recoveryError}<Notice>历史补取未完成 <button onclick={() => session.client?.recover()}>重新补取</button></Notice>{/if}
+        {#if needsRoom}<Notice>请先在大厅创建或加入房间，再进入牌桌。</Notice>{/if}
+    </div>
+    {#if session.pendingRoom}<p class="loading" role="status">正在恢复房间</p>{/if}
     {#if route.view === 'replay'}
-        {#await import('./Replay.svelte') then mod}<mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />{/await}
+        {#await import('./Replay.svelte')}
+            <p role="status" class="loading">正在加载复盘…</p>
+        {:then mod}
+            <mod.default inRoom={session.bound !== null} backHref={viewHref(session.bound !== null ? 'table' : 'lobby')} />
+        {:catch}
+            <p class="game-notice" role="alert">复盘页面加载失败，请刷新重试。</p>
+        {/await}
     {:else if !session.online}
-        <Login {session}/>
+        <Cover active={onCover} enter={() => showLogin(true)}/>
+        {#if !onCover}
+            <Login {session} back={() => showLogin(false)}/>
+        {/if}
     {:else if session.bound !== null}
         {#if session.pair}
-            {#await import('./GameTable.svelte') then mod}{#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}{/await}
-        {:else}<p>已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
+            {#await import('./GameTable.svelte')}
+                <p role="status" class="loading">正在加载牌桌…</p>
+            {:then mod}
+                {#key session.endpoint + '/' + session.bound}<mod.default {session} pair={session.pair} />{/key}
+            {:catch}
+                <p class="game-notice" role="alert">牌桌加载失败，请刷新重试。</p>
+            {/await}
+        {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
-<div bind:this={dock} class:room-dock={roomTools}>
-{#if roomTools}
-    <button id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
-        onclick={()=>{if (pinned || route.panel) collapse(); else pinned=true;}}></button>
-{/if}
+<div role="group" bind:this={dock} class="room-dock" class:in-room={roomTools} onpointerleave={leaveDock}>
+    <button class="edge-tab" id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
+        hidden={toolsVisible} onpointermove={preview} onclick={openTools}>
+        <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor">
+            <path d="M14 1 26 13 14 27 2 13Z M2 13 14 9 26 13 14 18Z M14 1V9M14 18V27"/>
+            <path fill="currentColor" d="M14 11 20 13 14 16 8 13Z"/>
+        </svg>
+        工具
+    </button>
 <nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
-    onfocusin={()=>{if (roomTools) pinned=true;}}>
+    onfocusin={()=>{pinned=true;}}>
+    <button class="tool-fold" aria-label="收起工具" aria-controls="tool-rail" onclick={()=>collapse()}>
+        <Icon name="back"/><span>收起</span>
+    </button>
     {#each tools as panel}
         <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}

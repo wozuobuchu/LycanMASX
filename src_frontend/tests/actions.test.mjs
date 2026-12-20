@@ -4,6 +4,56 @@ import { ActionQueue, allowed, chatText } from '../src/protocol/actions.ts';
 import { Connection } from '../src/protocol/connection.ts';
 import { GameError } from '../src/protocol/messages.ts';
 import { roomResult } from '../src/protocol/room-result.ts';
+import { ChatAttention, pendingChoices } from '../src/ui/chat-attention.ts';
+
+test('chat skips initial, replayed, judge and own lines, and only opens for a new peer', () => {
+    const policy=new ChatAttention();
+    const main=[], sync=()=>policy.update({main},{},'1',[]);
+    const push=(id,live=true,kind='chat',sender='2')=>main.push({id,live,kind,m:{sender}});
+    push('1'); assert.equal(sync(),undefined);
+    push('2',false); push('3',true,'judge'); push('4',true,'chat','1');
+    assert.equal(sync(),undefined);
+    push('5');assert.deepEqual(sync(),{fold:false,channel:'main'});
+    assert.equal(sync(),undefined);
+});
+
+test('a prompt folds once, preserves voluntary reading and releases deferred messages only if unread and authorized', () => {
+    for(const state of ['read','unread','lost']){
+        const policy=new ChatAttention();
+        const groups={faction:[]}, seen={};
+        const sync=(tasks=[])=>policy.update(groups,seen,'1',tasks);
+        sync();
+        assert.deepEqual(sync(['a','b']),{fold:true});
+        groups.faction.push({id:'5',live:true,kind:'chat',m:{sender:'2'}});
+        assert.equal(sync(['a','b']),undefined);
+        assert.equal(sync(['b']),undefined);
+        if(state==='read')seen.faction='5';
+        if(state==='lost')delete groups.faction;
+        assert.deepEqual(sync(),state==='unread'?{fold:false,channel:'faction'}:undefined);
+        assert.equal(sync(),undefined);
+    }
+});
+
+test('speech, optional interruptions and answered decisions do not preempt chat',()=>{
+    const offers=[{action:'end_speech'},{action:'use_skill',skill:'self_destruct'},
+        {action:'sheriff_candidacy',standing:[false]},{action:'vote'},
+        {action:'decision',decision_id:'3'},{action:'decision',decision_id:'4'}];
+    assert.deepEqual(pendingChoices(offers,[{action:'vote'},{action:'decision',decision_id:'3'}],'5'),['5:decision/4']);
+    const duel={action:'use_skill',skill:'duel',skill_instance_id:'17'};
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',offers[0]),[]);
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',duel),['6:use_skill/17']);
+});
+
+test('private channel access changes do not replay old live chat or reveal a deferred line',()=>{
+    const policy=new ChatAttention();
+    const faction=[{id:'private/3',live:true,kind:'chat',m:{sender:'2'}}];
+    policy.update({faction},{},'1',[]);
+    assert.equal(policy.update({},{},'1',[],['private/3','private/4']),undefined);
+    faction.push({...faction[0],id:'private/4'});
+    assert.equal(policy.update({faction},{},'1',[]),undefined);
+    faction.push({...faction[0],id:'private/5'});
+    assert.deepEqual(policy.update({faction},{},'1',[]),{fold:false,channel:'faction'});
+});
 
 test('seat queue serializes chat and ballot, reconciles before a bounded retry, and rejects withdrawn actions', async () => {
     const vote={action:'vote',candidates:[null,0,1]}, chat={action:'game_chat',channel:'game'};
@@ -615,6 +665,67 @@ test('identical chats need distinct echoes even across an intervening write', as
         assert.equal(await second,!rejected);
         assert.equal(states.at(-1),rejected?'failed':'accepted');
     }
+});
+
+test('human echo reconciliation never retries or counts an earlier identical message twice', async () => {
+    const chat={action:'game_chat',channel:'game'};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true,version:'8',public_seq:'5'},
+        self:{user_id:'1',private_stream_id:'4',actions:[chat],chat:{game:'write'},current_game:{last_sequence:null,submitted:[]}}};
+    const rows=[],states=[];
+    let writes=0, refreshes=0;
+    const client={feed:{pair},settings:{retries:2},request:async()=>{
+        if (++writes===1) return {ok:true};
+        throw new GameError('timeout');
+    },refreshPair:async()=>{
+        if (++refreshes===1) throw new GameError('timeout');
+        return pair;
+    }};
+    const queue=new ActionQueue(client,(_key,state)=>states.push(state),()=>rows);
+    assert.equal(await queue.submit(chat,{text:'同意'}),true);
+    assert.equal(await queue.submit(chat,{text:'同意'}),false);
+    const echo=(seq,fields={})=>({stream:'public',event:{event:'chat',seq,sender:'1',window_id:'3',channel:'game',text:'同意',...fields}});
+    rows.push(echo('5'),echo('6'),echo('6'),echo('7',{sender:'2'}),echo('8',{window_id:'2'}),echo('9',{channel:'faction'}));
+    queue.confirmChatEcho(pair);
+    await new Promise(setImmediate);
+    assert.equal(queue.pendingState,'unknown');
+    assert.deepEqual([writes,refreshes],[2,1]);
+    rows.push(echo('10'));
+    queue.confirmChatEcho({...pair,self:{...pair.self,private_stream_id:'5'}});
+    assert.equal(queue.pendingState,'unknown');
+    queue.confirmChatEcho(pair);
+    assert.equal(queue.hasPending,false);
+    assert.equal(states.at(-1),'accepted');
+    assert.deepEqual([writes,refreshes],[2,1]);
+});
+
+test('a human draft follows its own late echo without holding up verification or sending again', {timeout:3000}, async () => {
+    const chat={action:'game_chat',channel:'faction'};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},
+        self:{user_id:'1',private_stream_id:'4',private_seq:'0',actions:[chat],chat:{faction:'write'},
+            current_game:{last_sequence:null,submitted:[]}}};
+    const rows=[], writes=[];
+    const client={feed:{pair},settings:{retries:0},request:async(_, {data})=>{
+        writes.push(data.text);
+        throw new GameError('timeout');
+    },refreshPair:async()=>{throw new GameError('timeout');}};
+    const queue=new ActionQueue(client,()=>{},()=>rows);
+    const first=queue.submitChat(chat,'查验');
+    await new Promise(setImmediate);
+    assert.equal(queue.pendingState,'unknown');
+    assert.ok(first);
+    assert.equal(queue.submitChat(chat,'下一条'),undefined);
+    await queue.verify();
+    assert.equal(queue.acceptedChatId,undefined);
+    rows.push({stream:'private',event:{event:'chat',seq:'1',sender:'1',window_id:'3',channel:'faction',text:'查验'}});
+    queue.confirmChatEcho(pair);
+    assert.equal(queue.acceptedChatId,first);
+    const second=queue.submitChat(chat,'下一条');
+    assert.ok(second && second!==first);
+    await new Promise(setImmediate);
+    queue.dismiss();
+    assert.equal(queue.acceptedChatId,first);
+    assert.equal(queue.hasPending,false);
+    assert.deepEqual(writes,['查验','下一条']);
 });
 
 test('a consumed targeted decision with no verifiable target releases the next invitation when its ID closes', async () => {

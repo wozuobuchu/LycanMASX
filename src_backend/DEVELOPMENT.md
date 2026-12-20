@@ -19,7 +19,8 @@ Linux 和 macOS 都需要 `pkg-config`、`autoconf`、`automake`、`libtool` 和
 ### 哪些操作会改变依赖
 
 - 显式运行 `download-env` 时，[下载脚本](scripts/download-env.cmake)更新项目自己的 vcpkg，解析一次 Drogon 默认分支的 HEAD，并从本次端口生成指定完整 SHA 的 overlay。其他版本由同一份端口树决定。[清单](vcpkg.json)按组件选择 Boost，另含 curl、Drogon 与 nlohmann-json。
-- 排查版本差异时查看 `build/dependencies/environment.json` 中的 `vcpkgCommit`、`drogonCommit`、triplet 和清单哈希。Drogon 的端口版本号不能定位实际源码。安装失败时检查就绪标记，修复原因后重新运行下载脚本。下载和缓存默认位于 `build/dependencies/`，自定义二进制缓存沿用 `VCPKG_BINARY_SOURCES`。
+- 排查版本差异时查看 `build/dependencies/environment.json` 中的 `vcpkgCommit`、`drogonCommit`、triplet 和清单哈希。Drogon 的端口版本号不能定位实际源码。下载和缓存默认位于 `build/dependencies/`，自定义二进制缓存沿用 `VCPKG_BINARY_SOURCES`。Windows 下，下载脚本仅为本次依赖安装设置 `TEMP` 和 `TMP`，指向 `build/dependencies/tmp/`。
+- 安装失败时，先看 vcpkg 输出的首个错误。如果 vcpkg 生成了失败报告，脚本会提示包名和报告路径 `build/dependencies/installed/vcpkg/issue_body.md`。各包的日志位于 `build/dependencies/buildtrees/<包名>/`。修复后重新运行 `download-env`。
 - 默认 triplet 取系统架构和平台。静态 Windows x64 示例为 `./src_backend/scripts/download-env.ps1 -Triplet x64-windows-static`。Bash 脚本的第一个参数为 triplet。Linux 和 macOS 选择编译器时，下载和构建使用相同的 `CC`、`CXX`。更换编译器或 triplet 后重新准备依赖并使用干净的 `build/release/`。
 - [工具链](cmake/dependencies-toolchain.cmake)关闭 `VCPKG_MANIFEST_INSTALL`。常规构建与测试只读已安装的依赖。新增依赖先改清单，再在 [CMakeLists.txt](CMakeLists.txt) 里用 `find_package` 和导出目标传给相应 target。Drogon 通过 Trantor 传递 OpenSSL。新增源文件也要显式列入目标。
 

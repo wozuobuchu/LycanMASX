@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="100" viewBox="0 0 1000 100">
+  <title>部署与开发</title>
+  <style>
+    @media (max-width: 600px) {
+      .heading { font-size: 46px; letter-spacing: 2px; transform: translateY(11px) }
+      .subtitle { display: none }
+    }
+  </style>
+  <defs>
+    <radialGradient id="sky" cx="805" cy="64" r="405" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 44.8) scale(1 .3)">
+      <stop stop-color="#bcfff6"/><stop offset=".28" stop-color="#64c5c8"/>
+      <stop offset=".65" stop-color="#376d85"/><stop offset="1" stop-color="#162b49"/>
+    </radialGradient>
+    <linearGradient id="ink">
+      <stop stop-color="#17445a"/><stop offset=".22" stop-color="#102d3b"/>
+      <stop offset=".43" stop-color="#142e42"/><stop offset=".7" stop-color="#142e42" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fir" d="M0 0v-12l-15 4 9-9-7 2 9-10-6 2 7-10-5 2 6-9-3 1 5-17 5 17-3-1 6 9-5-2 7 10-6-2 9 10-7-2 9 9-14-4V0Z"/>
+    <path id="star" d="M0-12 1-1 15 0 1 1 0 12-1 1-15 0-1-1Z"/>
+    <path id="spire" d="M-14 0 0-67 14 0ZM-8-27 0-42 8-27 0-16Z" fill-rule="evenodd"/>
+    <linearGradient id="aurora" x2="0" y2="1">
+      <stop stop-color="#93fff4" stop-opacity="0"/><stop offset="1" stop-color="#80fff2"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1000v100H0z"/>
+  <path fill="url(#aurora)" opacity=".59" d="M484-7h539l-87 48q-63-26-165 5t-127-9l128-48-88 46q51 6 143-47L701 7 563 52Z"/>
+  <path fill="url(#aurora)" opacity=".43" d="M685 1h334l-90 35 6-21q-89 33-250 30l112-51Z"/>
+  <g fill="none" stroke="#d6fff6" opacity=".74">
+    <circle cx="795" cy="53" r="40"/><circle cx="795" cy="53" r="46" stroke-dasharray="1 5" stroke-width="2"/>
+    <path d="M645 51 708 16 795 35 881 11 930 39M676 77l32-61 44 84M574 30l71 21 44 39m192-79 32 39"/>
+  </g>
+  <path fill="#4b94a5" d="M507 73 615 39 678 76 744 27 825 77 902 22 933 46 990 15 1000 52V100H507Z"/>
+  <path fill="#c8f7f3" d="m699 61 45-34 46 29-42-21 2 7-12-2-2 8Zm159-7 44-32 31 24-32-16-8 10 1-6Z"/>
+  <path fill="#2c6179" d="m463 100 93-76 105 56 53-24 64 32 45-29 35 10 102-40 40 12v59Z"/>
+  <g fill="#174459">
+    <use href="#spire" transform="translate(645 92) scale(.61)"/><use href="#spire" transform="translate(930 85) scale(.69)"/>
+    <use href="#fir" transform="translate(680 98) scale(.6)"/><use href="#fir" transform="translate(878 94) scale(.7)"/>
+    <path d="M470 20 633 66l43 22 124-5 135-23 65-32v72H470Z"/>
+  </g>
+  <g fill="#0e293c">
+    <path d="M709 100v-21h36V68h29V50q21-29 42 0v12h18v14h33v24Z"/>
+    <path d="m786 44 21-25 9 5-15 23Zm18-25 6-10 16 10-6 10Z"/>
+    <path stroke="#a0f2ed" d="M774 55h42M745 73h89m-22-58 11 6"/>
+    <path fill="#dafef3" d="M786 63v-5h3v5Zm8 0v-5h3v5Zm8 0v-5h3v5Z"/>
+    <path d="M419 100V31l158 32 116 29 57-12 41-1 30-7 71 16 108-32v44Z"/>
+    <use href="#fir" transform="translate(590 87) scale(1.2)"/><use href="#fir" transform="translate(619 85) scale(.7)"/>
+    <use href="#fir" transform="translate(958 86) scale(1.22)"/><use href="#fir" transform="translate(995 97) scale(2.2)"/>
+  </g>
+  <g fill="#f7ffff">
+    <use href="#star" x="645" y="51"/><use href="#star" x="930" y="39"/>
+    <use href="#star" x="708" y="16"/><use href="#star" x="881" y="11"/>
+    <circle cx="688" cy="36" r="2"/><circle cx="857" cy="36" r="2"/>
+  </g>
+  <path fill="url(#ink)" d="M0 0h1000v100H0z"/>
+  <path fill="#bbfff8" opacity=".09" d="M0 0h144L0 40Zm0 58 105 42H0Zm329 42L501 0h83L382 67l59-7Zm152 0L585 0h40Zm380 0L1000 9v91Z"/>
+  <path fill="none" stroke="#cefff6" opacity=".53" d="M321 100 507 0 455 64 631 0M455 64l-41 36m41-36 49 36M875 100l86-52-8-48m8 48 39-11"/>
+  <path fill="#d9ffff" d="M408 100l47-36 124-45-119 48Zm55-55L502 0h5zm413 55 85-52-49 38Z"/>
+  <path fill="#dc4667" d="m453 100 30-24-8 14Zm10-47 88-53h-33Zm69-19 8-7 9-1ZM929 100l32-38-11 23Z"/>
+  <g fill="#eeffff"><use href="#star" x="455" y="64"/><use href="#star" x="961" y="48"/></g>
+  <g transform="translate(56 50)">
+    <circle r="32" fill="none" stroke="#aeece4" stroke-dasharray="1 4" opacity=".8"/>
+    <path fill="none" stroke="#aeece4" d="M0-38 38 0 0 38-38 0ZM-43 0h12M31 0h12"/>
+    <path fill="#dbfffb" d="m-20-1 12-13 4 3L-14 0l10 10-4 4Zm40 1L8-14l-4 4L14 0 4 10l4 4Z"/>
+    <path fill="#ed5771" d="M3-20h5L-3 20h-5Z"/>
+  </g>
+  <text class="heading" x="112" y="55" fill="#f4fbff" font-family="Songti SC,STZhongsong,SimSun,Noto Serif CJK SC,serif" font-size="39" font-weight="bold" letter-spacing="4">部署与开发</text>
+  <g class="subtitle">
+    <text x="114" y="79" fill="#aeece4" font-family="Georgia,serif" font-size="14" letter-spacing="4">DEVELOPMENT</text>
+    <path fill="#aeece4" d="M293 74h81l5-3 5 3-5 3-5-2h-81Z"/>
+  </g>
+  <path d="M6 6H994V94H6Z" fill="none" stroke="#e1faff" stroke-opacity=".28"/>
+  <path fill="none" stroke="#e0f7ff" stroke-width="2" d="M6 18V6h12M982 6h12v12M6 82v12h12m964 0h12V82"/>
+</svg>

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {gameServer} from './game-server.mjs';
 import {LISTEN_COOLDOWN_MS} from '../src/ai/budget.ts';
 import {openReleaseBrowser} from './release-browser.mjs';
-import {button,enter,forwardSocket,player} from './room-browser.mjs';
+import {button,enter,forwardSocket,openChat,player} from './room-browser.mjs';
 import {verifyCampaign} from './election-evidence.mjs';
 import {addSeat,botRow,openSeat,finishBoard,hostedRoom,mockDecisions,mockMove,recordedDecisionMetrics,selectDeal,tab,watchRoom} from './hosted-room.mjs';
 
@@ -676,7 +676,7 @@ test('a failed step preserves speech and recall but blocks notes before a formal
                 assert.match(feedback.steps.find(step=>step.state==='failed').detail,/standing 收到 "非法值".*\[false\]/);
                 return [move(option('sheriff_candidacy'),{standing:false}),move(option('append_note'),{text:'退水后保存'})];
             }
-            if(v.private.seat!==seat && !second){
+            if(v.private.seat!==seat && second===undefined){
                 second=v.private.seat;
                 return [move(option('sheriff_candidacy'),{standing:false}),move(option('speak'),{text:'我发言后退水。'})];
             }
@@ -1031,17 +1031,18 @@ test('a speaker can send multiple messages per batch before its first public ech
     handoff=false;for(const m of nextWindow)socket.send(JSON.stringify(m));
 });
 
-test('queued seats report expiry or see updated candidates when a shared slot opens',{timeout:60000},async t=>{
+test('queued seats report expiry or see updated candidates after a shared key cooldown',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
-    const first=Array.from({length:6},()=>Promise.withResolvers());
-    const gates=Array.from({length:3},()=>Promise.withResolvers());
+    await host.clock.install();
+    const cooldownMs=15000;
+    const first=Promise.withResolvers(), queued=Promise.withResolvers(), release=Promise.withResolvers();
     const permits=Array.from({length:6},()=>Promise.withResolvers());
-    let queuedRoute, queuedHand, expiringRoute, expiringHand, expiringSeatRequested=false, expired=false;
+    let queuedRoute, queuedHand, expiringRoute, expiringHand, limited=false, expiringSeatRequested=false, expired=false;
     const clocks=new Map();
     const updated=Promise.withResolvers(), changedForFirst=Promise.withResolvers(), versions=new Map(), signupVersions=new Map();
     const declarations=[];
-    t.after(()=>[...gates,...permits].forEach(gate=>gate.resolve()));
+    t.after(()=>[release,...permits].forEach(gate=>gate.resolve()));
     await forwardSocket(host,server.url,server.url,undefined,async (m,route)=>{
         if(['room_snapshot','calibration'].includes(m.event)){
             if(!clocks.has(route) || BigInt(m.version)>=BigInt(clocks.get(route).version))clocks.set(route,m);
@@ -1065,13 +1066,20 @@ test('queued seats report expiry or see updated candidates when a shared slot op
             queuedRoute=route; queuedHand=m; updated.resolve();
         }
     });
-    await mockDecisions(context,async view=>{
+    await mockDecisions(context,async (view,route)=>{
         const signup=view.options.find(a=>a.action==='sheriff_candidacy');
         if(!signup)return skipNight(view) ?? mockMove(view);
         const seat=view.private.seat;
-        first[seat].resolve(view);
+        if(seat===0)first.resolve(view);
+        if(seat===1 && !limited){
+            limited=true;
+            await route.fulfill({status:429,headers:{'Retry-After':String(cooldownMs/1000),
+                'Access-Control-Expose-Headers':'Retry-After'},json:{error:{message:'offline limit'}}});
+            return;
+        }
+        if(seat===3)queued.resolve(view);
         if(seat===5)expiringSeatRequested=true;
-        if(gates[seat])await gates[seat].promise;
+        if(seat===0 || seat===1)await release.promise;
         return move(signup,{standing:seat===4 || (seat===0 && view.public.candidates.includes(4))});
     });
     for(let n=0;n<6;n++){
@@ -1082,33 +1090,32 @@ test('queued seats report expiry or see updated candidates when a shared slot op
     // The signup is held by the private snapshot gates. Let night submissions open it on the server.
     await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor({timeout:45000});
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();
-    for(const n of [0,1,2,3,5]){
+    // Hold an in-flight declaration while a 429 queues later seats on the same key.
+    permits[0].resolve();
+    const {clock}=await first.promise;
+    permits[1].resolve();
+    const limit=await waitForDecision(host,{window:clock.window,seat:1,outcome:'限流或额度不足'});
+    assert.equal(limit.result.retryAfterMs,cooldownMs);
+    for(const n of [3,5]){
         permits[n].resolve();
-        if(n<3)await first[n].promise;
-        else await botRow(host,n).getByRole('status').filter({hasText:'排队'}).waitFor();
+        await botRow(host,n).getByRole('status').filter({hasText:'排队'}).waitFor();
     }
     expired=true;
     expiringRoute.send(JSON.stringify({...expiringHand,event:'calibration',version:clocks.get(expiringRoute).version,remaining_ms:0}));
     await botRow(host,5).getByRole('status').filter({hasText:'排队超时'}).waitFor();
-    const receipt=await host.waitForFunction(async win=>{
-        const db=await new Promise((ok,fail)=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
-        try {
-            const rows=await new Promise((ok,fail)=>{const r=db.transaction('decisions').objectStore('decisions').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
-            return rows.find(e=>e.window===win && e.seat===5);
-        } finally {db.close();}
-    },expiringHand.window_id);
-    const entry=await receipt.jsonValue();await receipt.dispose();
+    const entry=await waitForDecision(host,{window:expiringHand.window_id,seat:5});
     assert.equal(entry.outcome,'排队超时');
     assert.deepEqual(entry.result,{ok:false,reason:'timeout',detail:'排队超时'});
     assert.equal(entry.input,null);
     assert.ok(entry.queuedMs>0 && entry.queuedMs===entry.elapsedMs);
-    assert.equal(expiringSeatRequested,false);
     permits[4].resolve();
     await Promise.all([updated.promise,changedForFirst.promise]);
-    queuedRoute.send(JSON.stringify({...queuedHand,event:'calibration',remaining_ms:8000}));
+    queuedRoute.send(JSON.stringify({...queuedHand,event:'calibration',remaining_ms:cooldownMs+8000}));
     await host.evaluate(()=>new Promise(requestAnimationFrame));
-    gates[0].resolve();
-    const request=await first[3].promise;
+    await host.clock.fastForward(cooldownMs);
+    const request=await queued.promise;
+    release.resolve();
+    assert.equal(expiringSeatRequested,false);
     assert.ok(request.clock.remainingMs>0 && request.clock.remainingMs<=8000);
     assert.ok(['append_note','recall'].every(tool=>request.options.some(a=>a.tool===tool)));
     assert.ok(request.public.candidates.includes(4),'the first paid prompt must include the signup received in the queue');
@@ -1713,6 +1720,7 @@ test('a human wolf receives the AI response and the AI casts its own attack with
     });
     const host=await selectDeal(context,origin,server,trace,{spectate:false,sheriff:false,credentials:()=>({provider:'deepseek',key:'fake-room-key'}),accept:roles=>roles.get(0)==='werewolf'});
     for(let i=0;i<10 && !await host.locator('[data-chat-tab="faction"]').count();i++){await server.advance();await delay(100);}
+    await openChat(host);
     await host.locator('[data-chat-tab="faction"]').click();
     await host.getByLabel('发言内容').fill(message);await button(host,'发送发言').click();
     try {await host.locator('.chat-history').getByText('收到你对 2 号的提议，我会独立投刀。',{exact:true}).waitFor();}
@@ -2176,10 +2184,12 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
             return post.call(this,message,...args);
         };
     });
-    const sockets=new Map(), speakerViews=[], listenerViews=[];
+    const sockets=new Map(), speakerViews=[], listenerViews=[], latestClock=new Map();
     let shortRoute, firstWindow, listener;
     const accepted=await forwardWithReceipts(host,server.url,(m,route)=>{
         if(m.event==='private_snapshot' && m.current_game)sockets.set(m.current_game.seat,{route,hand:m});
+        if(['room_snapshot','calibration'].includes(m.event) &&
+            (!latestClock.has(route) || BigInt(m.version)>BigInt(latestClock.get(route).version)))latestClock.set(route,m);
         if(route===shortRoute && m.window_id===firstWindow && ['room_snapshot','calibration'].includes(m.event)){
             route.send(JSON.stringify({...m,remaining_ms:7000}));return false;
         }
@@ -2201,7 +2211,12 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
             if(listenerViews.length===2){
                 const {route,hand}=sockets.get(listener);
                 shortRoute=route;
-                route.send(JSON.stringify({...hand,event:'calibration',remaining_ms:7000}));
+                // An intervening timing-only update supersedes the private snapshot's clock.
+                const latest=latestClock.get(route);
+                assert.equal(hand.window_id,firstWindow);
+                const version=latest?.window_id===firstWindow && BigInt(latest.version)>BigInt(hand.version) ? latest.version : hand.version;
+                route.send(JSON.stringify({event:'calibration',room_id:hand.room_id,game_id:hand.game_id,
+                    window_id:firstWindow,private_stream_id:hand.private_stream_id,version,remaining_ms:7000}));
                 await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
                 return {tool:'recall',args:{query:'窗口'+firstWindow}};
             }
@@ -2567,12 +2582,14 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
     }
     await host.locator('.turn-card[data-action="sheriff_candidacy"] [data-accept]').click();
     await host.locator('.turn-card[data-action="end_speech"] [data-accept]').click();
+    await openChat(host);
     for(let n=0;n<30;n++){
         const line=query+' '+n;
         await host.getByLabel('发言内容').fill(line);
         await button(host,'发送发言').click();
         await host.locator('.chat-history').getByText(line,{exact:true}).waitFor();
     }
+    await button(host,'收起聊天').click();
     await button(host,'结束发言').click();
     const first=await firstPage.promise;
     assert.partialDeepStrictEqual(views.map(v=>v.batchesRemaining),[{recall:2,notes:2},{recall:1,notes:1},{recall:1,notes:0}]);
@@ -3232,6 +3249,8 @@ test('a seer can pass again when a previously submitted inspection reopens',{tim
             if(!inspections[0].candidates.includes(merchant))reopened=v;
             return {tool:'pass',args:{}};
         }
+        // The two wolves pass. Do not add a chat-only follow-up racing the close of their window.
+        if(v.clock.step==='wolves')return skipNight(v);
         return skipNight(v) ?? mockMove(v);
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-reopened-pass-'+n);

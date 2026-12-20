@@ -2,11 +2,12 @@ import { MAX_MODEL_REQUEST_MS, type DecisionRequest, type DecisionResult } from 
 import { canDispatch, dispatchMargin, exhausted, type RequestBudget } from './budget.ts';
 
 type QueuedDecision = Omit<DecisionRequest,'observation'|'timeoutMs'>;
-type Job = { config: QueuedDecision; deadline: () => number; refreshDeadline: () => void; start: () => void };
+type Job = { key: string; deadline: () => number; refreshDeadline: () => void; start: () => void };
+const MAX_CONCURRENT_PER_KEY = 64;
 const pending: Job[] = [];
 const active = new Set<Job>();
 const limitedUntil = new Map<string,number>();
-function credential(job: Job) { return job.config.provider + '/' + job.config.apiKey; }
+
 /** Apply updated game clocks to both queued requests and Workers already holding a slot. */
 export function refreshMoveDeadlines() {
     for (const job of [...active,...pending]) job.refreshDeadline();
@@ -15,9 +16,10 @@ function drain() {
     refreshMoveDeadlines();
     pending.sort((a,b) => a.deadline() - b.deadline());
     for (const job of [...pending]) {
-        if ((limitedUntil.get(credential(job)) ?? 0) > performance.now()) continue;
-        const sameProvider = [...active].filter(j => j.config.provider === job.config.provider);
-        if (sameProvider.length >= 6 || sameProvider.filter(j => credential(j) === credential(job)).length >= 3) continue;
+        if ((limitedUntil.get(job.key) ?? 0) > performance.now()) continue;
+        let inFlight = 0;
+        for (const running of active) if (running.key === job.key) inFlight++;
+        if (inFlight >= MAX_CONCURRENT_PER_KEY) continue;
         pending.splice(pending.indexOf(job),1);
         active.add(job);
         job.start();
@@ -36,14 +38,15 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
         let grantedDeadline: number | undefined;
         let checkedDeadline: number | undefined;
         let refund: (() => void) | undefined;
-        let startedAt: number | undefined;
-        const cutoff = () => Math.min(deadline(), (startedAt ?? Infinity) + MAX_MODEL_REQUEST_MS);
+        let requestDeadline = Infinity;
+        const cutoff = () => Math.min(deadline(), requestDeadline);
         const remaining = () => Math.floor(cutoff() - performance.now());
         const abort = () => finish({ok:false, detail:'已取消'});
         const expire = () => finish({ok:false,reason:'timeout',detail:worker ? '请求超时' : '排队超时'});
         let timer: ReturnType<typeof setTimeout> | undefined;
         let scheduledUntil: number | undefined;
-        const job: Job = {config,deadline,refreshDeadline() {
+        const key = config.provider + '/' + config.apiKey;
+        const job: Job = {key,deadline,refreshDeadline() {
             const end = deadline(), margin = dispatchMargin(budget), now = performance.now();
             const pastMargin = margin > 0 && !canDispatch(budget,end-now);
             if (!authorized && pastMargin) { finish(null); return; }
@@ -66,16 +69,14 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
             scheduledUntil = until;
             timer = setTimeout(() => { scheduledUntil = undefined; job.refreshDeadline(); },Math.ceil(delay));
         },start() {
-            const key = credential(job);
-            // Queue time belongs to the game window. Only a dispatched Worker uses its inference budget.
-            startedAt = performance.now();
+            // Queue time consumes the game window, but the request cap starts when a slot opens.
+            requestDeadline = performance.now() + MAX_MODEL_REQUEST_MS;
             job.refreshDeadline();
             if (done) return;
-            // Ordinary decisions still see their full action window in the observation.
             const timeoutMs = remaining();
             if (timeoutMs < 1) { expire(); return; }
             try {
-                const observation = observe(Math.floor(deadline() - startedAt));
+                const observation = observe(timeoutMs);
                 if (observation === null) { finish(null); return; }
                 job.refreshDeadline();
                 if (done) return;

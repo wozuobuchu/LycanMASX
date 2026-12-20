@@ -4,6 +4,38 @@ import { readFileSync } from 'node:fs';
 const catalog = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
+// Compare paint-time geometry too: a transient scrollbar can disappear before the click resolves.
+export async function sampleCourt(page, selector, action) {
+    await page.evaluate(selector => {
+        const frames=[];
+        const sample=()=>{
+            frames.push([...document.querySelectorAll(selector)].flatMap(el=>{
+                const {x,y,width,height}=el.getBoundingClientRect();
+                return [x,y,width,height,el.clientWidth,el.clientHeight];
+            }));
+            id=requestAnimationFrame(sample);
+        };
+        let id;
+        sample();
+        window.finishCourtSample=()=>{cancelAnimationFrame(id);return frames;};
+    },selector);
+    await action();
+    await page.waitForTimeout(265);
+    const frames=await page.evaluate(()=>window.finishCourtSample());
+    assert.ok(frames.length>1);
+    for(const frame of frames) {
+        assert.equal(frame.length,frames[0].length);
+        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=1,
+            'layout moved: '+selector+' coordinate '+i+' '+frames[0][i]+' -> '+value));
+    }
+}
+
+export async function openChat(page, pin = false) {
+    const dialog = page.locator('.chat-column');
+    if (!await dialog.isVisible()) await page.getByRole('button',{name:/^(展开|打开)聊天$/}).click();
+    await dialog.waitFor();
+    if (pin && await button(page,'固定聊天').getAttribute('aria-pressed')==='false') await button(page,'固定聊天').click();
+}
 export async function toggleCardLock(page, role, copy = 1) {
     await button(page,role + ' 第' + copy + '张').click();
     const detail = page.getByRole('dialog',{name:role,exact:true});
@@ -17,6 +49,7 @@ export async function toggleCardLock(page, role, copy = 1) {
 export async function player(context, origin, endpoint, name, options = {}) {
     const page = await context.newPage();
     await page.goto(origin);
+    await button(page,'进入游戏').click();
     await page.getByLabel('游戏服务器').selectOption('custom');
     await page.getByLabel('服务器地址').fill(new URL(endpoint).hostname);
     await page.getByLabel('端口').fill(new URL(endpoint).port);
@@ -72,6 +105,21 @@ export async function seatAndReady(pages, count) {
         if (!await button(page,'取消准备').isVisible()) await ready.evaluate(el => el.click());
         await button(page,'取消准备').waitFor();
     }));
+}
+/** Wait for each independent seat connection before comparing the public mirror with legal actions. */
+export async function currentSpeaker(host, seats) {
+    const phase=host.locator('.live-phase[data-phase="day_speech"]');
+    const id=await phase.getAttribute('data-window');
+    assert.ok(id);
+    await Promise.all(seats.map(page=>page.waitForFunction(windowId=>
+        document.querySelector('.live-phase[data-phase="day_speech"]')?.dataset.window===windowId,id)));
+    const speaker=await phase.locator('.orator').getAttribute('data-speaker');
+    assert.match(speaker,/^\d+$/);
+    const number=Number(speaker);
+    assert.ok(Number.isInteger(number) && seats[number]);
+    const controls=await Promise.all(seats.map(page=>page.locator('[data-action="end_speech"]').count()));
+    assert.deepEqual(controls,seats.map((_,i)=>Number(i===number)));
+    return seats[number];
 }
 export async function createTable(context, origin, endpoint, playerOptions = {}, hostOptions = {}) {
     const host = await player(context, origin, endpoint, '观战房主', hostOptions);

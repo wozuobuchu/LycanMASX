@@ -72,34 +72,41 @@
 {/if}
 
 <style>
-    .avatar-trigger, .option {
+    .option {
         color: var(--ink); background: var(--panel); border: 1px solid var(--control-line);
         border-radius: var(--control-radius);
     }
-    .avatar-trigger { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: start; }
-    .avatar-trigger > svg, .option > svg { width: 48px; height: 48px; flex: none; }
-    .automatic { color: var(--accent); border-radius: var(--control-radius); background: var(--raised); }
-    .current { display: grid; }
-    .current > span, .change { font-size: 13px; color: var(--muted); }
+    .avatar-trigger {
+        display:flex; align-items:center; gap:8px; min-height:48px; padding:4px 0; text-align:start;
+        color:var(--ink); background:transparent; border:0; border-bottom:1px solid var(--line);
+    }
+    .avatar-trigger > svg {width:34px; height:34px; flex:none;}
+    .option > svg {width:54px; height:54px; flex:none;}
+    .option:not(.auto-option) > svg {filter:drop-shadow(0 2px 1px #173c4a4d);}
+    .automatic {color:var(--accent);}
+    .current {display:flex; flex-wrap:wrap; gap:6px; font-size:14px;}
+    .current strong {font-weight:500;}
+    .current > span, .change {font-size:14px; color:var(--muted);}
     .change { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
     .change :global(svg) { width: 16px; }
     .avatar-dialog {
         width: min(608px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0;
-        color: var(--ink); background: var(--panel); border: 1px solid var(--control-line);
-        border-radius: var(--panel-radius); box-shadow: 0 16px 48px rgb(48 43 53 / .22);
+        color: var(--ink); background:var(--sheet); border: 1px solid var(--control-line);
+        border-radius: var(--panel-radius); box-shadow: var(--shadow);
     }
     .avatar-dialog[open] { display: flex; flex-direction: column; }
-    .avatar-dialog::backdrop { background: rgb(48 43 53 / .48); }
+    .avatar-dialog::backdrop { background: var(--scrim); }
     header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
     h2 { font-size: 26px; }
     .catalog { overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
     .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 8px; }
     .model-gallery { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
     .model-gallery h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
-    .option { position: relative; display: grid; place-items: center; gap: 3px; padding: 10px 4px 6px; border-color: var(--line); font-size: 14px; }
+    .option { color:var(--ink); background:var(--control); clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); position: relative; display: grid; place-items: center; gap: 3px; padding: 6px 4px 4px; border-color: var(--line); font-size: 14px; }
+    .option:focus-visible {outline-offset:-3px;}
     .auto-option { grid-column: 1 / -1; display: flex; gap: 10px; padding: 8px; }
     .auto-option > svg { width: 32px; height: 32px; }
-    .option[aria-pressed=true] { background: var(--raised); border-color: var(--accent); }
+    .option[aria-pressed=true] {background:var(--item-selected);box-shadow:inset 0 -3px var(--accent); border-color: var(--accent); }
     .option[aria-pressed=true]::after {
         content: ''; position: absolute; top: 8px; right: 9px; width: 5px; height: 9px;
         border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
