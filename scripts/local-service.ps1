@@ -79,6 +79,7 @@ $port = if ($backend) { 28471 } else { 5173 }
 $url = if ($backend) { "ws://127.0.0.1:$port/ws/game" } else { "http://127.0.0.1:$port/" }
 $runtime = Join-Path $ProjectRoot 'build/run/windows'
 $record = Join-Path $runtime 'instance.json'
+$frontendExe = Join-Path $runtime 'LycanMASX.Frontend.exe'
 [void][IO.Directory]::CreateDirectory($runtime)
 
 # Launch the manager in a separate hidden console so neither service can inherit a caller's pipes.
@@ -114,7 +115,9 @@ try {
         if ($instance -and $instance.Handle -and $instance.StartTime.ToUniversalTime().Ticks.ToString() -eq $saved.started -and $instance.Path -eq $saved.path) {
             if ($Action -eq 'run') {
                 if (-not $backend) {
-                    & (Find-FrontendNode) (Join-Path $ProjectRoot 'scripts/dev-service.mjs') --check
+                    # An instance started before the dedicated executable was introduced may still be healthy.
+                    $probe = if ($instance.Path -eq $frontendExe) { $frontendExe } else { Find-FrontendNode }
+                    & $probe (Join-Path $ProjectRoot 'scripts/dev-service.mjs') --check
                     if ($LASTEXITCODE -notin 0, 20) { throw 'Frontend probe could not run. The existing service has been left running.' }
                 }
                 if ($backend -or $LASTEXITCODE -eq 0) {
@@ -140,20 +143,26 @@ try {
         if (-not (Test-Path -LiteralPath $launch.FilePath -PathType Leaf)) { throw 'Run scripts/build-release.ps1 first.' }
     } else {
         if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'node_modules/vite/bin/vite.js') -PathType Leaf)) { throw 'Run scripts/download-env.ps1 first.' }
-        $launch.FilePath = Find-FrontendNode
-        $env:Path = (Split-Path -Parent $launch.FilePath) + ';' + $env:Path
-        $launch.ArgumentList = 'scripts/dev-service.mjs'
+        $node = Find-FrontendNode
+        $env:Path = (Split-Path -Parent $node) + ';' + $env:Path
+        $launch.FilePath = $frontendExe
+        $launch.ArgumentList = '--trace-exit scripts/dev-service.mjs'
     }
     if (Test-Listener $port) { throw "Port $port is already in use by another instance." }
     if ($backend) {
         $instance = Start-Process @launch
     } else {
+        # Some desktop app launchers terminate all node.exe processes when cleaning up their own helpers.
+        # Refresh the private copy under the manager lock, only after the previous instance has exited.
+        if (-not [IO.File]::Exists($frontendExe) -or
+            (Get-FileHash -LiteralPath $node).Hash -ne (Get-FileHash -LiteralPath $frontendExe).Hash) {
+            [IO.File]::Copy($node, $frontendExe, $true)
+        }
         foreach ($stream in 'stdout','stderr') {
             $log = Join-Path $runtime "$stream.log"
             if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination "$log.previous" -Force }
         }
-        $launch.Remove('RedirectStandardOutput')
-        $launch.Remove('RedirectStandardError')
+        # Windows PowerShell passes file handles to Node. Keep native diagnostics after the manager exits.
         $launch.RedirectStandardInput = Join-Path $runtime 'stdin.empty'
         [IO.File]::WriteAllBytes($launch.RedirectStandardInput, [byte[]]@())
         $previousCI = $env:CI

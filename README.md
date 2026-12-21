@@ -292,6 +292,8 @@ bash ./src_frontend/scripts/download-env.sh
 
 依次启动两端，浏览器打开 **`http://127.0.0.1:5173/`**。点击「进入游戏」，登录表单的服务器下方应显示 `ws://127.0.0.1:28471/ws/game`。前者是网页，后者是游戏连接。服务就绪后脚本返回终端，开发页面支持热更新。重复启动会显示已有服务的 PID。
 
+Windows 前端使用本机 Node.js 的副本 `src_frontend/build/run/windows/LycanMASX.Frontend.exe`，避免其他软件退出时按 `node.exe` 进程名批量清理，误关开发服务。更新 Node.js 后，停止并重新启动前端即可更新副本。
+
 #### 清空本机试玩录像
 
 在仓库根目录运行以下命令。脚本显示前端地址、Edge 配置目录和录像库名称，输入 `y` 确认一次后，Edge 会打开一次性页面清空 `lycan-game-recordings`。直接回车即可取消。AI 配置和当前游戏标签页的登录身份会保留。

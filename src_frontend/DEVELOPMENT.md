@@ -12,7 +12,11 @@
 
 Release 构建先运行 `svelte-check`，通过后再由 Vite 打包。TypeScript 7.1 通过 [tsconfig.json](tsconfig.json) 顶层的 `contentMappers` 加载 `@sveltejs/ts-content-mapper`，检查 `src/` 下的 Svelte 组件。更新 TypeScript 或 Svelte 工具链后，使用更新后的依赖运行 `build-release` 和 `test-release`。
 
-运行脚本以 Vite API 启动独立的本机服务。重复运行会请求首页和入口模块，连续两次失败时只重启通过进程归属校验的实例。查看 `build/run/windows` 或 `build/run/unix` 的 `health.log`、`stdout.log`、`stderr.log`，前一次服务日志带 `.previous` 后缀。排查久置异常时先留存这些日志。Release 的 `build/dist` 另行验证。
+运行脚本以 Vite API 启动独立的本机服务。重复运行会请求首页和入口模块，连续两次失败时只重启通过进程归属校验的实例。服务运行期间没有定时探测。Release 的 `build/dist` 另行验证。
+
+Windows 在启动新实例前对比本机 Node.js 与 `build/run/windows/LycanMASX.Frontend.exe` 的文件哈希，仅在副本缺失或内容变化时复制。正在运行的实例沿用启动时的版本。停止服务仍按 PID、启动时间和可执行文件路径核对归属。
+
+排查久置掉线时，先保留 `build/run/windows` 或 `build/run/unix` 下的 `instance.json` 和日志，再运行启动脚本。`stdout.log` 记录启动时间、PID、Node 版本和 Node 触发退出事件时的退出码，时间使用 UTC。系统强制结束进程时可能没有退出记录。`stderr.log` 保留 Node 原始错误，Windows 下还会记录显式调用 `process.exit()` 的堆栈。重新启动后，上一轮的两个日志带 `.previous` 后缀。`health.log` 只记录启动脚本的 HTTP 探测失败。
 
 ## 连接与行动
 
