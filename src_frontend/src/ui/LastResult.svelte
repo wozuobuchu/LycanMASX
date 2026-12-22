@@ -9,11 +9,11 @@
 </script>
 
 {#if result.outcome}
-    {@const outcome = result.outcome}
-    {@const participated = result.participants.some(p => p.user_id === userId)}
-    {@const won = outcome.winning_players?.includes(userId)}
+    {const outcome = $derived(result.outcome)}
+    {const participated = $derived(result.participants.some(p => p.user_id === userId))}
+    {const won = $derived(outcome.winning_players?.includes(userId))}
     <div class="result-slot">
-        <details class="table-fold result-sheet" class:won data-outcome={outcome.reason} open>
+        <details class={['table-fold result-sheet', { won }]} data-outcome={outcome.reason} open>
             <summary><span class="recall">查看上局结果</span><span class="caption">上局结果</span><span class="fold">收起</span></summary>
             <div class="fold-body">
                 <div class="verdict">
@@ -26,8 +26,8 @@
                 </div>
                 <ol>
                     {#each result.participants as player}
-                        {@const card = outcome.cards?.find(c => c.user_id === player.user_id)}
-                        <li class:winner={outcome.winning_players?.includes(player.user_id)}>
+                        {const card = $derived(outcome.cards?.find(c => c.user_id === player.user_id))}
+                        <li class={{ winner: outcome.winning_players?.includes(player.user_id) }}>
                             {#if card && Object.hasOwn(roles,card.role)}<RoleCardArt role={card.role as RoleId} emblemFallback/>{/if}
                             <strong>{seatName(player.seat)} {player.display_name}</strong>
                             <div class="role-line">{card ? roleName(card.role) : ''}

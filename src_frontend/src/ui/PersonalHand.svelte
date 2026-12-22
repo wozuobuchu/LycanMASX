@@ -23,7 +23,7 @@
 </script>
 <section class="personal-sheet" aria-label="个人牌面" style:--portrait-top={known ? portraitTop(known) : 0} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
     <h2>我的底牌</h2>
-    <div class="personal-art" role="presentation" onpointermove={tilt} class:dealing={dealing && !!hand}>{#if known}<RoleCardArt role={known} bust emblemFallback/>
+    <div class={['personal-art', { dealing: dealing && !!hand }]} role="presentation" onpointermove={tilt}>{#if known}<RoleCardArt role={known} bust emblemFallback/>
         {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
         {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
     <div class="identity-copy">
@@ -34,7 +34,7 @@
     {#if hand}
         <section class="personal-tools"><h3>我的行动</h3>
             {#each held as s}
-                {@const a=turn.tasks.find(t=>t.skill_instance_id===s.skill_instance_id && t.skill===s.skill)}
+                {const a = $derived(turn.tasks.find(t=>t.skill_instance_id===s.skill_instance_id && t.skill===s.skill))}
                 {#if a || skills[s.skill as SkillId]?.trigger!=='自动触发'}
                     <button class="ability" data-ability={s.skill} disabled={!a || expired} aria-pressed={a ? turn.isActive(a) : undefined} onclick={()=>a && selectAction(a)}
                         title={sourceName(s.source?.origin)+'　'+(s.remaining==null ? '不限次数' : '剩余 '+s.remaining)+'　实例 '+s.skill_instance_id}>

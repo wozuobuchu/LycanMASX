@@ -36,7 +36,7 @@
     <CatalogList kind="template" keys={templateKeys} nameOf={key => templates[key].name}>
         {#snippet summary(key: TemplateId)}<small class="player-count">{templates[key].players} 人</small>{/snippet}
         {#snippet children(key: TemplateId)}
-            {@const template = templates[key]}
+            {const template = $derived(templates[key])}
             <RoomRules {template} />
             <h3>配牌</h3>
             <ul class="deck" aria-label={template.name + '配牌'}>

@@ -95,7 +95,7 @@
     });
 </script>
 <svelte:document onvisibilitychange={() => visible = !document.hidden}/>
-<div class="mirror" class:entering class:covered aria-hidden="true">
+<div class={['mirror', { entering, covered }]} aria-hidden="true">
     <div class="glass">
       <svg class="mirror-motion" viewBox="0 0 1000 660" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
         <defs>

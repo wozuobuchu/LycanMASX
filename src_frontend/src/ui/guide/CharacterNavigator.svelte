@@ -40,8 +40,8 @@
     </div>
     <div class="strip" bind:this={strip} bind:clientWidth={null, centerSelected} onwheel={scrollStrip}>
         {#each keys as key (key)}
-            {@const preview = previewsFor(key)}
-            {@const [x,y] = eyes[key.replace(/^awakened_/,'') as RoleId] ?? [50,34]}
+            {const preview = $derived(previewsFor(key))}
+            {const [x,y] = $derived(eyes[key.replace(/^awakened_/,'') as RoleId] ?? [50,34])}
             <button class="thumb" style:--hue={roleTone[key]} title={roles[key].name} aria-label={'切换至' + roles[key].name}
                 aria-current={key === role ? 'true' : undefined} tabindex={key === role ? 0 : -1} onclick={() => choose(key)}>
                 <span>

@@ -183,7 +183,7 @@
                         <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/>
                     {/snippet}
                     {#snippet observers()}
-                        {@const audience=room.members.filter(m=>m.seat===null)}
+                        {const audience = $derived(room.members.filter(m=>m.seat===null))}
                         <Audience count={audience.length}>
                             {#each audience as member (member.user_id)}
                                 <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>

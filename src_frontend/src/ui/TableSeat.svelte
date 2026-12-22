@@ -42,7 +42,10 @@
         void session.perform(op+'/'+target_id,(c,progress)=>session.roomWrite(c,op,{target_id},progress));
     }
 </script>
-<article class="seat" class:own={self} class:watcher={number===null} class:selected class:eligible class:vacant={!member && !player} class:speaking={seatState==='speaking'} class:out={seatState==='out'} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+<article class={['seat', {
+    own: self, watcher: number === null, selected, eligible, vacant: !member && !player,
+    speaking: seatState === 'speaking', out: seatState === 'out'
+}]} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
     {#if number!==null}
         <span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>
         <svg class="silver-cut" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 300 120" fill="currentColor">
@@ -52,8 +55,10 @@
         </svg>
     {/if}
     {#if announcement && number!==null && announcement.seats.includes(number)}
-        {#key announcement}<span aria-hidden="true" class="judge-mark" data-motion={announcement.motion}
-            class:receiver={announcement.motion==='transfer' && announcement.seats[1]===number}></span>{/key}
+        {#key announcement}
+            <span aria-hidden="true" data-motion={announcement.motion}
+                class={['judge-mark', { receiver: announcement.motion === 'transfer' && announcement.seats[1] === number }]}></span>
+        {/key}
     {/if}
     <div class="seat-head"><b>{#if number===null}观战{:else}<em>{String(number).padStart(2,'0')}</em>席{/if}</b>
         {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label="警长" title="警长" role="img">✧</span>{/if}
@@ -62,7 +67,7 @@
         {/if}
         {#if member || player}
             <button class="member-more icon-button" aria-label={'管理成员 '+name} popovertarget={menu}><GameGlyph name="more"/></button>
-            <div class="table-menu" class:mark-menu={player && marks} id={menu} bind:this={menuPanel} popover="auto">
+            <div class={['table-menu', { 'mark-menu': player && marks }]} id={menu} bind:this={menuPanel} popover="auto">
                 {#if player && marks}
                     <div class="mark-heading"><strong>身份标记</strong><small>仅自己可见</small></div>
                     <div class="mark-options" role="group" aria-label="身份标记">
@@ -84,7 +89,7 @@
             </div>
         {/if}</div>
     <div class="seat-body">
-        <span class:image-splinter={number!==null} aria-hidden="true">
+        <span class={{ 'image-splinter': number !== null }} aria-hidden="true">
             {#if !member && !player}
                 <svg class="join" viewBox="0 0 64 64"><use href={vacantSeat}/></svg>
             {:else}

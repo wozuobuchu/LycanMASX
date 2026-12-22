@@ -58,12 +58,12 @@
             <div class="game-row"><label>端口<input bind:value={port} oninput={changed} inputmode="numeric" /></label>
                 <label>连接协议<select bind:value={secure} disabled={https} onchange={changed}><option value={false}>WS</option><option value={true}>WSS</option></select></label></div>
         {/if}
-        <small class:invalid={!parsed.url}>{parsed.url || parsed.error}</small>
+        <small class={{ invalid: !parsed.url }}>{parsed.url || parsed.error}</small>
         {#if saved}<p>已保存身份 <code>{saved.user_id}</code></p>
         {:else}
             <div class="nickname">
                 <label>昵称<input bind:value={name} autocomplete="nickname" placeholder="输入昵称" /></label>
-                <small class:invalid={bytes(name)>16}>{bytes(name)} / 16 字节</small>
+                <small class={{ invalid: bytes(name)>16 }}>{bytes(name)} / 16 字节</small>
             </div>
             <AvatarPicker bind:avatar {bot}/>
             <details class="advanced-registration">

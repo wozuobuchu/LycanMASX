@@ -12,7 +12,7 @@
     const split = $derived(Math.ceil(count / 2));
 </script>
 
-<section class="members" class:crowded={count>8} aria-label="房间成员">
+<section class={['members', { crowded: count>8 }]} aria-label="房间成员">
     <JudgeBanner item={bulletin}/>
     <div class="assembly">
         <h2><span>房间成员</span> <small>{seated} / {count} 席</small></h2>
@@ -22,9 +22,9 @@
     <div class="roster-list">
         <div class="live-board">
             {#each [0,1] as side}
-                <div class="wing" class:east={side===1}>
+                <div class={['wing', { east: side===1 }]}>
                     {#each Array(side ? count-split : split) as _,i}
-                        {@const n = side*split+i}
+                        {const n = $derived(side*split+i)}
                         <div class="seat-wrap" data-place={n}>{@render seat(n)}</div>
                     {/each}
                 </div>

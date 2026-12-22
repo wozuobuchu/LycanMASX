@@ -8,7 +8,7 @@
 </script>
 
 <!-- Day and night occupy the very same plates. Only sky, lights and ink values change. -->
-<svg class="valley" class:night viewBox="0 0 1060 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<svg class={['valley', { night }]} viewBox="0 0 1060 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs>
         <linearGradient id="{id}-sky" x2="0" y2="1">
             <stop stop-color="var(--high)"/><stop offset=".63" stop-color="var(--low)"/><stop offset="1" stop-color="var(--far)"/>
@@ -89,7 +89,7 @@
         <g color="var(--pine)">
             {#each trees as tree,i}
                 <g transform={'translate('+tree[0]+' '+tree[1]+') scale('+tree[2]+')'}>
-                    <use class:branch={i%3===0} href="#{id}-pine"/>
+                    <use class={{ branch: i%3===0 }} href="#{id}-pine"/>
                 </g>
             {/each}
         </g>

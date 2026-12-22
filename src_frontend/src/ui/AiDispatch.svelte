@@ -49,10 +49,10 @@
             <small aria-live="polite">{dispatch.running ? '正在调度' : '已选 '+selected.length+' 名 AI'}</small>
             <div class="ai-actions">
                 <button aria-label="拉入当前房间" aria-describedby="arrivals-count"
-                    class:accent-button={arrivals.length > 0} disabled={dispatch.running || !arrivals.length}
+                    class={{ 'accent-button': arrivals.length > 0 }} disabled={dispatch.running || !arrivals.length}
                     onclick={() => dispatchSeats(session,arrivals,'join')}>拉入当前房间 <b id="arrivals-count">{arrivals.length}</b></button>
                 <button aria-label="入座并准备" aria-describedby="entrants-count"
-                    class:accent-button={!arrivals.length} disabled={dispatch.running || !entrants.length}
+                    class={{ 'accent-button': !arrivals.length }} disabled={dispatch.running || !entrants.length}
                     onclick={() => dispatchSeats(session,entrants,'prepare')}>入座并准备 <b id="entrants-count">{entrants.length}</b></button>
             </div>
         </footer>

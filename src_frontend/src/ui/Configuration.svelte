@@ -122,7 +122,7 @@
                 <summary aria-describedby={invalidField === 'deck' ? 'settings-notice' : undefined}>编辑角色张数</summary>
                 <div class="role-counts">
                     {#each catalog.roles as key}
-                        <label class:included={edited.deck[key] > 0}>{roleName(key)}<input type="number" name={'deck.'+key} min="0" max={MAX_PLAYERS}
+                        <label class={{ included: edited.deck[key] > 0 }}>{roleName(key)}<input type="number" name={'deck.'+key} min="0" max={MAX_PLAYERS}
                             disabled={loading} aria-invalid={invalidField === 'deck.'+key} value={edited.deck[key] ?? 0}
                             oninput={e => edited.deck[key] = e.currentTarget.valueAsNumber || 0} /></label>
                     {/each}
@@ -132,7 +132,7 @@
     </div>
     {#if permissions}
         <footer>
-            <small class:invalid={playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS}>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
+            <small class={{ invalid: playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS }}>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
             <button class="cut primary" aria-busy={!!session.sending.set_template}
                 disabled={!catalog.presets.length || loading || !!session.sending.set_template || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS}
                 onclick={apply}>应用配牌与房规</button>

@@ -10,7 +10,7 @@
     <svg class="portrait" viewBox="0 0 64 64"><use href={playerAvatarHref(speaker.user_id,speaker.avatar)}/></svg>
     <div class="signature">
         <b>{String(speaker.seat).padStart(2,'0')}<span>席</span></b>
-        <strong class:long={speaker.display_name.length > 4}>{speaker.display_name}</strong>
+        <strong class={{ long: speaker.display_name.length > 4 }}>{speaker.display_name}</strong>
         <span class="signal">
             {#each levels as level, index}
                 <i style:height={level+'%'} style:animation-delay={index * -.17+'s'}></i>

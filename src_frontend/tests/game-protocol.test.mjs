@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
-import { actionsFor, observation } from '../src/ai/turn.ts';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { transformWithOxc } from 'vite';
+import { actionsFor, observation } from '../src/ai/turn.ts';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 
@@ -12,8 +13,9 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     // Exercise the TS module API before the room UI is mounted. Only test clients can import it.
     await context.route(/\/modules\/(protocol|storage)\/[a-z]+\.ts$/, async route => {
         const path = new URL(route.request().url()).pathname.slice('/modules/'.length);
-        const source = await readFile(new URL('../src/' + path, import.meta.url), 'utf8');
-        await route.fulfill({contentType: 'text/javascript', body: stripTypeScriptTypes(source)});
+        const file = fileURLToPath(new URL('../src/' + path, import.meta.url));
+        const { code } = await transformWithOxc(await readFile(file, 'utf8'), file, { sourcemap: false });
+        await route.fulfill({contentType: 'text/javascript', body: code});
     });
     const page = await context.newPage();
     await page.goto(origin);

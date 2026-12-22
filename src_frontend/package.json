@@ -24,21 +24,21 @@
         "test:live:election": "node --experimental-strip-types tests/live-match.mjs --election"
     },
     "dependencies": {
-        "@ai-sdk/alibaba": "^2.0.108",
-        "@ai-sdk/deepseek": "^3.0.102",
-        "@ai-sdk/openai": "^4.0.140",
-        "@ai-sdk/openai-compatible": "3.0.109",
-        "ai": "^7.1.14",
-        "svelte": "^5.61.1",
+        "@ai-sdk/alibaba": "^2.0.110",
+        "@ai-sdk/deepseek": "^3.0.104",
+        "@ai-sdk/openai": "^4.0.143",
+        "@ai-sdk/openai-compatible": "3.0.111",
+        "ai": "^7.1.17",
+        "svelte": "^5.63.0",
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@sveltejs/ts-content-mapper": "^0.2.1",
-        "@sveltejs/vite-plugin-svelte": "^7.3.3",
+        "@sveltejs/ts-content-mapper": "^0.2.2",
+        "@sveltejs/vite-plugin-svelte": "^7.4.0",
         "playwright-core": "^1.66.1",
-        "svelte-check": "^4.8.1",
+        "svelte-check": "^4.8.2",
         "typescript": "^7.1.2",
-        "vite": "^8.4.4",
+        "vite": "^8.4.5",
         "vite-imagetools": "^12.0.2"
     }
 }

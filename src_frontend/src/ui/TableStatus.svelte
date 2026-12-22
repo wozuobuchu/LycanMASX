@@ -40,7 +40,8 @@
     const available=$derived(controls.filter(([act])=>pair.self.actions.some(a=>a.action===act)));
     const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
 </script>
-<section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
+<section class={['phase-panel', { 'live-phase': !!board, night }]} data-scene={scene}
+    data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
     <div class="landscape" style:--mirror-clip={`url(#${mirrorId}-clip)`} data-cue={announcement?.motion}>
         <div class="lens">
             {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
@@ -61,7 +62,9 @@
         <h2>{result ? verdict : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
         {#if result}<span>等待下一局</span>{/if}
         {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}
-            {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
+            {#if seconds!==null}
+                <time class={{ urgent: seconds <= 15 }}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
+            {/if}
         </div>
     </div>
     <div class="phase-strip">{#if board}
@@ -77,7 +80,7 @@
             {:else if missing.satisfied}<p>全员已就绪，等待房主发牌</p>
             {:else}
                 {#each Object.entries(conditions) as [key,label]}
-                    {@const seats=missing[key as keyof typeof conditions]}
+                    {const seats = $derived(missing[key as keyof typeof conditions])}
                     {#if seats.length}<p><b>{label}</b>{#each seats as seat}<span>{seatName(seat)}</span>{/each}</p>{/if}
                 {/each}
             {/if}
@@ -90,7 +93,7 @@
     {#if !board}
         <div class="room-controls">
             {#each available as [act,label]}
-                <button data-op={act} class:accent-button={act==='start' || act==='ready'} aria-busy={!!session.sending[act]}
+                <button data-op={act} class={{ 'accent-button': act==='start' || act==='ready' }} aria-busy={!!session.sending[act]}
                     onclick={()=>session.command(act, act==='start' && lock?.card
                         ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}>{label}</button>
             {:else}

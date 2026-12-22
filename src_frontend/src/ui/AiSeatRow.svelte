@@ -55,7 +55,7 @@
     }
 </script>
 
-<li class:attention={bot?.blocked || report || (s && !s.online && !s.connecting)}>
+<li class={{ attention: bot?.blocked || report || (s && !s.online && !s.connecting) }}>
     <div class="identity">
         <label class="ai-check">
             <input type="checkbox" aria-label={'选择 '+profile.nickname} checked={checked.has(profile.id)} disabled={dispatch.running}
@@ -64,7 +64,7 @@
         </label>
         <div class="description">
             <div class="name"><strong>{profile.nickname}</strong>
-                <span class="state" class:ready={pair && s?.online && isReady(pair)} role="status">
+                <span class={['state', { ready: pair && s?.online && isReady(pair) }]} role="status">
                     <GameGlyph size={14} name={bot?.blocked || report ? 'question' : s && !s.online ? 'offline' : pair && isReady(pair) ? 'ready' : s?.bound != null ? 'seated' : 'empty'} />{roomStatus}
                 </span>
             </div>

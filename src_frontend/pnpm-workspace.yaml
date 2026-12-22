@@ -1,3 +1,16 @@
 storeDir: build/dependencies/store
 virtualStoreDir: build/dependencies/packages
 cacheDir: build/dependencies/cache
+minimumReleaseAgeExclude:
+  - '@ai-sdk/alibaba@2.0.110'
+  - '@ai-sdk/deepseek@3.0.104'
+  - '@ai-sdk/gateway@4.0.178'
+  - '@ai-sdk/openai-compatible@3.0.111'
+  - '@ai-sdk/openai@4.0.143'
+  - '@ai-sdk/provider-utils@5.0.98'
+  - '@sveltejs/ts-content-mapper@0.2.2'
+  - '@sveltejs/vite-plugin-svelte@7.4.0'
+  - ai@7.1.17
+  - svelte-check@4.8.2
+  - svelte2tsx@0.7.68
+  - vite@8.4.5
