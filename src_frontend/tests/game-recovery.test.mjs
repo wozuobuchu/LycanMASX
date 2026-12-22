@@ -301,6 +301,8 @@ test('sheriff choices, withdrawal and votes stay in place through a runoff', {ti
     await host.setViewportSize({width:844,height:390});
     await host.reload();
     await card.locator('[data-skip][aria-pressed=true]').waitFor();
+    // The saved choice can render before ResizeObserver switches the reloaded table to its compact layout.
+    await button(host,'我的底牌').waitFor();
     await sampleCourt(host,layout+',.turn-controls button',async()=>{
         await button(card,'上警').click();
         const receipt=card.locator('.turn-receipt');

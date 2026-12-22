@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const catalog = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
+export const tablePresets = Object.keys(catalog.presets);
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
 // Compare paint-time geometry too: a transient scrollbar can disappear before the click resolves.
@@ -138,7 +139,7 @@ export async function createTable(context, origin, endpoint, playerOptions = {},
     try { await options.first().waitFor({state:'attached'}); }
     catch (error) { throw new Error('Room catalogue unavailable: ' + (await host.locator('main').innerText()).slice(-2500), {cause:error}); }
     const presets = await options.evaluateAll(nodes => nodes.map(n=>n.value));
-    assert.deepEqual(presets, Object.keys(catalog.presets));
+    assert.deepEqual(presets, tablePresets);
     await button(host,'关闭配置').click();
     return {host,pages,room,presets};
 }

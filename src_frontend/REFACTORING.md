@@ -129,13 +129,13 @@
 
 | 测试文件 | 基准行数 | 建议保留或提取的场景 |
 | --- | ---: | --- |
-| [game-ai-dialogue.test.mjs](tests/game-ai-dialogue.test.mjs) | 3,915 | 按预算与旁听、跨窗笔记、托管恢复、迟到回执分组 |
+| [game-ai-dialogue.test.mjs](tests/game-ai-dialogue.test.mjs) | 3,915 | 已按场景拆分为[八个对话测试文件](tests/ai-dialogue/)，保留统一入口 |
 | [game-room.test.mjs](tests/game-room.test.mjs) | 1,560 | 保留本机服务端下的牌桌交互、权限与布局 |
 | [ai-turn.test.mjs](tests/ai-turn.test.mjs) | 1,193 | 分开验证可见证据、提示词和自动行动 |
 | [browser.test.mjs](tests/browser.test.mjs) | 1,174 | 保留离线图鉴、键盘焦点、触摸及资源失败回退 |
 | [actions.test.mjs](tests/actions.test.mjs) | 779 | 为实时观察和主动核对复用同一组证据样例 |
 
-[对话测试夹具](tests/fixtures/ai-dialogue.mjs)集中处理延迟笔记回执、按席读取检查点、跟踪命令与查询录像。其余直接读取存储键的用例可逐步复用这些方法。普通业务用例优先断言发送次数、行动结果、录像和恢复后的可见状态。
+[对话测试夹具](tests/fixtures/ai-dialogue.mjs)集中处理延迟笔记回执、按席读取检查点、跟踪命令与查询录像。[联调脚本](scripts/test-game.mjs)按用例分配并发名额，逐板 AI 测试和对话测试都可并行。真人整局按板型分组，保持各组独立的房主、玩家和服务端。验证方式见[联调并发与选板](DEVELOPMENT.md#联调并发与选板)。
 
 每次修改源码后，先单独运行前端 `build-release`，再运行 `test-release`。涉及真实房间、恢复或托管时，构建本机后端后按[联调入口](DEVELOPMENT.md#测试)运行对应场景。普通测试和联调使用虚构凭据及本地模拟响应，不读取真实密钥。
 

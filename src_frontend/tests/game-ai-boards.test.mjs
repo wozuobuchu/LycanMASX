@@ -10,7 +10,14 @@ import {addSeat,finishBoard,hostedRoom,mockDecisions,mockMove,recordedDecisionMe
 const catalog=[...Object.keys(templates),'custom'];
 const requested=process.env.LYCAN_TEST_PRESETS?.split(',') ?? catalog;
 assert.ok(requested.length && requested.every(key=>catalog.includes(key)));
-for(const preset of requested) test('hosted AI seats play '+preset+' to settlement',{timeout:240000},async t=>{
+// Assign repeat numbers before scheduling so concurrent runs never share a report path.
+const counts=new Map();
+const runs=requested.map(preset=>{
+    const run=(counts.get(preset) ?? 0)+1;
+    counts.set(preset,run);
+    return {preset,run};
+});
+for(const {preset,run} of runs) test('hosted AI seats play '+preset+' to settlement'+(run>1?' (run '+run+')':''),{timeout:240000},async t=>{
     const server=await gameServer(t);
     const {context,origin}=await openReleaseBrowser(t);
     const trace=watchRoom(context), seats=new Set();
@@ -48,5 +55,6 @@ for(const preset of requested) test('hosted AI seats play '+preset+' to settleme
     assert.deepEqual(duplicates,[]);
     const dir=new URL('../build/test-results/',import.meta.url);
     await mkdir(dir,{recursive:true});
-    await writeFile(new URL('ai-board-'+preset+'.json',dir),JSON.stringify({preset,count,outcome:'victory',metrics,duplicates:duplicates.length},null,2));
+    const file='ai-board-'+preset+(run>1?'-'+run:'')+'.json';
+    await writeFile(new URL(file,dir),JSON.stringify({preset,run,count,outcome:'victory',metrics,duplicates:duplicates.length},null,2));
 });

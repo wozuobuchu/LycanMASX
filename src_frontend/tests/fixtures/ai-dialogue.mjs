@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict';
 import {forwardSocket} from '../room-browser.mjs';
 
-const delay=ms=>new Promise(r=>setTimeout(r,ms));
+export const delay=ms=>new Promise(r=>setTimeout(r,ms));
+export const move=(option,args={})=>({tool:option.tool,args});
+export const raw=v=>v.history.flatMap(h=>h.recent);
+export const lastRecall=v=>v.feedback?.steps?.findLast(s=>s.tool==='recall' && s.state==='success')?.value;
+
+export function skipNight(v){
+    if(v.clock.phase!=='night_actions')return;
+    const skip=v.options.find(a=>a.action==='pass');
+    if(skip)return move(skip);
+}
+
+// Reach the tenth request with valid auxiliary batches between pairs of validation errors.
+export function campaignBudgetMove(attempt){
+    if(attempt===3)return {tool:'append_note',args:{text:'核对本窗竞选记录'}};
+    if(attempt%3===0)return {tool:'recall',args:{query:'窗口'+attempt}};
+    return {tool:'sheriff_candidacy',args:{standing:'invalid'}};
+}
 
 // Let IndexedDB commit the note but hold the notification seen by the seat.
 export async function holdNoteReceipt(page){

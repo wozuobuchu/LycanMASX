@@ -480,6 +480,8 @@ cd "$HOME/LycanMASX" && git pull --ff-only
 | 后端完整测试 | `./src_backend/scripts/test-release.ps1 release-full` | `bash ./src_backend/scripts/test-release.sh release-full` |
 | 前端普通测试 | `./src_frontend/scripts/test-release.ps1` | `bash ./src_frontend/scripts/test-release.sh` |
 
+**完整对局联调**需要前后端 Release 产物。在 `src_frontend/` 运行 `node --run test:game`，默认并发执行 4 项本机测试。资源紧张时可用 `LYCAN_TEST_CONCURRENCY` 调低并发，选板和单项入口见[联调并发与选板](src_frontend/DEVELOPMENT.md#联调并发与选板)。
+
 **扩展验证**见[后端测试与性能测量](src_backend/DEVELOPMENT.md#测试)、[前端联调和图鉴校验](src_frontend/DEVELOPMENT.md#测试)。[厂商实连测试](src_frontend/DEVELOPMENT.md#可选的厂商实连)需单独运行，会产生付费请求。
 
 **新增角色、技能或预设**时，先构建后端，再到 `src_frontend/` 运行 `node --run catalog:update`，最后构建前端。只改图鉴文案时用 `node --run catalog:docs`。详见[更新图鉴和协议表](src_backend/src/GAME_LOGIC/ENGINE.md#更新图鉴和协议表)。

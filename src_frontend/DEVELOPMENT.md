@@ -109,8 +109,19 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 | 范围 | 命令和检查重点 |
 | --- | --- |
 | 普通测试中的图鉴 | [目录测试](tests/catalog.test.mjs)检查生成产物和文档是否过期。[图鉴校验](tests/guide-catalog.mjs)读取[协议词典](../src_backend/BACKEND_PROTOCOL.md#catalog)和[规则配牌表](../src_backend/src/GAME_LOGIC/RULES.md#配牌)，在浏览器逐张核对牌面、技能、牌序和房规。 |
-| 本机联调 | 构建前后端后运行 `node --run test:game`。只测整局或恢复分别用 `test:matches`、`test:recovery`，模拟 AI 逐板测试用 `test:ai:boards`。这些入口使用本机游戏服。 |
+| 本机联调 | 构建前后端后运行 `node --run test:game`。单独验证真人整局、重连恢复或模拟 AI 逐板对局，分别使用 `node --run test:matches`、`node --run test:recovery`、`node --run test:ai:boards`。 |
 | 录像清理 | `node --run test:recordings` 需要桌面环境，使用隔离的 Edge 配置和虚构录像，包含长时间占用录像库的场景。 |
+
+### 联调并发与选板
+
+四个入口共用[联调脚本](scripts/test-game.mjs)。默认最多同时执行 4 个测试用例，所有文件共用这个上限。不同用例复用一个 Edge 进程，各自创建浏览器上下文、本地网页服务和独立游戏服，账号、存储与模型拦截互相隔离。每席提交顺序和游戏内的超时规则保持不变。
+
+- `LYCAN_TEST_CONCURRENCY` 接受正整数。排查时序问题或内存不足时可设为 `1`。提高并发会同时打开更多标签页，单项测试可能变慢。
+- `LYCAN_TEST_PRESETS` 可指定逗号分隔的板型标识，例如 `six_player_open,standard,custom`。它只筛选真人与 AI 的逐板对局，完整联调中的对话、房间、协议和恢复用例仍会执行。全量验证前清除该变量。
+- [真人整局](tests/game-match.test.mjs)最多分两组，每组用一名房主和十二个玩家页面，逐板验证结算与重新发牌。窗口切换后立即继续，若 140 毫秒后仍在原窗才推进测试时钟。结果按请求顺序汇总到 `build/test-results/matches-*.json`，用 `group` 和 `game` 区分不同游戏服的对局。
+- [AI 逐板对局](tests/game-ai-boards.test.mjs)每套板型单独调度，结果写入 `build/test-results/ai-board-<板型>.json`。重复指定同一板型时，按请求顺序为后续报告添加 `-2`、`-3` 等后缀。
+
+只调试一个对话场景时，可直接运行对应文件，例如 `node --experimental-strip-types --test tests/ai-dialogue/listening.mjs`。全部对话场景仍可通过 [game-ai-dialogue.test.mjs](tests/game-ai-dialogue.test.mjs) 运行。
 
 ### 可选的厂商实连
 

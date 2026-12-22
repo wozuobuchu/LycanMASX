@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import test from 'node:test';
+import test, {after} from 'node:test';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
-import { button, configure, createTable, enter, seatAndReady } from './room-browser.mjs';
+import { button, configure, createTable, enter, seatAndReady, tablePresets } from './room-browser.mjs';
 
 // Count skills only after the server accepts the request corresponding to the offered action.
 function observeSkills(context) {
@@ -83,10 +83,16 @@ async function playBoard(host, pages, server, preset) {
             submit.click(); return 1;
         },{view,enemies,seat,hunter})));
         casts += sent.reduce((a,b)=>a+b,0);
-        // A turn can advance on the last submission. Advance only if the original window remains.
-        await new Promise(r=>setTimeout(r,140));
-        const current = await host.locator('.live-phase').getAttribute('data-window',{timeout:350}).catch(()=>null);
-        if (current === view.id) {
+        // Stop waiting as soon as the last submission changes the window. Only idle windows need the fixture clock.
+        const idle = await host.evaluate(id => new Promise(resolve => {
+            const current = () => document.querySelector('.live-phase')?.dataset.window === id;
+            if (!current()) return resolve(false);
+            const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(current()); };
+            const observer = new MutationObserver(() => { if (!current()) finish(); });
+            observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-window']});
+            const timer = setTimeout(finish,140);
+        }),view.id);
+        if (idle) {
             await server.advance();
             await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window !== id,view.id,{timeout:7000,polling:30});
         }
@@ -94,26 +100,35 @@ async function playBoard(host, pages, server, preset) {
     throw new Error('No normal settlement after 500 windows: '+(await host.locator('main').innerText()).slice(0,1100));
 }
 
-test('every preset and the custom collaboration deck finish and redeal through the browser UI', {timeout:3600000}, async t => {
+const catalog = [...tablePresets,'custom'];
+const requested = process.env.LYCAN_TEST_PRESETS?.split(',') ?? catalog;
+assert.ok(requested.length && requested.every(key => catalog.includes(key)));
+// Each group owns thirteen tabs. Bound their number even when the suite permits more concurrent cases.
+const groups = Math.min(2,requested.length);
+const boards = [];
+let startedAt, completedAt, edge;
+after(async () => {
+    if (!startedAt) return;
+    const directory=new URL('../build/test-results/',import.meta.url);
+    await mkdir(directory,{recursive:true});
+    const filename='matches-'+startedAt.replace(/[:.]/g,'-')+'.json';
+    const finished=boards.filter(Boolean);
+    await writeFile(new URL(filename,directory),JSON.stringify({startedAt,completedAt,platform:process.platform,
+        node:process.version,edge,requested,complete:finished.length===requested.length,boards:finished},null,2)+'\n');
+    console.log('Per-board results:',filename);
+});
+
+for(let group=0;group<groups;group++) test('finish and redeal through the browser UI, group '+(group+1)+'/'+groups, {timeout:3600000}, async t => {
+    startedAt ??= new Date().toISOString();
+    t.after(()=>{completedAt=new Date().toISOString();});
     const server=await gameServer(t);
     const {context,origin}=await openReleaseBrowser(t);
+    edge=context.browser().version();
     const accepted=observeSkills(context);
-    const {host,pages,presets}=await createTable(context,origin,server.url,{}, {admin:true});
-    const requested=process.env.LYCAN_TEST_PRESETS?.split(',') ?? [...presets,'custom'];
-    assert.ok(requested.length && requested.every(key=>presets.includes(key) || key==='custom'));
-    const startedAt=new Date().toISOString();
-    const edge=context.browser().version();
-    const boards=[];
-    t.after(async()=>{
-        const directory=new URL('../build/test-results/',import.meta.url);
-        await mkdir(directory,{recursive:true});
-        const filename='matches-'+startedAt.replace(/[:.]/g,'-')+'.json';
-        await writeFile(new URL(filename,directory),JSON.stringify({startedAt,completedAt:new Date().toISOString(),platform:process.platform,
-            node:process.version,edge,requested,complete:boards.length===requested.length,boards},null,2)+'\n');
-        console.log('Per-board results:',filename);
-    });
-    for (const [index,key] of requested.entries()) {
-        if (index) {
+    const {host,pages}=await createTable(context,origin,server.url,{}, {admin:true});
+    for (let index=group;index<requested.length;index+=groups) {
+        const key=requested[index];
+        if (index!==group) {
             await button(host,'房间管理').click();
             host.once('dialog',d=>d.accept()); await button(host,'关闭房间').click();
             await button(host,'创建房间').click(); await host.locator('.live-table').waitFor();
@@ -139,7 +154,7 @@ test('every preset and the custom collaboration deck finish and redeal through t
         await host.waitForFunction(id=>document.querySelector('.live-table')?.dataset.running==='true' &&
             document.querySelector('.live-table').dataset.game!==id,first);
         assert.equal(await host.locator('[data-outcome]').count(),0);
-        boards.push({preset:key,seats:count,game:first,outcome:'victory',nextGame:await host.locator('.live-table').getAttribute('data-game'),...evidence});
+        boards[index]={preset:key,group:group+1,seats:count,game:first,outcome:'victory',nextGame:await host.locator('.live-table').getAttribute('data-game'),...evidence};
         console.log('Victory and redeal:',key,JSON.stringify(evidence));
     }
 });
