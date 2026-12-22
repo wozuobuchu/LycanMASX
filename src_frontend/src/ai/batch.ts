@@ -2,14 +2,16 @@ import type { ToolCall } from './providers.ts';
 import { isId, type Action, type Fields } from '../protocol/messages.ts';
 import type { ProtocolCheck } from '../protocol/actions.ts';
 import { toolName, type RecallCursor } from './turn.ts';
-import { isNote, toolPolicy } from './tool-policy.ts';
+import { toolPolicy } from './tool-policy.ts';
 
 type WireEvidence = {commandId?:string; sequence?:string; protocolCheck?:ProtocolCheck & {replays:number}};
 export type StepResult = WireEvidence & {state:'success'|'expired'|'failed'|'unconfirmed'|'speech_ended'|'skipped'|'note_pending';
     detail:string; nextAction?:string; value?:unknown; lateReceipt?:{previous:string; state:'accepted'|'failed'; code?:string}};
 export type BatchStep = Pick<ToolCall,'id'|'index'|'batchId'|'tool'|'args'> & StepResult;
 
-export function stopsBatch(step: StepResult) {
+/** An unresolved command still owns its sequence, regardless of the tool's failure policy. */
+export function stopsBatch(step: BatchStep) {
+    if (step.state === 'failed') return toolPolicy(step.tool).stopOnFailure;
     return !['success','expired','note_pending'].includes(step.state);
 }
 
@@ -17,7 +19,8 @@ export function batchOutcome(steps:BatchStep[]) {
     const actions = steps.filter(step => toolPolicy(step.tool).executor === 'game');
     const main = actions.some(step => step.state !== 'skipped') ? actions : steps;
     if (main.length && main.every(step => step.state === 'expired')) return '已过期';
-    return (main.find(stopsBatch) ?? main.slice().reverse().find(step => step.state === 'success') ?? main.at(-1))?.detail ?? '待机';
+    return (main.find(stopsBatch) ?? main.find(step => step.state === 'failed') ??
+        main.slice().reverse().find(step => step.state === 'success') ?? main.at(-1))?.detail ?? '待机';
 }
 
 /** An authoritative rejection can retire the window before the next paired board arrives. */
@@ -44,28 +47,6 @@ export function orderCalls(calls:ToolCall[]) {
 
 export function startBatch(window:string, calls:ToolCall[], offered:Action[], evidence?:BatchEvidence): PendingBatch {
     return {window,offered,evidence,phase:'ready',completed:[],remaining:orderCalls(calls)};
-}
-
-/** A definitive late receipt can release local writes, never a second wire submission. */
-export function releasedNotes(batch:PendingBatch, steps:BatchStep[], closed:boolean):PendingBatch | undefined {
-    const first = steps.findIndex(step => isNote(step.tool) && step.state === 'skipped');
-    if (first < 0) return;
-    const calls = new Map(batch.remaining.map(call => [call.index,call]));
-    const remaining:ToolCall[] = [];
-    for (const step of steps.slice(first)) {
-        const call = calls.get(step.index);
-        if (!call || !isNote(call.tool) || step.state !== 'skipped') return;
-        remaining.push(call);
-    }
-    const completed = steps.slice(0,first);
-    for (const [i,step] of completed.entries()) {
-        if (!stopsBatch(step)) continue;
-        const call = calls.get(step.index);
-        if (step.state !== 'skipped' || !closed || !call || call.error) return;
-        completed[i] = {...step,state:'expired',detail:'原行动窗口已结束'};
-    }
-    return {window:batch.window,offered:batch.offered,evidence:batch.evidence,priorFailures:batch.priorFailures,decisionKey:batch.decisionKey,
-        phase:'ready',completed,remaining};
 }
 
 type Permissions = {live:Action[]; signup?:{standing?:unknown}; passCompleted:boolean};
@@ -106,12 +87,12 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
         check?.window === progress.window && isId(check?.lastSequence) && BigInt(check.lastSequence) >= BigInt(blocker.sequence);
     if (blocker && !handoff) return {effect:'done',progress:{...progress,remaining:[],
         completed:[...progress.completed,...progress.remaining.map(call => skippedStep(call,'前项未成功，未执行'))]}};
-    if (next.error) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error}};
     if (!toolPolicy(next.tool).allowAfterWindow) {
         if (context.window !== progress.window || context.closed || progress.completed.some(windowExpired))
             return {effect:'apply',progress,receipt:{state:'expired',detail:'原行动窗口已结束'}};
         if (context.replayPending) return {effect:'wait',progress};
     }
+    if (next.error) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error}};
     const action = permitted(next,progress.offered,context.permissions);
     if ('state' in action) return {effect:'apply',progress,receipt:action};
     return {effect:'execute',call:next,progress,action};
@@ -120,7 +101,7 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
 /** Interpret effects outside the transition. Rehosting supplies the same receipt a live command would return. */
 export async function executeBatch(progress:PendingBatch, context:() => BatchContext,
     execute:(call:ToolCall, progress:PendingBatch, action:Action) => Promise<StepResult>, checkpoint:(progress:PendingBatch) => void,
-    wait:() => Promise<void>, receipt?:StepResult, finishNotes?:(tail:PendingBatch) => Promise<BatchStep[]>) {
+    wait:() => Promise<void>, receipt?:StepResult) {
     for (;;) {
         const next = advanceBatch(progress,context(),receipt);
         progress = next.progress;
@@ -130,7 +111,6 @@ export async function executeBatch(progress:PendingBatch, context:() => BatchCon
         if (next.effect === 'apply') receipt = next.receipt;
         else if (next.effect === 'wait') await wait();
         else {
-            if (finishNotes && isNote(next.call.tool)) return finishNotes(progress);
             try { receipt = await execute(next.call,progress,next.action); }
             catch { receipt = {state:'failed',detail:'无法完成此项行动'}; }
         }

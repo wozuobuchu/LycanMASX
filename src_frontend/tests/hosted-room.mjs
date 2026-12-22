@@ -101,14 +101,14 @@ export function mockMove(view) {
     return {tool:choice.tool,args};
 }
 
-export async function mockDecisions(context, choose) {
+export async function mockDecisions(context, choose, usage) {
     await context.route('https://api.deepseek.com/chat/completions',async route=>{
         const body=route.request().postDataJSON();
         const view=JSON.parse(body.messages.find(m=>m.role==='user').content);
         const call=await choose(view,route);
         if (!call) return;
         const calls=[call].flat().map((step,i)=>({id:'call_'+i,type:'function',function:{name:step.tool,arguments:JSON.stringify(step.args)}}));
-        await route.fulfill({json:{id:'offline',model:body.model,created:1,choices:[{index:0,finish_reason:calls.length?'tool_calls':'stop',
+        await route.fulfill({json:{id:'offline',model:body.model,created:1,usage,choices:[{index:0,finish_reason:calls.length?'tool_calls':'stop',
             message:calls.length?{role:'assistant',content:null,tool_calls:calls}:{role:'assistant',content:'继续旁听。'}}]}}).catch(()=>{});
     });
 }

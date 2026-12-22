@@ -1,0 +1,130 @@
+import { localId, type Action } from '../protocol/messages.ts';
+import { TOOL_BATCH_LIMIT } from '../storage/batches.ts';
+import { sameOptions, waitEvidence } from './action-menu.ts';
+import { startBatch } from './batch.ts';
+import { canDispatch, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, type RequestBudget } from './budget.ts';
+import { mergeFeedback } from './decision-feedback.ts';
+import { saveCheckpoint, saveFeedback } from './decision-recovery.ts';
+import type { DecisionRunner } from './decision-runner.ts';
+import type { ModelConfig } from './providers.ts';
+import { requestMove } from './scheduler.ts';
+import { toolPolicy } from './tool-policy.ts';
+import { actionsFor, decisionBasis, evidenceWaters, historyAtDecision, observation, toolName } from './turn.ts';
+
+export type RequestOptions = {
+    config:ModelConfig; menu:Action[]; permit:RequestBudget; passive:boolean;
+    deadlineWake:boolean; cooldown?:number; dispatchReserve:number;
+    count:(delta:number) => void;
+};
+
+/** Freeze this seat's evidence, recheck it at dispatch and checkpoint any received batch before yielding. */
+export async function requestDecision(runner:DecisionRunner, options:RequestOptions) {
+    const {session:s, window:state, memory, pair, offered, controller, deadline, active, currentTurn} = runner;
+    const {config, menu, permit, passive, deadlineWake, cooldown, dispatchReserve, count} = options;
+    const window = state.id, client = s.client!, rows = s.history, listening = memory.listening;
+    const privateDiscussion = offered.some(a => a.channel === 'faction' || a.channel === 'collaboration');
+    const basis = decisionBasis(pair,rows), includedCorrections = memory.feedback?.corrections;
+    const started = performance.now();
+    const budget = () => canDispatch(state.budget(!!memory.listening),deadline()-performance.now());
+    const save = (reserved = state.followUpReserved) => {
+        state.followUpReserved = reserved;
+        saveCheckpoint(memory,state);
+    };
+    const dispatchable = () => {
+        if (!active() || !budget() || s.queue?.hasPending || includedCorrections !== memory.feedback?.corrections) return false;
+        if (!sameOptions(offered,actionsFor(s.pair!))) return false;
+        return decisionBasis(s.pair!,s.history) === basis;
+    };
+    runner.status('排队');
+    if (!dispatchable()) return;
+    let history = rows;
+    if (!state.followUpReserved && (!rows.length || client.recordingGap)) {
+        try {
+            const archived = await runner.withArchiveTime(() => client.history(pair),dispatchable,dispatchReserve);
+            if (archived) history = historyAtDecision(pair,rows,archived);
+        } catch { /* Use delivered events. */ }
+    }
+    let input: string | null = null;
+    let queuedMs: number | undefined;
+    const hasFollowUpSlot = state.attempts+1 < MAX_WINDOW_REQUESTS;
+    const delivered = evidenceWaters(history);
+    if (!dispatchable()) return;
+    const result = await requestMove({...config,kind:'decision'},deadline,controller.signal,remainingMs => {
+        if (!dispatchable()) return null;
+        const offeredGroups = offered.map(a => toolPolicy(toolName(a)).batchGroup).filter(group => group !== null);
+        const groups = new Set([...offeredGroups,...Object.keys(state.toolBatches),'recall']);
+        const batchesRemaining: Record<string,number | null> = Object.fromEntries([...groups].map(group =>
+            [group,TOOL_BATCH_LIMIT - (state.toolBatches[group]?.length ?? 0)]));
+        batchesRemaining.notes = memory.notebook.offer(menu,window,!passive || hasFollowUpSlot);
+        if (passive || privateDiscussion && hasFollowUpSlot) menu.push({action:'wait'});
+        if (history.length && batchesRemaining.recall && hasFollowUpSlot) menu.push({action:'recall'});
+        const last = state.recalled;
+        input = observation(pair,menu,history,s.gap || !!s.recoveryError || !!last?.gap,remainingMs,last?.query ?? '',
+            memory.feedback,memory.reviewed,memory.notebook.notes,undefined,last,memory.notebook.status,batchesRemaining);
+        return input;
+    },() => {
+        if (!dispatchable()) return false;
+        const previousWater = memory.reviewed;
+        const reserved = state.followUpReserved;
+        const replacing = state.replacement;
+        state.replacement = false;
+        runner.requestStarted = true;
+        state.attempts++; count(1); memory.reviewed = delivered; runner.status('思考');
+        // A handoff may cancel the Worker after fetch but before its acknowledgement.
+        // Reserve the evidence with the request slot and refund both on confirmed expiry.
+        if (listening) memory.listening = {...listening,pending:false,
+            lastSent:cooldown === 0 ? performance.timeOrigin+performance.now() : listening.lastSent};
+        save(false);
+        queuedMs = performance.now()-started;
+        return () => {
+            count(-1);
+            if (controller.signal.aborted) return;
+            state.replacement = replacing;
+            memory.listening = listening;
+            state.attempts--; memory.reviewed = previousWater; runner.requestStarted = false;
+            save(reserved);
+        };
+    },permit,() => {
+        if (cooldown === 0 && !controller.signal.aborted && memory.listening) {
+            memory.listening.lastSent = performance.timeOrigin+performance.now();
+            save();
+        }
+        // A queued or cancelled request never delivered its prompt. A newer correction needs its own delivery.
+        const feedback = memory.feedback;
+        if (includedCorrections?.length && feedback?.corrections) {
+            memory.feedback = mergeFeedback(feedback,feedback,feedback.corrections.filter(step => !includedCorrections.includes(step)));
+            saveFeedback(memory);
+        }
+    });
+    // A queued job can time out before the scheduler asks for a model input.
+    if (result === null || (input === null && (result.ok || result.reason !== 'timeout'))) return;
+    const elapsedMs = performance.now()-started;
+    const batchId = localId();
+    const entry = {batchId,requestPurpose:permit.purpose,seat:pair.self.current_game!.seat,version:pair.room.version,window,publicSeq:delivered.public,privateSeq:delivered.private,
+        model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:39,input,
+        queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
+    if (!result.ok) return {entry,error:result,beforeDispatch:queuedMs === undefined};
+    // A received reply belongs to this seat even if the next paired snapshot changes the window.
+    const evidence = {version:pair.room.version,privateSeq:delivered.private ?? '0',waitBasis:waitEvidence(pair,history),
+        deadlineWake:deadlineWake || undefined,lateReply:deadline()-performance.now() <= RETRY_CUTOFF_MS};
+    const batch = startBatch(window,result.calls.map(call => ({...call,batchId})),menu,evidence);
+    // A rehost and the original writer must settle the same recording even if both finish.
+    batch.decisionKey = [Date.now(),batchId];
+    runner.executing = true;
+    runner.checkpoint(batch);
+    if (s.historyPending) await runner.waitForReplay();
+    // Chat can continue during inference. Reconsider only a new or changed game action;
+    // the executor still validates each selected step against the latest permissions and targets.
+    if (currentTurn() && !sameOptions(offered,actionsFor(s.pair!)) &&
+        canDispatch({...state.budget(!!memory.listening),purpose:'replacement'},deadline()-performance.now())) {
+        state.replacement = true;
+        save(false);
+        if (!batch.remaining.some(call => toolPolicy(call.tool).allowAfterWindow)) {
+            state.pendingBatch = undefined;
+            save();
+            return {entry,replaced:true};
+        }
+        return {batch,entry,replaced:true};
+    }
+    return {batch,entry,replaced:false};
+}

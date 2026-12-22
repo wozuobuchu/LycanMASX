@@ -2,12 +2,11 @@ import { actionKey, sameStep, type ActionQueue, type StepRef } from '../protocol
 import { isId, object } from '../protocol/messages.ts';
 import { restoreBatchIds } from '../storage/batches.ts';
 import type { ConfirmedAction, PendingBatch, StepResult } from './batch.ts';
-import { hasBatchLimit } from './budget.ts';
 import { interruptedStep } from './decision-feedback.ts';
 import { restoreListening } from './listening.ts';
 import type { ToolCall } from './providers.ts';
 import { GameMemory, WindowState, type Recall } from './seat-state.ts';
-import { isNote } from './tool-policy.ts';
+import { isNote, toolPolicy } from './tool-policy.ts';
 import { toolName } from './turn.ts';
 
 export function isRecall(value: unknown): value is Recall {
@@ -21,7 +20,7 @@ function isPendingBatch(value: unknown): value is PendingBatch {
         typeof item.tool === 'string' && object(item.args);
     return object(value) && isId(value.window) && Array.isArray(value.offered) && (value.phase === 'ready' || value.phase === 'wire') &&
         Array.isArray(value.completed) && Array.isArray(value.remaining) && (value.remaining.length > 0 || value.completed.length > 0) &&
-        value.completed.every(step => call(step) && ['success','expired','failed','unconfirmed','speech_ended','skipped'].includes(step.state)) &&
+        value.completed.every(step => call(step) && ['success','expired','failed','unconfirmed','speech_ended','skipped','note_pending'].includes(step.state)) &&
         (value.priorFailures === undefined || Number.isSafeInteger(value.priorFailures) && Number(value.priorFailures) >= 0) &&
         (value.decisionKey === undefined || Array.isArray(value.decisionKey) && value.decisionKey.length === 2 &&
             Number.isSafeInteger(value.decisionKey[0]) && typeof value.decisionKey[1] === 'string') &&
@@ -32,13 +31,13 @@ function isPendingBatch(value: unknown): value is PendingBatch {
             (value.confirmed.sequence === undefined || isId(value.confirmed.sequence)));
 }
 
-function isTail(value:unknown):value is PendingBatch {
-    return isPendingBatch(value) && value.remaining.length > 0 && value.remaining.every(call => isNote(call.tool));
+function isDetached(value:unknown):value is PendingBatch {
+    return isPendingBatch(value) && !value.remaining.length &&
+        value.completed.some(step => step.state === 'note_pending' && isNote(step.tool));
 }
 
 export function checkpoint(memory:GameMemory, state:WindowState) {
     const pending = memory.notebook.pending;
-    const foreground = state.pendingBatch && pending.includes(state.pendingBatch) ? state.pendingBatch : undefined;
     return {
         window:state.id,count:state.attempts,failures:state.failures,signupConfirmed:state.signupConfirmed,
         failureHistory:pending.some(tail => tail.window === state.id) ?
@@ -47,8 +46,7 @@ export function checkpoint(memory:GameMemory, state:WindowState) {
         expiredWindow:state.expired,finishAutomatically:state.finishAutomatically,
         continuation:state.followUpReserved,replacement:state.replacement,recalled:state.recalled,
         waitBasis:state.waitBasis,seenPrivateSeq:state.seenPrivateSeq,
-        // Keep one copy of each batch so recovery cannot enqueue the foreground tail a second time.
-        pendingBatch:foreground ? undefined : state.pendingBatch, foregroundNote:foreground?.remaining[0].batchId,
+        pendingBatch:state.pendingBatch,
         passSequence:state.passSequence,
     };
 }
@@ -59,7 +57,7 @@ export function restoreMemory(key:string, saved:unknown, feedback:unknown) {
     if (object(feedback) && isId(feedback.window)) memory.feedback = { ...feedback, window:feedback.window };
     if (object(saved)) {
         memory.listening = restoreListening(saved.listening);
-        if (Array.isArray(saved.pendingNotes)) memory.notebook.restore(saved.pendingNotes.filter(isTail));
+        if (Array.isArray(saved.pendingNotes)) memory.notebook.pending.push(...saved.pendingNotes.filter(isDetached));
     }
     return memory;
 }
@@ -69,9 +67,7 @@ export function restoreWindow(window:string, saved:unknown, pending:PendingBatch
     if (!object(saved) || !isId(saved.window)) return state;
     const failures = Number.isSafeInteger(saved.failures) && Number(saved.failures) >= 0 ? Number(saved.failures) : 0;
     // Settle an interrupted older batch against its own window, without carrying over its budget.
-    if (typeof saved.foregroundNote === 'string')
-        state.pendingBatch = pending.find(tail => tail.remaining[0].batchId === saved.foregroundNote);
-    else if (isPendingBatch(saved.pendingBatch)) state.pendingBatch = {...saved.pendingBatch};
+    if (isPendingBatch(saved.pendingBatch)) state.pendingBatch = {...saved.pendingBatch};
     if (state.pendingBatch?.window === saved.window) state.pendingBatch.priorFailures = failures;
     if (saved.window !== window || !Number.isSafeInteger(saved.count) || Number(saved.count) < 0) return state;
     state.attempts = Number(saved.count);
@@ -79,7 +75,7 @@ export function restoreWindow(window:string, saved:unknown, pending:PendingBatch
     state.finishAutomatically = saved.finishAutomatically === 'notes' || saved.finishAutomatically === 'wait' ?
         saved.finishAutomatically : false;
     if (object(saved.toolBatches)) state.toolBatches = Object.fromEntries(Object.entries(saved.toolBatches)
-        .filter(([group]) => hasBatchLimit(group)).map(([group,ids]) => [group,restoreBatchIds(ids)]));
+        .filter(([group]) => toolPolicy(group).batchGroup === group).map(([group,ids]) => [group,restoreBatchIds(ids)]));
     state.replacement = saved.replacement === true;
     state.history.base = failures;
     const history = saved.failureHistory;

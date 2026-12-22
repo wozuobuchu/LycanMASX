@@ -1,10 +1,12 @@
 import type { StepRef } from '../protocol/actions.ts';
 import type { Fields } from '../protocol/messages.ts';
-import type { BatchIds } from '../storage/batches.ts';
+import { canUseBatch, chargeBatch, type BatchIds } from '../storage/batches.ts';
+import { requestPurpose, type RequestBudget } from './budget.ts';
 import type { PendingBatch } from './batch.ts';
 import { FailureHistory, type Feedback } from './decision-feedback.ts';
 import type { Listening } from './listening.ts';
 import { SeatNotebook } from './notebook.ts';
+import { toolPolicy } from './tool-policy.ts';
 import type { recallPage, Waters } from './turn.ts';
 
 export type Recall = ReturnType<typeof recallPage> & {query:string; gap:boolean};
@@ -42,4 +44,20 @@ export class WindowState {
     pendingBatch?:PendingBatch;
     constructor(id:string) { this.id = id; }
     get failures() { return this.history.count; }
+
+    budget(listening:boolean):RequestBudget {
+        const failures = this.failures;
+        return {count:this.attempts,failures,listening,
+            purpose:requestPurpose(this.attempts,failures,this.followUpReserved,this.replacement)};
+    }
+
+    allows(tool:string, batchId?:string) {
+        const group = toolPolicy(tool).batchGroup;
+        return group === null || canUseBatch(this.toolBatches[group],batchId);
+    }
+
+    charge(tool:string, batchId:string) {
+        const group = toolPolicy(tool).batchGroup;
+        if (group !== null) chargeBatch(this.toolBatches[group] ??= [],batchId);
+    }
 }

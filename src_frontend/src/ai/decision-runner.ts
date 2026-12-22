@@ -1,0 +1,283 @@
+import { actionKey, canInterruptSpeech, type StepRef } from '../protocol/actions.ts';
+import { compareSeq, type Action, type Fields, type Pair } from '../protocol/messages.ts';
+import { campaignEvidence, RecordingTimeout } from '../storage/recordings.ts';
+import type { Session } from '../ui/session.svelte';
+import { actionMenu, hasApplied, isPrivateChat, signupComplete, waitEvidence } from './action-menu.ts';
+import { executeBatch, type PendingBatch, type StepResult } from './batch.ts';
+import { MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
+import { holdsPendingBatch, interruptedStep, type StepCorrection } from './decision-feedback.ts';
+import { isRecall, saveCheckpoint, type recoverProgress } from './decision-recovery.ts';
+import type { ToolCall } from './providers.ts';
+import type { GameMemory, WindowState } from './seat-state.ts';
+import { toolPolicy } from './tool-policy.ts';
+import { actionsFor, evidenceWaters, historyAtDecision, moveArgs, recallPage, toolName, turnScope } from './turn.ts';
+
+export function reconcileWrite(session:Session, state:WindowState, pair:Pair) {
+    const batch = state.pendingBatch;
+    const canHandOff = state.attempts >= MAX_WINDOW_REQUESTS && batch &&
+        batch.remaining[0]?.tool === 'speak' && (session.queue?.pendingState === 'unknown' ||
+            batch.remaining.slice(1).every(call => call.tool === 'end_speak'));
+    session.queue?.reconcileObserved(pair,!!canHandOff);
+}
+
+/** One seat owns at most one live runner. A new window may cancel inference but cannot race a wire submission. */
+export class DecisionRunner {
+    readonly controller = new AbortController();
+    readonly session:Session;
+    readonly memory:GameMemory;
+    readonly window:WindowState;
+    readonly pair:Pair;
+    readonly offered:Action[];
+    readonly currentTurn:() => boolean;
+    readonly status:(text:string) => void;
+    readonly archive;
+    requestStarted = false;
+    executing = false;
+    private changed?: () => void;
+
+    constructor(session:Session, memory:GameMemory, state:WindowState, pair:Pair,
+        enabled:() => boolean, status:(text:string) => void) {
+        this.session = session;
+        this.memory = memory;
+        this.window = state;
+        this.pair = pair;
+        this.offered = actionsFor(pair);
+        this.archive = session.client!.recordings;
+        this.status = status;
+        const turn = turnScope(pair), endpoint = session.endpoint, identity = session.client?.credentials?.recordingKey;
+        this.currentTurn = () => !state.expired && !this.controller.signal.aborted && session.online && enabled() &&
+            !!session.pair?.room.running && turnScope(session.pair) === turn && session.endpoint === endpoint &&
+            session.client?.credentials?.recordingKey === identity && performance.now() < this.deadline();
+    }
+
+    deadline = () => this.session.deadline ?? 0;
+    active = () => this.currentTurn() && !this.session.historyPending;
+    notify() { this.changed?.(); }
+    cancel() { this.controller.abort(); this.notify(); }
+
+    checkpoint(batch:PendingBatch) {
+        this.window.pendingBatch = batch;
+        saveCheckpoint(this.memory,this.window);
+    }
+
+    async waitForReplay() {
+        while (this.currentTurn() && this.session.historyPending) {
+            this.status('等待对局记录同步');
+            await this.waitForChange(this.deadline());
+        }
+    }
+
+    private waitForChange(until?: number) {
+        return new Promise<void>(resolve => {
+            const wake = () => { clearTimeout(timer); this.changed = undefined; resolve(); };
+            const timer = until === undefined ? undefined : setTimeout(wake,Math.max(1,until-performance.now()));
+            this.changed = wake;
+        });
+    }
+
+    // Bound the time spent waiting for local I/O without cancelling an ongoing notebook write.
+    async withArchiveTime<T>(work: () => Promise<T>, active: () => boolean,
+        reserveMs = RETRY_CUTOFF_MS): Promise<T | undefined> {
+        const timeForArchive = () => (this.session.deadline ?? 0) - performance.now() - reserveMs;
+        if (!active() || timeForArchive() <= 0) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let refresh: (() => void) | undefined;
+        const interrupted = new Promise<undefined>(resolve => {
+            refresh = function refreshDeadline() {
+                clearTimeout(timer);
+                const delay = timeForArchive();
+                if (!active() || delay <= 0) resolve(undefined);
+                else timer = setTimeout(refreshDeadline,Math.ceil(delay));
+            };
+            this.changed = refresh;
+            refresh();
+        });
+        try { return await Promise.race([work(),interrupted]); }
+        catch (e) { if (active() && timeForArchive() > 0 && !(e instanceof RecordingTimeout)) throw e; }
+        finally {
+            clearTimeout(timer);
+            if (this.changed === refresh) this.changed = undefined;
+        }
+    }
+
+    private async submit(action: Action, args: Fields, turn: string, signal: AbortSignal,
+        corrections: StepCorrection[], batch: PendingBatch, step: StepRef): Promise<StepResult> {
+        const s = this.session;
+        const key = actionKey(action);
+        const independentHandoff = action.action === 'game_chat' && action.channel === 'game' &&
+            batch.remaining.slice(1).every(call => call.tool === 'end_speak');
+        const submission = s.queue?.submitTracked(action,args,step,independentHandoff || undefined);
+        if (!submission) return {state:'failed',detail:'队列未接受本项行动'};
+        batch.phase = 'wire';
+        this.checkpoint(batch);
+        const accepted = await submission.finished;
+        // The old connection's clock cannot settle a pending write. Reconcile it on the restored feed.
+        while (!accepted && !signal.aborted) {
+            if (s.online && s.pair && !s.historyPending) reconcileWrite(s,this.window,s.pair);
+            if (s.online && s.pair && (turnScope(s.pair) !== turn || !s.pair.room.running ||
+                !s.historyPending && !s.queue?.hasPending)) break;
+            await this.waitForChange();
+        }
+        const receipt = s.queue?.receiptFor(step) ?? submission.receipt();
+        const wire = {commandId:receipt.id,sequence:receipt.sequence,protocolCheck:receipt.protocolCheck};
+        if (receipt.lateReceipt) corrections.push({step,receipt:receipt.lateReceipt});
+        if (receipt.state !== 'accepted') {
+            if (!receipt.state || receipt.state === 'unknown' || receipt.state === 'checking') this.window.consumed.set(key,step);
+            return {...wire,...interruptedStep(receipt.state,receipt.code,args)};
+        }
+        const sequence = receipt.sequence;
+        batch.confirmed = {action,args,...wire};
+        this.checkpoint(batch);
+        await this.waitForInterruptBoard(action,sequence,turn,signal);
+        return {...wire,state:'success',detail:'已受理'};
+    }
+
+    private async waitForInterruptBoard(action: Action, sequence: string | undefined, turn: string, signal: AbortSignal) {
+        // Even an accepted interrupt may have been neutralized. Only its paired board can authorize the next step.
+        const s = this.session;
+        if (canInterruptSpeech(action) && sequence !== undefined) {
+            while (!signal.aborted && s.online && s.pair?.room.running && turnScope(s.pair) === turn &&
+                !hasApplied(s.pair,sequence) && s.deadline !== null && performance.now() < s.deadline)
+                await this.waitForChange(s.deadline);
+        }
+    }
+
+    private rememberGameAction(pair: Pair, action: Action, args: Fields, sequence?: string) {
+        const board = pair.room.current_game!;
+        const key = actionKey(action);
+        if (action.action === 'pass') this.window.passSequence = sequence;
+        if (action.action === 'sheriff_candidacy' && board.phase === 'sheriff_signup') {
+            this.window.signupConfirmed = true;
+            saveCheckpoint(this.memory,this.window);
+        } else if (action.action === 'use_skill') this.window.submittedSkills.set(key,args);
+        else if (action.action !== 'game_chat') {
+            this.window.consumed.set(key,undefined);
+            if (action.action === 'end_speech' || (action.action === 'sheriff_candidacy' && board.speaker === pair.self.current_game!.seat))
+                this.window.speechEnded = true;
+        }
+    }
+
+    private async recall(call:ToolCall, batch:PendingBatch, active:() => boolean): Promise<StepResult> {
+        const s = this.session;
+        const term = String(call.args.query).trim().slice(0,100) || 'chat';
+        const last = this.window.recalled;
+        const paging = term === '更早' || term === last?.query;
+        if (!batch.recall && paging && !last?.next) return {state:'failed',detail:'没有更早的回查记录'};
+        if (!active() || batch.window !== this.window.id) return {state:'expired',detail:'回查窗口已结束'};
+        const batchId = call.batchId!;
+        if (!this.window.allows('recall',batchId)) return {state:'failed',detail:'本窗已用完两批回查'};
+        const source = s.pair!;
+        const water = evidenceWaters(s.history);
+        const high = (paired:string, delivered?:string) => delivered && compareSeq(delivered,paired)>0 ? delivered : paired;
+        batch.recall ??= {query:paging ? last!.query : term,cursor:paging ? last?.next : undefined,
+            public:high(source.room.public_seq,water.public),private:high(source.self.private_seq,water.private),version:source.room.version};
+        // The frozen query is safe to repeat until the runner checkpoints the completed page.
+        this.checkpoint(batch);
+        const cut = batch.recall, query = cut.query;
+        const id = /^窗口\s*(\d+)$/.exec(query)?.[1];
+        // A lookup runs after inference. Freeze this seat's current evidence cut at the start of the step.
+        const visible = s.history.filter(row => compareSeq(row.event.seq,cut[row.stream])<=0);
+        const reader = s.client!;
+        const frames = id || query === '警选' ? s.evidenceFrames.filter(frame =>
+            (!id || frame.window === id) && BigInt(frame.version) <= BigInt(cut.version)) : undefined;
+        const [look, archived] = await this.withArchiveTime(() => Promise.all([
+            frames ? reader.recordings?.evidence(source,frames,id) : undefined,
+            reader.history(source).catch(() => undefined),
+        ]),active) ?? [];
+        if (!active()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
+            ? {state:'failed',detail:'对局记录正在同步，请在同步后重新回查'} : {state:'expired',detail:'回查窗口已结束'};
+        const known = (look?.frames ?? frames)?.filter(frame => compareSeq(frame.version,cut.version)<=0);
+        const snapshots = query === '警选' && known ? campaignEvidence(known) : known;
+        const gap = s.gap || !!s.recoveryError || !reader.recordings || !!look?.gap || !archived;
+        const recalled = archived ? historyAtDecision(source,visible,archived) : visible;
+        const page = recallPage(recalled.filter(row => compareSeq(row.event.seq,cut[row.stream])<=0),query,cut.cursor,snapshots,source.room.current_game!.participants);
+        this.window.charge('recall',batchId);
+        this.window.recalled = {query,...page,gap};
+        this.window.followUpReserved = true;
+        return {state:'success',detail:gap ? '已回查可见记录，历史有缺口' : '已回查本人历史',value:this.window.recalled};
+    }
+
+    async execute(batch:PendingBatch, restored:ReturnType<typeof recoverProgress>, replaced:boolean, passive:boolean) {
+        const {session:s, pair, memory, controller, currentTurn, active} = this;
+        const window = this.window.id, turn = turnScope(pair), board = pair.room.current_game!;
+        const notes = memory.notebook.begin(batch,this.archive,pair.room.game_id!,pair.self.private_stream_id);
+        this.executing = true;
+        this.status('执行行动');
+        const corrections:StepCorrection[] = restored?.late ? [restored.late] : [];
+        let declaredStanding: boolean | undefined;
+        const evidence = batch.evidence;
+        const origin = batch.window;
+        const batchId = (batch.remaining[0] ?? batch.completed[0]).batchId!;
+        const remember = (action: Action, args: Fields, sequence?: string) => {
+            if (!batch.automatic) this.window.charge(toolName(action),batchId);
+            if (isPrivateChat(action)) {
+                this.window.seenPrivateSeq = evidence?.privateSeq ?? '0';
+            } else {
+                if (action.action === 'sheriff_candidacy' && board.phase === 'sheriff_signup') declaredStanding = args.standing === true;
+                this.rememberGameAction(pair,action,args,sequence);
+            }
+        };
+        batch.priorFailures ??= this.window.failures;
+        const recovered = restored?.receipt;
+        if (restored) {
+            const menu = batch.offered;
+            if (origin === window) {
+                for (const step of batch.completed) {
+                    if (step.state !== 'success') continue;
+                    if (step.tool === 'recall' && isRecall(step.value)) this.window.recalled = step.value;
+                    const action = menu.find(a => toolName(a) === step.tool);
+                    if (action && toolPolicy(step.tool).executor === 'game') remember(action,step.args,step.sequence);
+                }
+                if (restored.confirmed) {
+                    const {action,args,sequence} = restored.confirmed;
+                    s.queue?.observeSequence(pair,sequence);
+                    remember(action,args,sequence);
+                    await this.waitForInterruptBoard(action,sequence,turn,controller.signal);
+                } else if (!batch.automatic && recovered && holdsPendingBatch(recovered)) {
+                    this.window.charge(batch.remaining[0].tool,batchId);
+                }
+            }
+        }
+        const execute = async (call:ToolCall, progress:PendingBatch, action:Action): Promise<StepResult> => {
+            const executor = toolPolicy(call.tool).executor;
+            if (executor === 'recall') return this.recall(call,progress,active);
+            if (executor === 'wait') return {state:'success',detail:'等待新事件'};
+            if (executor === 'note') {
+                // Keep a pending receipt in its original position if the next action needs the clock.
+                const work = notes.write(call);
+                const waiting = !passive && progress.remaining.some(item => item.tool === 'wait');
+                return await this.withArchiveTime(() => work, () => origin === window && active() && !replaced &&
+                    (!waiting || evidence?.waitBasis === waitEvidence(s.pair!,s.history)),
+                    waiting ? WAIT_ACTION_RESERVE_MS : RETRY_CUTOFF_MS) ?? {state:'note_pending',detail:'笔记保存中'};
+            }
+            const args = moveArgs(s.pair!,action,call.args);
+            if (!args) {
+                // Reuse the model's validator when a paired snapshot changes the offered arguments.
+                const {parseToolInput,toolInput} = await import('./tool-input.ts');
+                const {error} = parseToolInput(toolInput(action),call.args);
+                return {state:'failed',detail:error ?? '行动权限已变更，请按最新可用工具重选'};
+            }
+            const outcome = await this.submit(action,args,turn,controller.signal,corrections,progress,
+                {batchId:call.batchId!,index:call.index});
+            if (outcome.state === 'success') remember(action,args,outcome.sequence);
+            else if (!batch.automatic && holdsPendingBatch(outcome)) this.window.charge(call.tool,batchId);
+            return outcome;
+        };
+        const context = () => {
+            const live = s.pair;
+            const signup = live?.room.current_game?.phase === 'sheriff_signup' && signupComplete(live,s,this.window);
+            return {window:live?.room.window_id ?? null,closed:!currentTurn() || this.window.speechEnded || replaced,replayPending:s.historyPending,
+                permissions:{live:live?.self.current_game ? actionMenu(live,s,memory,this.window,batchId).filter(a => batch.automatic || this.window.allows(toolName(a),batchId)) : [],
+                    signup:signup ? {standing:live.self.current_game!.submitted.find(r => r.action === 'sheriff_candidacy')?.standing ?? declaredStanding} : undefined,
+                    passCompleted:this.window.submittedSkills.size > 0 && !this.window.consumed.has('pass')}};
+        };
+        const steps = await executeBatch(batch,context,execute,progress => this.checkpoint(progress),() => this.waitForReplay(),recovered);
+        if (controller.signal.aborted) return;
+        this.window.pendingBatch = undefined;
+        const pending = steps.some(step => step.state === 'note_pending') ? {
+            batch:{...batch,completed:steps,remaining:[]}, work:notes.finish(steps),
+        } : undefined;
+        if (pending) memory.notebook.pending.push(pending.batch);
+        return {steps,corrections,pending};
+    }
+}

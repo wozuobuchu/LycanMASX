@@ -160,10 +160,10 @@ export async function decide(request: DecisionRequest, authorize?: () => Promise
             '按本轮 task 行动。同一回复中，recall、append_note、update_note、delete_note、speak、faction_chat、collaboration_chat_* 和 wait 可重复调用。' +
             '只在缺少关键证据时回查。请在同一回复中一次性提交本轮所需的全部 recall，每个查询各调用一次。' +
             '从 feedback.steps 中读取每项回查的 value，收到结果后直接行动，避免分多轮反复回查或翻页导致行动超时。时间紧时根据现有信息立即处理待办。' +
-            '本轮已确定的不同工具可同批混用，前端会自动排序执行。' +
+            '本轮已确定的不同工具可同批混用，前端会自动排序执行。回查、私聊、邀请答复或笔记参数出错后仍会继续。公开发言、技能、投票、竞选、放弃、等待或交棒失败后，后续调用全部跳过。' +
             '聊天的 text 只写要对该频道玩家说的中文原话。每次发言最多五句话，说清就停。引用他人发言时，说清座号。' +
             'seq、public#、private# 仅供自己检索，不要向玩家报编号或在发言末尾附上括号私记。notes 是你本局的私人笔记，可追加、修改或删除。' +
-            '笔记按调用顺序最后执行。修改和删除会使原编号失效，过期操作不影响后续调用。',
+            '笔记与回查最先按原顺序执行，失败不阻断其他调用。修改和删除会使原编号失效。行动尚未确认时，请勿将预期结果记为已发生的事实。',
         prompt:request.observation,
     }, authorize);
 }

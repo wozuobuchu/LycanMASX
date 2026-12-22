@@ -1,22 +1,14 @@
-import { isNote, toolFamily } from './tool-policy.ts';
-
 export const MAX_WINDOW_REQUESTS = 10;
 export const MAX_CONSECUTIVE_FAILURES = 3;
 export const RETRY_CUTOFF_MS = 8000;
+// Reserve time to dispatch a follow-up and carry out its answer.
+export const WAIT_ACTION_RESERVE_MS = 2 * RETRY_CUTOFF_MS;
 // Public speech only. Adjust the interval here and rebuild the frontend.
 export const LISTEN_COOLDOWN_MS = 20_000;
 export const LISTEN_CUTOFF_MS = 8_000;
 
 export type Purpose = 'first'|'reserved'|'followup'|'correction'|'replacement';
 export type RequestBudget = {count:number; failures:number; purpose:Purpose; listening?:boolean};
-
-export function hasBatchLimit(tool: string) {
-    return tool !== 'wait' && tool !== 'end_speak' && tool !== 'pass';
-}
-
-export function toolGroup(tool: string) {
-    return isNote(tool) ? 'notes' : toolFamily(tool);
-}
 
 export function requestPurpose(count:number, failures:number, reserved:boolean, replacement:boolean): Purpose {
     // Refreshing the menu before the first fetch still uses the first request's deadline.

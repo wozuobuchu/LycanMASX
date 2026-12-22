@@ -317,7 +317,7 @@ function speechTask(actions: Action[], speaker: Board['speaker'], seat: number) 
         ? `现在是 ${speaker} 号发言。旁听时默认调用 wait 继续听，出现值得立即行动的新证据再作决定。` : '';
     if (!actions.some(a => a.action === 'end_speech')) return '';
     if (actions.some(a => a.action === 'game_chat' && a.channel === 'game'))
-        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒在其他游戏行动之后执行，笔记最后保存。';
+        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒在其他游戏行动之后执行。';
     return '本席现在可以交棒。发言已结束、也没有新的行动理由时，直接调用 end_speak。';
 }
 

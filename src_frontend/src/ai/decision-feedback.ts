@@ -1,8 +1,7 @@
 import type { LateReceipt, State, StepRef } from '../protocol/actions.ts';
 import { isId, type Fields } from '../protocol/messages.ts';
-import { batchOutcome, releasedNotes, windowExpired, type BatchStep, type PendingBatch, type StepResult } from './batch.ts';
-import { pendingNoteSteps } from './notebook.ts';
-import { isNote } from './tool-policy.ts';
+import { batchOutcome, windowExpired, type BatchStep, type StepResult } from './batch.ts';
+import { isNote, toolPolicy } from './tool-policy.ts';
 
 export type Receipts = {window:string; steps:BatchStep[]; automatic?:true; detail?:string; modelBeforeAutomatic?:DecisionFeedback};
 export type StepCorrection = {step:StepRef; receipt:LateReceipt};
@@ -12,8 +11,12 @@ export type Feedback = DecisionFeedback & {automatic?:true; previousBatch?:Recei
 export type DecisionEntry = Fields & {window:string; outcome:string; steps?:BatchStep[]};
 
 export function roundOutcome(steps: BatchStep[]) {
-    if (steps.some(step => step.state === 'failed')) return 'failed';
-    return steps.length > 0 && steps.every(step => step.state === 'success') ? 'success' : 'incomplete';
+    if (steps.length && steps.every(step => step.state === 'success')) return 'success';
+    if (steps.some(step => step.state === 'failed' && toolPolicy(step.tool).stopOnFailure)) return 'failed';
+    // A late receipt or pending write can still turn an auxiliary error into partial success.
+    if (steps.some(step => step.state === 'failed') && !steps.some(step =>
+        ['success','unconfirmed','speech_ended','note_pending'].includes(step.state))) return 'failed';
+    return 'incomplete';
 }
 
 export function afterRound(before: number, outcome: ReturnType<typeof roundOutcome>) {
@@ -94,21 +97,19 @@ export function noteFeedback(feedback:Feedback, window:string, batchId:string, s
 
 /** Compute the correction without starting a write, sending an action or changing the live window. */
 export function correctDecision(entry:DecisionEntry, feedback:Feedback, step:StepRef, receipt:NonNullable<Awaited<LateReceipt>>,
-    closed:boolean, batch?:PendingBatch, automaticLabel?:string) {
+    automaticLabel?:string) {
     const matches = (item:BatchStep) => item.batchId === step.batchId && item.index === step.index;
     const unresolved = entry.steps?.find(item => matches(item) && (item.state === 'unconfirmed' || item.state === 'speech_ended'));
     if (!unresolved || !entry.steps) return;
     const correction:StepResult = receipt.state === 'accepted' ? {state:'success',detail:'已受理'} : rejectedStep(receipt.code,unresolved.args);
     const resolved:BatchStep = {...unresolved,...correction,lateReceipt:{previous:unresolved.state,...receipt}};
     if (windowExpired(resolved)) delete resolved.nextAction;
-    let steps = entry.steps.map(item => matches(item) ? resolved : item);
-    const tail = batch && releasedNotes(batch,steps,closed || steps.some(windowExpired));
-    if (tail) steps = pendingNoteSteps(tail);
+    const steps = entry.steps.map(item => matches(item) ? resolved : item);
     const outcome = automaticLabel ? automaticLabel+'，'+correction.detail : batchOutcome(steps);
     const next = patchSteps(feedback,matches,steps,detail =>
         entry.kind === 'automatic' && detail === entry.reason+'，'+entry.outcome ? entry.reason+'，'+outcome : detail);
     next.corrections = [...feedback.corrections ?? [],{...resolved,window:entry.window}];
     const decision:DecisionEntry = {...entry,outcome,steps};
     if (typeof entry.priorFailures === 'number') decision.failures = afterRound(entry.priorFailures,roundOutcome(steps));
-    return {decision,feedback:next,resolved,steps,tail};
+    return {decision,feedback:next,resolved,steps};
 }
