@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { gameServer } from './game-server.mjs';
+import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 import { addSeat, hostedRoom, selectDeal, summarizeModelDecisions, watchRoom } from './hosted-room.mjs';
 import { button } from './room-browser.mjs';
@@ -55,8 +55,9 @@ test('explicit live mixed game via the released human AI management drawer',{tim
     let previous;
     while(!await host.locator('[data-outcome]').count()){
         assert.ok(!unaffordable,'Live call budget reached');
-        const win=await host.locator('.live-phase').getAttribute('data-window',{timeout:400}).catch(()=>null);
-        if(!win)continue;
+        const view=await readGameWindow(host);
+        const win=view?.window;
+        if(!win){await new Promise(resolve=>setTimeout(resolve,250));continue;}
         if(win!==previous){previous=win;lastActivity=Date.now();}
         await host.evaluate(async()=>{
             const card=document.querySelector('.turn-card');
@@ -69,7 +70,7 @@ test('explicit live mixed game via the released human AI management drawer',{tim
             if(button && !button.disabled)button.click();
         });
         if(!pending.size && Date.now()-Math.max(lastActivity,trace.lastActivity)>(election?7500:3000) && win===await host.locator('.live-phase').getAttribute('data-window',{timeout:300}).catch(()=>null)) {
-            await server.advance();lastActivity=Date.now();
+            await server.advance(view);lastActivity=Date.now();
         }
         await new Promise(resolve=>setTimeout(resolve,250));
     }

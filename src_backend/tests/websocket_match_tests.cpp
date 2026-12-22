@@ -173,10 +173,37 @@ namespace {
                        std::stoull(peer.acknowledged_window.get<std::string>()) > std::stoull(host.room.at("window_id").get<std::string>());
             });
         }
+        bool advance_clock(const Json& observed) {
+            server.send({{"op", "advance"}, {"ms", observed.at("remaining_ms").get<std::int64_t>() + 2}, {"room_id", observed.at("room_id")}, {"game_id", observed.at("game_id")}, {"window_id", observed.at("window_id")}});
+            return server.await_event("advanced").at("applied").get<bool>();
+        }
         void tick() {
-            if (command_advanced_window()) return;
-            server.send({{"op", "advance"}, {"ms", host.room.at("remaining_ms").get<std::int64_t>() + 2}});
-            server.await_event("advanced");
+            if (!command_advanced_window()) advance_clock(host.room);
+        }
+        void guarded_clock() {
+            start();
+            const auto first = host.room;
+            abort_match();
+            require(!advance_clock(first), "advanced a settled game");
+            start();
+            require(host.room.at("game_id") != first.at("game_id") && host.room.at("window_id") == first.at("window_id"), "expected a reused opening window");
+            require(!advance_clock(first), "advanced a new game with the same window ID");
+            auto other = host.room;
+            other["room_id"] = "999";
+            require(!advance_clock(other), "advanced a different room");
+
+            advance_until("phase", "day_speech");
+            // End the turn without consuming the host's new snapshot, exactly like a delayed browser.
+            auto& speaker = players.at(host.room.at("current_game").at("speaker").get<std::size_t>());
+            const auto next = ok(speaker.command({{"action", "end_speech"}}, true)).at("window_id");
+            require(next != host.room.at("window_id"), "speech did not hand off");
+            require(!advance_clock(host.room), "stale clock step accepted after handoff");
+            host.refresh();
+            require(host.room.at("window_id") == next && host.room.at("remaining_ms") > 0, "stale clock step skipped the new speaker");
+            require(advance_clock(host.room), "current clock step rejected");
+            host.refresh();
+            require(host.room.at("window_id") != next, "current clock step did not end the turn");
+            abort_match();
         }
         void check_sync(Player& p) {
             const auto ack = ok(p.link->request("sync_events", {{"data", {{"private_stream_id", p.self.at("private_stream_id")}, {"game_id", p.room.at("game_id")}, {"public_seq", "1000000"}, {"private_seq", "1000000"}}}}));
@@ -1229,7 +1256,9 @@ int main(int argc, char** argv) {
         const std::string family(argv[2]);
         const std::string_view scenario = argc == 4 ? argv[3] : "";
         Table table(argv[1], family);
-        if (scenario == "collaboration_windows")
+        if (scenario == "guarded_clock")
+            table.guarded_clock();
+        else if (scenario == "collaboration_windows")
             table.collaboration_windows();
         else if (scenario == "eliminated_observer")
             table.eliminated_observer();

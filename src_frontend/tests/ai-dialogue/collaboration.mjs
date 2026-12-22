@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {gameServer} from '../game-server.mjs';
+import {gameServer,readGameWindow} from '../game-server.mjs';
 import {openReleaseBrowser} from '../release-browser.mjs';
 import {button,enter,forwardSocket,player} from '../room-browser.mjs';
 import {addSeat,openSeat,hostedRoom,mockDecisions,mockMove} from '../hosted-room.mjs';
@@ -442,8 +442,8 @@ for(const [scenario,title] of [
     }
     // Advance announcement-only windows, preserving every action in the short second wolf window.
     for(let n=0;n<150 && !nightTwo;n++){
-        const phase=await host.locator('.live-phase').getAttribute('data-phase');
-        if(['dawn','last_words'].includes(phase))await server.advance();
+        const view=await readGameWindow(host);
+        if(['dawn','last_words'].includes(view?.phase))await server.advance(view);
         await delay(100);
     }
     const attacks=()=>accepted.filter(a=>a.skill==='wolf_attack' && a.window_id===nightTwo);

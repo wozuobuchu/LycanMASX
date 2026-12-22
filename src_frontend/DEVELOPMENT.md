@@ -116,6 +116,8 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 四个入口共用[联调脚本](scripts/test-game.mjs)。默认最多同时执行 4 个测试用例，所有文件共用这个上限。不同用例复用一个 Edge 进程，各自创建浏览器上下文、本地网页服务和独立游戏服，账号、存储与模型拦截互相隔离。每席提交顺序和游戏内的超时规则保持不变。
 
+需要等待或判断当前阶段时，用 [readGameWindow](tests/game-server.mjs) 一次读取房间号、局号和窗口号，再把这次观察的结果传给 `server.advance(view)`。后端测试夹具只在原窗口仍有效时推进时钟，已切窗时返回 `false`。更新夹具后需要重新构建后端。
+
 - `LYCAN_TEST_CONCURRENCY` 接受正整数。排查时序问题或内存不足时可设为 `1`。提高并发会同时打开更多标签页，单项测试可能变慢。
 - `LYCAN_TEST_PRESETS` 可指定逗号分隔的板型标识，例如 `six_player_open,standard,custom`。它只筛选真人与 AI 的逐板对局，完整联调中的对话、房间、协议和恢复用例仍会执行。全量验证前清除该变量。
 - [真人整局](tests/game-match.test.mjs)最多分两组，每组用一名房主和十二个玩家页面，逐板验证结算与重新发牌。窗口切换后立即继续，若 140 毫秒后仍在原窗才推进测试时钟。结果按请求顺序汇总到 `build/test-results/matches-*.json`，用 `group` 和 `game` 区分不同游戏服的对局。

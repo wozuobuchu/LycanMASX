@@ -311,7 +311,7 @@ for(const {title,expired=false,rehost=false,crossWindow=false,slow=false} of [
         // The immediate successor may give only the sheriff an action. Speech starts a listening checkpoint for every seat.
         let next=windowId;
         do {
-            await server.advance();
+            await server.advanceCurrent(host,next);
             await host.waitForFunction(win=>{
                 const phase=document.querySelector('.live-phase');
                 return phase && phase.dataset.window!==win;

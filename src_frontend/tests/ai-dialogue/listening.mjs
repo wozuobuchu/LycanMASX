@@ -276,7 +276,7 @@ test('a rehosted listener keeps its cooldown and merges evidence across speakers
     const pending=()=>host.waitForFunction(user=>Object.entries(sessionStorage).some(([key,value])=>
         key.startsWith('lycan:host:requests:') && JSON.parse(key.slice('lycan:host:requests:'.length))[2]===user && JSON.parse(value).listening?.pending),user);
     await pending();
-    await server.advance();
+    await server.advanceCurrent(host,windowId);
     for(let i=0;i<150 && !thirdSeq;i++)await delay(40);
     assert.ok(thirdSeq);
     await host.waitForFunction(({user,thirdSeq})=>Object.entries(sessionStorage).some(([key,value])=>

@@ -182,7 +182,7 @@ test('a late recall gets one action request while an ordinary retry leaves the q
     assert.equal(lateRequests,2,'a failed post-recall fetch spends its reservation even below ten requests');
     assert.partialDeepStrictEqual(final.batchesRemaining,{recall:0,notes:1,sheriff_candidacy:2});
     assert.partialDeepStrictEqual(signups[1][0].batchesRemaining,{recall:2,notes:2,sheriff_candidacy:2});
-    await server.advance();
+    await server.advanceCurrent(host,final.clock.window);
     const voted=seat=>accepted.some(a=>a.seat===seat && a.action==='vote');
     for(let i=0;i<250 && !(voted(0) && voted(1));i++)await delay(50);
     assert.ok(voted(0) && voted(1));
@@ -330,7 +330,7 @@ for(const rejected of [false,true]) test('the third failure during recovery skip
     if(rejected){
         for(let i=0;i<150 && !heldReceipt;i++)await delay(40);
         assert.ok(heldReceipt);
-        await server.advance();
+        await server.advanceCurrent(host,signup);
     }
     await host.locator('.live-phase[data-phase="sheriff_speech"]').waitFor();
     await host.waitForFunction(recorded,{win:signup,state:'unconfirmed'});
@@ -386,7 +386,7 @@ for(const changeWindow of [false,true]) test('a tenth signup reply during replay
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,0).getByRole('status').filter({hasText:'等待对局记录同步'}).waitFor();
     assert.deepEqual(submissions,[]);
-    if(changeWindow)await server.advance();
+    if(changeWindow)await server.advanceCurrent(host,windowId);
     resume.resolve();
     await host.locator('.live-phase[data-phase="sheriff_speech"]').waitFor();
     const decisions=()=>accepted.filter(a=>a.seat===0 && a.action==='sheriff_candidacy' && a.window_id===windowId);

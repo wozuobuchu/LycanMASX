@@ -318,7 +318,7 @@ for(const changedWindow of [false,true]) test('a rehosted candidate verifies its
     assert.deepEqual(checkpoint?.pendingBatch?.remaining.map(c=>c.tool),['speak','sheriff_candidacy']);
     await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
     if(changedWindow){
-        await server.advance();
+        await server.advanceCurrent(host,windowId);
         await host.waitForFunction(win=>document.querySelector('.live-phase')?.dataset.window!==win,windowId);
     }
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();

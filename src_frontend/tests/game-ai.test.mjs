@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gameServer } from './game-server.mjs';
+import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 import { providers } from '../src/ai/providers.ts';
 import { button, enter, forwardSocket, player } from './room-browser.mjs';
@@ -191,8 +191,11 @@ test('a bot waits for restored history and permissions on cross-table recovery a
     }
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     await host.locator('.live-phase').waitFor();
-    for(let i=0;i<30 && !await host.locator('[data-phase="sheriff_signup"]').count();i++){
-        await server.advance();await new Promise(resolve=>setTimeout(resolve,120));
+    for(let i=0;i<30;i++){
+        const view=await readGameWindow(host);
+        if(view.phase==='sheriff_signup')break;
+        await server.advance(view);
+        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
     }
     await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor();
     const slots=await host.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('["lycan:bot",')));
@@ -346,9 +349,9 @@ test('one browser hosts five isolated AI identities through the management drawe
     await button(host,'关闭侧栏').click(); await button(host,'开始发牌').click();
     await host.locator('.live-phase').waitFor();
     for(let step=0;step<150 && !await host.locator('[data-outcome]').count();step++){
-        const win=await host.locator('.live-phase').getAttribute('data-window',{timeout:500}).catch(()=>null);
+        const view=await readGameWindow(host);
         await new Promise(r=>setTimeout(r,500));
-        if(win && await host.locator('.live-phase').getAttribute('data-window',{timeout:400}).catch(()=>null)===win) await server.advance();
+        if(view && await host.locator('.live-phase').getAttribute('data-window',{timeout:400}).catch(()=>null)===view.window) await server.advance(view);
     }
     assert.equal(await host.locator('[data-outcome]').getAttribute('data-outcome'),'victory');
     assert.equal(new Set(inputs.map(v=>v.private.seat)).size,5);

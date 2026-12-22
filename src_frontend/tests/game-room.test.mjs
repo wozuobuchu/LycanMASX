@@ -3,7 +3,7 @@ import test from 'node:test';
 import { roles, templates, skills } from '../src/data/catalog.ts';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { gameServer } from './game-server.mjs';
+import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 import { openChat, button, configure, createTable, currentSpeaker, enter, forwardSocket, player, sampleCourt, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
@@ -66,10 +66,11 @@ test('live judge banners keep actions available and reveal inspection results on
     await seer.setViewportSize({width:360,height:740});
     await button(seer,'我的底牌').waitFor();
     assert.equal(await seer.locator('.side-sheet[open]').count(),0);
-    for (let i=0; i<15 && !await inspect.count(); i++) {
-        const previous = await seer.locator('.live-phase').getAttribute('data-window');
-        await server.advance();
-        await seer.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,previous);
+    for (let i=0; i<15; i++) {
+        const view = await readGameWindow(seer);
+        if (await inspect.count()) break;
+        await server.advance(view);
+        await seer.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,view.window);
     }
     await inspect.waitFor();
     const target = seer.locator('[data-target-seat]').first();
@@ -123,7 +124,10 @@ test('live judge banners keep actions available and reveal inspection results on
 
     // A single cast across multiple rows should stay clear of card text after a resize.
     let sawSpeaker=false;
-    for (let i=0; i<20 && !await host.locator('[data-phase="exile_vote"]').count(); ++i) {
+    let ballotWindow;
+    for (let i=0; i<20; ++i) {
+        const view = await readGameWindow(host);
+        if (view.phase==='exile_vote') {ballotWindow=view;break;}
         const talker=host.locator('.seat.speaking');
         if (await talker.count()) {
             const face=host.locator('.orator');
@@ -149,11 +153,11 @@ test('live judge banners keep actions available and reveal inspection results on
                 sawSpeaker=true;
             }
         }
-        const previous = await host.locator('.live-phase').getAttribute('data-window');
-        await server.advance();
-        await host.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,previous);
+        await server.advance(view);
+        await host.waitForFunction(w=>document.querySelector('.live-phase')?.dataset.window!==w,view.window);
     }
     assert.ok(sawSpeaker);
+    assert.ok(ballotWindow);
     assert.equal(await host.locator('.orator').count(),0);
     const voter = players[0];
     await voter.locator('[data-action="vote"]').waitFor();
@@ -162,7 +166,7 @@ test('live judge banners keep actions available and reveal inspection results on
     await voter.locator('[data-submit-state="accepted"]').waitFor();
     await voter.locator('.turn-result').getByText('已投给 5 号',{exact:true}).waitFor();
     assert.equal(await host.locator('.ballot-links').count(),0);
-    await server.advance();
+    await server.advance(ballotWindow);
     await openChat(host);
     await host.locator('.chat-history details').filter({hasText:'放逐投票 公开票型'}).first().waitFor();
     await button(host,'收起聊天').click();
@@ -275,11 +279,12 @@ test('16 peaceful rounds publish one draw, reveal the cards and allow the same r
     const nights = new Set();
     for (let i = 0; i < 2000; ++i) {
         const state = await host.locator('.phase-panel').evaluate(el => ({
+            room:el.closest('.live-table').dataset.room, game:el.closest('.live-table').dataset.game,
             window:el.dataset.window, night:el.querySelector('.phase-copy small').textContent.match(/第 (\d+) 夜/)?.[1],
         }));
         if (!state.window) break;
         if (state.night) nights.add(Number(state.night));
-        await server.advance();
+        await server.advance(state);
         await host.waitForFunction(id => document.querySelector('.phase-panel').dataset.window !== id, state.window, {polling:20});
     }
     assert.deepEqual([...nights],Array.from({length:16},(_,i)=>i+1));
@@ -787,10 +792,11 @@ test('a four-player room keeps its table route and publishes the bear result at 
     assert.equal(new URL(host.url()).hash,'#/table');
     assert.equal(await host.locator('.main-nav [aria-current="page"]').innerText(),'牌桌');
     const roar = table.getByText(/听到了熊的咆哮/);
-    for (let i=0; i<40 && !await roar.count(); ++i) {
-        const window = await table.locator('.live-phase').getAttribute('data-window');
-        await server.advance();
-        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
+    for (let i=0; i<40; ++i) {
+        const view = await readGameWindow(host);
+        if (await roar.count()) break;
+        await server.advance(view);
+        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
     }
     await roar.waitFor();
 });
@@ -1069,10 +1075,11 @@ test('dark ballots announce the crow bonus without revealing the caster', {timeo
     await crow.locator('[data-skill="crow_curse"] [data-accept]').click();
     await host.locator('[data-step="wolves"]').waitFor();
     const notice = p=>p.locator('.chat-history li.judge').filter({hasText:'乌鸦加票'});
-    for (let i=0; i<24 && !await notice(host).count(); ++i) {
-        const window = await table.locator('.live-phase').getAttribute('data-window');
-        await server.advance();
-        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
+    for (let i=0; i<24; ++i) {
+        const view = await readGameWindow(host);
+        if (await notice(host).count()) break;
+        await server.advance(view);
+        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
     }
     const bystander = seats[roles.indexOf('seer')];
     await openChat(bystander);
@@ -1279,6 +1286,8 @@ test('sixteen members use the responsive table, private channels and role-specif
     await layouts(host,'waiting');
     await seatAndReady(pages,6); await button(host,'开始发牌').click();
     await host.locator('[data-step="fear"]').waitFor();
+    const fear=await readGameWindow(host);
+    assert.equal(fear.step,'fear');
     const role=await Promise.all(pages.slice(0,6).map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
     const packSeats=[role.indexOf('werewolf'),role.indexOf('nightmare')], hiddenSeat=role.indexOf('hidden_wolf');
     const hidden=pages[hiddenSeat], [writer,reader]=packSeats.map(i=>pages[i]);
@@ -1288,7 +1297,7 @@ test('sixteen members use the responsive table, private channels and role-specif
         assert.equal(await pages[seat].locator('.live-board').getByText('互认狼队友',{exact:true}).count(),0);
         assert.equal(await pages[seat].locator('[data-chat-tab="faction"]').count(),0);
     }
-    await server.advance();
+    await server.advance(fear);
     await Promise.all([writer,reader,hidden].map(p=>p.locator('[data-step="idol"]').waitFor()));
     for (const [index,seat] of packSeats.entries()) {
         assert.equal(await face(pages[seat],packSeats[1-index]).innerText(),'互认狼队友');
@@ -1438,10 +1447,10 @@ test('sixteen members use the responsive table, private channels and role-specif
     assert.equal(await line.locator('strong').innerText(),'UID '+uid);
     await host.getByLabel('发言内容').fill('未发送的观战草稿');
     for(let i=0;i<50;i++){
-        const phase=host.locator('.live-phase');
-        if(await phase.getAttribute('data-phase')==='day_speech') break;
-        const id=await phase.getAttribute('data-window'); await server.advance();
-        await host.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,id);
+        const view=await readGameWindow(host);
+        if(view.phase==='day_speech') break;
+        await server.advance(view);
+        await host.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,view.window);
     }
     const speaker=await currentSpeaker(host,pages.slice(0,6));
     await markedSeat.getByRole('img',{name:'我的标记：狼人'}).waitFor();

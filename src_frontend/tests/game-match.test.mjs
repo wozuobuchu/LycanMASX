@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import test, {after} from 'node:test';
-import { gameServer } from './game-server.mjs';
+import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 import { button, configure, createTable, enter, seatAndReady, tablePresets } from './room-browser.mjs';
 
@@ -43,10 +43,7 @@ async function playBoard(host, pages, server, preset) {
     const hunter = preset==='six_player_open' ? seats.find(s=>s.role==='hunter')?.seat : undefined;
     let casts = 0;
     for (let n=0; n<500; ++n) {
-        const view = await host.evaluate(() => {
-            const el = document.querySelector('.live-phase');
-            return el ? {id:el.dataset.window,phase:el.dataset.phase} : null;
-        });
+        const view = await readGameWindow(host);
         if (!view) {
             const result = host.locator('[data-outcome]');
             assert.ok(await result.evaluate(el => el.open));
@@ -58,9 +55,9 @@ async function playBoard(host, pages, server, preset) {
         }
         const sent = await Promise.all(pages.map((page, seat) => page.evaluate(async ({view,enemies,seat,hunter}) => {
             // Give background tabs a moment to receive the same paired window as the observer.
-            for (let i=0;i<15 && document.querySelector('.live-phase')?.dataset.window !== view.id;++i)
+            for (let i=0;i<15 && document.querySelector('.live-phase')?.dataset.window !== view.window;++i)
                 await new Promise(r => setTimeout(r,20));
-            if (document.querySelector('.live-phase')?.dataset.window !== view.id) return 0;
+            if (document.querySelector('.live-phase')?.dataset.window !== view.window) return 0;
             const poison = document.querySelector('[data-ability="poison"]:enabled');
             if (poison && poison.getAttribute('aria-pressed')!=='true') { poison.click(); await Promise.resolve(); }
             const card=document.querySelector('.turn-card');
@@ -91,10 +88,10 @@ async function playBoard(host, pages, server, preset) {
             const observer = new MutationObserver(() => { if (!current()) finish(); });
             observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-window']});
             const timer = setTimeout(finish,140);
-        }),view.id);
+        }),view.window);
         if (idle) {
-            await server.advance();
-            await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window !== id,view.id,{timeout:7000,polling:30});
+            await server.advance(view);
+            await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window !== id,view.window,{timeout:7000,polling:30});
         }
     }
     throw new Error('No normal settlement after 500 windows: '+(await host.locator('main').innerText()).slice(0,1100));

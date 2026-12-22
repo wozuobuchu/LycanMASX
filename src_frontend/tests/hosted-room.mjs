@@ -1,4 +1,5 @@
 import { button, configure, player } from './room-browser.mjs';
+import { readGameWindow } from './game-server.mjs';
 import { canInterruptSpeech } from '../src/protocol/actions.ts';
 import { RoomFeed } from '../src/protocol/feed.ts';
 import { campaignStage } from './election-evidence.mjs';
@@ -211,14 +212,14 @@ export async function finishBoard(host,server,trace,hold=()=>false) {
     let previousWindow, openedAt=Date.now();
     for(let step=0;step<4000;++step){
         if(await host.locator('[data-outcome]').count()) return host.locator('[data-outcome]').getAttribute('data-outcome');
-        const id=await host.locator('.live-phase').getAttribute('data-window',{timeout:300}).catch(()=>null);
+        const view=await readGameWindow(host);
         const now=Date.now();
-        if(id!==previousWindow){
-            previousWindow=id;
+        if(view?.window!==previousWindow?.window || view?.game!==previousWindow?.game || view?.room!==previousWindow?.room){
+            previousWindow=view;
             openedAt=now;
         }
-        if(id && !hold() && now-Math.max(openedAt,trace.lastActivity)>450) {
-            await server.advance();trace.lastActivity=Date.now();
+        if(view && !hold() && now-Math.max(openedAt,trace.lastActivity)>450) {
+            await server.advance(view);trace.lastActivity=Date.now();
         }
         await new Promise(r=>setTimeout(r,85));
     }

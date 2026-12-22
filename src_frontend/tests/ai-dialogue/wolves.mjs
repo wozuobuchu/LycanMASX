@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {gameServer} from '../game-server.mjs';
+import {gameServer,readGameWindow} from '../game-server.mjs';
 import {openReleaseBrowser} from '../release-browser.mjs';
 import {button,forwardSocket,openChat} from '../room-browser.mjs';
 import {verifyCampaign} from '../election-evidence.mjs';
@@ -215,7 +215,12 @@ test('a human wolf receives the AI response and the AI casts its own attack with
         return mockMove(v);
     });
     const host=await selectDeal(context,origin,server,trace,{spectate:false,sheriff:false,credentials:()=>({provider:'deepseek',key:'fake-room-key'}),accept:roles=>roles.get(0)==='werewolf'});
-    for(let i=0;i<10 && !await host.locator('[data-chat-tab="faction"]').count();i++){await server.advance();await delay(100);}
+    for(let i=0;i<10;i++){
+        const view=await readGameWindow(host);
+        if(await host.locator('[data-chat-tab="faction"]').count())break;
+        if(view)await server.advance(view);
+        await delay(100);
+    }
     await openChat(host);
     await host.locator('[data-chat-tab="faction"]').click();
     await host.getByLabel('发言内容').fill(message);await button(host,'发送发言').click();

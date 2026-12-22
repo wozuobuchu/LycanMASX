@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {gameServer} from '../game-server.mjs';
+import {gameServer,readGameWindow} from '../game-server.mjs';
 import {openReleaseBrowser} from '../release-browser.mjs';
 import {button,forwardSocket,openChat} from '../room-browser.mjs';
 import {addSeat,botRow,hostedRoom,mockDecisions,mockMove,tab,watchRoom} from '../hosted-room.mjs';
@@ -437,10 +437,11 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     const phase=host.locator('.live-phase');
     await phase.waitFor();
-    while(await phase.getAttribute('data-phase')==='night_actions'){
-        const id=await phase.getAttribute('data-window');
-        await server.advance();
-        await host.waitForFunction(win=>document.querySelector('.live-phase')?.dataset.window!==win,id);
+    for(;;){
+        const view=await readGameWindow(host);
+        if(view?.phase!=='night_actions')break;
+        await server.advance(view);
+        await host.waitForFunction(win=>document.querySelector('.live-phase')?.dataset.window!==win,view.window);
     }
     await host.locator('.turn-card[data-action="sheriff_candidacy"] [data-accept]').click();
     await host.locator('.turn-card[data-action="end_speech"] [data-accept]').click();

@@ -1015,19 +1015,33 @@ test('an interleaved private snapshot cannot acquire another paired window’s e
 test('the fixture gives each newly observed game window its own time to act',async t=>{
     let now=1000, polls=0, settled=false;
     t.mock.method(Date,'now',()=>now);
-    const firstSeen=new Map();
-    const host={locator(selector){
-        if(selector==='[data-outcome]')return {count:async()=>Number(settled),getAttribute:async()=>'victory'};
-        return {getAttribute:async()=>{
+    const windows=[{room:'3',game:'0',window:'10'},{room:'3',game:'0',window:'11'},
+        {room:'3',game:'1',window:'11'},{room:'4',game:'1',window:'11'}];
+    let firstSeen;
+    const host={
+        locator(selector){
+            assert.equal(selector,'[data-outcome]');
+            return {count:async()=>Number(settled),getAttribute:async()=>'victory'};
+        },
+        async evaluate(){
             now+=300;
-            const window=++polls===1 ? '10' : '11';
-            if(!firstSeen.has(window))firstSeen.set(window,now);
-            return window;
-        }};
-    }};
-    const server={advance:async()=>{
-        assert.ok(firstSeen.has('11') && now-firstSeen.get('11')>450,'the next window has had time to receive a model response');
+            if(polls<windows.length){
+                firstSeen=now;
+                polls++;
+            }
+            return {...windows[polls-1]};
+        },
+    };
+    const server={advance:async view=>{
+        assert.deepEqual(view,windows.at(-1));
+        assert.ok(now-firstSeen>450,'the next window has had time to receive a model response');
+        if(view.window==='11'){
+            // A player finished the turn between the UI observation and the worker's clock check.
+            windows.push({...view,window:'12'});
+            return false;
+        }
         settled=true;
+        return true;
     }};
     assert.equal(await finishBoard(host,server,{lastActivity:0}),'victory');
 });

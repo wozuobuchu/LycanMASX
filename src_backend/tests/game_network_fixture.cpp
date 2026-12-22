@@ -66,6 +66,82 @@ namespace {
         }
     }
 
+    void prepare_probe(game_def::RoomRequest& command, Json data, std::size_t index) {
+        auto user = std::make_shared<game_def::User>();
+        user->user_id = index + 1;
+        user->permission = game_def::RequestPermission::ADMIN;
+        command.session = std::make_shared<game_def::SessionState>();
+        command.session->user = user;
+        command.endpoint = std::make_shared<game_def::Endpoint>();
+        command.endpoint->connection_id = UINT64_MAX - 10 - index;
+        command.session->connection_id.store(command.endpoint->connection_id);
+        auto request = std::make_shared<game_def::Request>();
+        request->operation = game_def::Operation::game_request;
+        request->data = std::move(data);
+        command.request = request;
+    }
+
+    enum class AdvanceResult { pending, stale, applied, failed, SIZE };
+
+    struct ClockStep {
+        std::uint64_t room_id{}, game_id{}, window_id{};
+        std::int64_t ms{};
+        std::atomic<AdvanceResult> result{AdvanceResult::pending};
+
+        // The query's receipt reflects the room at this exact position in the worker queue.
+        AdvanceResult apply(const game_def::RoomRequest& query, const std::weak_ptr<olroom::RoomContext>& target) const {
+            const auto room = target.lock();
+            if (!room || room->get_state() != olroom::RoomContext::Phase::running) return AdvanceResult::stale;
+            game_def::Delivery receipt;
+            if (!query.endpoint || !query.endpoint->try_pop_delivery(receipt)) return AdvanceResult::failed;
+            const auto reply = Json::parse(receipt.message);
+            if (!reply.at("ok").get<bool>()) return AdvanceResult::failed;
+            if (reply.at("game_id") != std::to_string(game_id) || reply.at("window_id") != std::to_string(window_id)) return AdvanceResult::stale;
+
+            // Only the fixture clock scalar is shared. No room state escapes the worker.
+            game_sync::game_offset_ms.fetch_add(ms, std::memory_order_relaxed);
+            return AdvanceResult::applied;
+        }
+    };
+
+    bool advance_window(const Json& command, std::int64_t ms) {
+        const auto step = std::make_shared<ClockStep>();
+        require(game_def::read_id(command, "room_id", step->room_id) && game_def::read_id(command, "game_id", step->game_id) && game_def::read_id(command, "window_id", step->window_id), "invalid clock target");
+        step->ms = ms;
+        drogon::app().getLoop()->queueInLoop([step] {
+            try {
+                const auto rooms = Machine::get_room_list();
+                require(rooms.has_value(), "room lookup failed");
+                for (const auto& handle : *rooms) {
+                    if (handle.room_id != step->room_id) continue;
+                    const auto room = handle.room.lock();
+                    if (!room || room->get_state() != olroom::RoomContext::Phase::running) break;
+
+                    // Like the shutdown probes, transfer the sole reference to the worker. It releases
+                    // the read-only query before processing another command or settling the tick.
+                    auto query = std::shared_ptr<game_def::RoomRequest>(new game_def::RoomRequest{}, [step, target = handle.room](game_def::RoomRequest* finished) noexcept {
+                        const std::unique_ptr<game_def::RoomRequest> owner(finished);
+                        try {
+                            step->result.store(step->apply(*owner, target));
+                        } catch (...) {
+                            step->result.store(AdvanceResult::failed);
+                        }
+                    });
+                    prepare_probe(*query, {{"action", "get_template"}}, 0);
+                    require(room->request_push(std::move(query)), "clock probe enqueue failed");
+                    return;
+                }
+                step->result.store(AdvanceResult::stale);
+            } catch (...) {
+                step->result.store(AdvanceResult::failed);
+            }
+        });
+        await([&] { return step->result.load() != AdvanceResult::pending; }, "clock probe timeout");
+        const auto result = step->result.load();
+        require(result != AdvanceResult::failed, "clock probe failed");
+        return result == AdvanceResult::applied;
+    }
+
     void arm_workers(const std::shared_ptr<Gate>& gate) {
         // Eight empty rooms are assigned one per worker by the public scheduler.
         struct Probes {
@@ -88,18 +164,7 @@ namespace {
             require(room != nullptr, "probe room creation failed");
             await([&] { return olroom::RoomContext::is_open_phase(room->get_state()); }, "probe room startup timeout");
             auto command = std::make_shared<game_def::RoomRequest>();
-            auto user = std::make_shared<game_def::User>();
-            user->user_id = index + 1;
-            user->permission = game_def::RequestPermission::ADMIN;
-            command->session = std::make_shared<game_def::SessionState>();
-            command->session->user = user;
-            command->endpoint = std::make_shared<game_def::Endpoint>();
-            command->endpoint->connection_id = UINT64_MAX - 10 - index;
-            command->session->connection_id.store(command->endpoint->connection_id);
-            auto request = std::make_shared<game_def::Request>();
-            request->operation = game_def::Operation::game_request;
-            request->data = network_test::template_request();
-            command->request = request;
+            prepare_probe(*command, network_test::template_request(), index);
             // The queue transfers sole ownership of this probe to the worker. Its deleter
             // gates the worker after the real request has completed.
             auto probe = std::shared_ptr<game_def::RoomRequest>(new game_def::RoomRequest{.request = command->request, .session = command->session, .endpoint = command->endpoint, .membership = {}}, [gate, index, sender = std::this_thread::get_id()](game_def::RoomRequest* finished) {
@@ -175,8 +240,7 @@ namespace {
                 if (op == "advance") {
                     const auto ms = command.at("ms").get<std::int64_t>();
                     require(ms >= 0 && ms <= 3600000, "invalid game clock step");
-                    game_sync::game_offset_ms.fetch_add(ms, std::memory_order_relaxed);
-                    emit({{"event", "advanced"}});
+                    emit({{"event", "advanced"}, {"applied", advance_window(command, ms)}});
                 } else if (op == "metrics") {
                     emit({{"event", "metrics"}, {"peak_pending_bytes", game_def::Endpoint::peak_pending_bytes()}});
                 } else if (op == "await_no_connections") {

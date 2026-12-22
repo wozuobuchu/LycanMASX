@@ -281,7 +281,7 @@ test('a rehosted seat records an interrupted signup in its original window and s
     await pending.promise;
     for(let n=0;n<100 && accepted.filter(a=>a.window_id===signup && a.action==='sheriff_candidacy').length<5;n++)await delay(40);
     await host.reload();await host.locator('.live-phase[data-window="'+signup+'"]').waitFor();
-    await server.advance();await host.locator('.live-phase[data-phase="sheriff_speech"]').waitFor();
+    await server.advanceCurrent(host,signup);await host.locator('.live-phase[data-phase="sheriff_speech"]').waitFor();
     rehoused=true;
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,wolf).getByRole('checkbox').check();await button(host,'拉入当前房间').click();
@@ -500,7 +500,7 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-fault-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();await host.locator('.live-phase').waitFor();
-    // The bots finish the night. Advancing a stale night snapshot can close signup on the server.
+    // Let the bots finish the night before measuring signup recovery.
     await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor({timeout:45000});
     const accepted=seat=>trace.accepted.some(a=>a.seat===seat && a.window_id===window && a.action==='sheriff_candidacy');
     for(let i=0;i<180 && !(limited && calls.has(0) && calls.has(1) && accepted(2) && accepted(3) && accepted(4));i++)await delay(45);
@@ -527,7 +527,7 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
     first.resolve();
     for(let i=0;i<80 && !accepted(0);i++)await delay(40);
     assert.ok(accepted(0),'delayed first request can submit after a later one');
-    await server.advance();
+    await server.advanceCurrent(host,window);
     await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
     slow.resolve();
     if(fault==='authentication'){

@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { gameServer } from './game-server.mjs';
+import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 import { openChat, button, configure, createTable, currentSpeaker, enter, forwardSocket, player, sampleCourt, seatAndReady, toggleCardLock } from './room-browser.mjs';
 
 async function advanceTo(host, server, match) {
+    await host.locator('.live-phase').waitFor();
     for (let n=0;n<90;++n) {
-        const phase=host.locator('.live-phase');
-        const current=await phase.evaluate(el=>({...el.dataset}));
-        if (Object.entries(match).every(([k,v])=>current[k]===v)) return;
-        await server.advance();
+        const current=await readGameWindow(host);
+        if (Object.entries(match).every(([k,v])=>current[k]===v)) return current;
+        await server.advance(current);
         await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,current.window,{polling:30});
     }
     throw new Error('Never reached '+JSON.stringify(match));
@@ -157,10 +157,11 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     const roles=await Promise.all(seats.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
     const seer=seats[roles.indexOf('seer')];
     const inspect=seer.locator('.turn-card[data-skill="inspect_alignment"]');
-    for (let n=0; n<30 && !await inspect.count(); n++) {
-        const window=await host.locator('.live-phase').getAttribute('data-window');
-        await server.advance();
-        await seer.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,window);
+    for (let n=0; n<30; n++) {
+        const view=await readGameWindow(seer);
+        if(await inspect.count())break;
+        await server.advance(view);
+        await seer.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
     }
     await button(seer,'查验阵营').click();
     await inspect.waitFor();
@@ -246,10 +247,11 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     await missed.waitFor();
     assert.equal(await missed.count(),1);
     assert.equal(await observer.getByLabel('发言内容').inputValue(),'等下一位发完再说');
-    const oldWindow=await host.locator('.live-phase').getAttribute('data-window');
+    const speechWindow=await readGameWindow(host);
     const endSpeech=await receiptFault(speaker,server.url,'end_speech');
     await button(speaker,'结束发言').click();
-    await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,oldWindow);
+    await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,speechWindow.window);
+    assert.equal(await server.advance(speechWindow),false,'a delayed clock step must not end the next speech');
     await speaker.locator('[data-submit-state="speech_ended"]').waitFor({timeout:20000});
     assert.equal(endSpeech.count,1);
     await advanceTo(host,server,{phase:'exile_vote'});
@@ -359,20 +361,26 @@ test('sheriff choices, withdrawal and votes stay in place through a runoff', {ti
     await button(finalist.locator('.turn-card'),'退水').click();
     await finalist.locator('[data-phase=tie_speech]').waitFor({state:'detached'});
     assert.equal(await finalist.locator('.turn-result').count(),0);
-    await advanceTo(host,server,{phase:'exile_vote'});
+    const exileWindow=await advanceTo(host,server,{phase:'exile_vote'});
     await openChat(host);
     const ballots=host.locator('.chat-history details');
     assert.equal(await ballots.filter({hasText:'警长投票 公开票型'}).evaluate(el=>el.open),false);
-    await server.advance();
+    await server.advance(exileWindow);
     const exile=ballots.filter({hasText:'放逐投票 公开票型'}).first();
     // A fresh decision can close the chat. The public ballot itself must still start expanded.
     await exile.waitFor({state:'attached'});
+    // A ballot event may arrive before the paired snapshots for the following window.
+    await host.waitForFunction(id=>{
+        const phase=document.querySelector('.live-phase');
+        return phase && phase.dataset.window!==id;
+    },exileWindow.window);
+    const afterVote=await readGameWindow(host);
     assert.equal(await exile.evaluate(el=>el.open),true);
     await openChat(host);
     await exile.locator('p').first().waitFor();
     await exile.locator('summary').click();
     const count=await host.locator('.chat-history li').count();
-    await server.advance();
+    await server.advance(afterVote);
     await host.waitForFunction(n=>document.querySelectorAll('.chat-history li').length>n,count);
     assert.equal(await exile.evaluate(el=>el.open),false);
 });
@@ -410,12 +418,13 @@ test('selecting a duel again keeps its target through reload and the hand drawer
     const seats=[host,...guests];
     await seatAndReady(seats,6); await button(host,'开始发牌').click();
     const roles=await Promise.all(seats.map(p=>p.locator('[data-hand]').getAttribute('data-hand')));
-    const knight=seats[roles.indexOf('knight')], phase=knight.locator('.live-phase');
+    const knight=seats[roles.indexOf('knight')];
     await advanceTo(knight,server,{phase:'day_speech'});
-    for (let n=0;n<seats.length && !await knight.locator('.turn-card[data-action="end_speech"]').count();n++) {
-        const id=await phase.getAttribute('data-window');
-        await server.advance();
-        await knight.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,id);
+    for (let n=0;n<seats.length;n++) {
+        const view=await readGameWindow(knight);
+        if(await knight.locator('.turn-card[data-action="end_speech"]').count())break;
+        await server.advance(view);
+        await knight.waitForFunction(old=>document.querySelector('.live-phase')?.dataset.window!==old,view.window);
     }
     const tabs=knight.getByRole('tablist',{name:'切换待办'}), duel=tabs.getByRole('tab',{name:'决斗',exact:true});
     const speech=tabs.getByRole('tab',{name:'公开发言',exact:true}), ability=knight.locator('[data-ability="duel"]');
