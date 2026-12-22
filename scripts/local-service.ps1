@@ -37,7 +37,7 @@ function Test-Listener([int]$Port) {
     finally { $client.Dispose() }
 }
 
-function Find-FrontendNode {
+function Find-FrontendNodeCommand {
     $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($nodeCommand) { return $nodeCommand.Source }
 
@@ -60,6 +60,26 @@ function Find-FrontendNode {
         }
     }
     throw 'Node.js was not found. Install Node.js 22.13+ (22.x) or 24+, then reopen PowerShell and run the frontend again.'
+}
+
+function Resolve-FrontendNode([string]$ProjectRoot) {
+    # A version manager such as Volta selects Node by working directory and dispatches by executable name.
+    Push-Location -LiteralPath $ProjectRoot
+    try {
+        $command = Find-FrontendNodeCommand
+        # Keep stdout ASCII even when Windows PowerShell uses a legacy console code page.
+        $encoded = & $command -p 'encodeURIComponent(process.execPath)'
+        if ($LASTEXITCODE -ne 0 -or $encoded -isnot [string] -or -not $encoded) {
+            throw "Could not resolve the Node.js executable from $command."
+        }
+        $path = [Uri]::UnescapeDataString($encoded)
+        if (-not [IO.Path]::IsPathRooted($path) -or -not [IO.File]::Exists($path)) {
+            throw "Node.js reported an invalid executable path: $path"
+        }
+        return $path
+    } finally {
+        Pop-Location
+    }
 }
 
 function Stop-OwnedService([Diagnostics.Process]$Process) {
@@ -116,7 +136,7 @@ try {
             if ($Action -eq 'run') {
                 if (-not $backend) {
                     # An instance started before the dedicated executable was introduced may still be healthy.
-                    $probe = if ($instance.Path -eq $frontendExe) { $frontendExe } else { Find-FrontendNode }
+                    $probe = if ($instance.Path -eq $frontendExe) { $frontendExe } else { Resolve-FrontendNode $ProjectRoot }
                     & $probe (Join-Path $ProjectRoot 'scripts/dev-service.mjs') --check
                     if ($LASTEXITCODE -notin 0, 20) { throw 'Frontend probe could not run. The existing service has been left running.' }
                 }
@@ -143,7 +163,7 @@ try {
         if (-not (Test-Path -LiteralPath $launch.FilePath -PathType Leaf)) { throw 'Run scripts/build-release.ps1 first.' }
     } else {
         if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'node_modules/vite/bin/vite.js') -PathType Leaf)) { throw 'Run scripts/download-env.ps1 first.' }
-        $node = Find-FrontendNode
+        $node = Resolve-FrontendNode $ProjectRoot
         $env:Path = (Split-Path -Parent $node) + ';' + $env:Path
         $launch.FilePath = $frontendExe
         $launch.ArgumentList = '--trace-exit scripts/dev-service.mjs'
