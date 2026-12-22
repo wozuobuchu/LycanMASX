@@ -1,30 +1,11 @@
 import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
 import type { StepRef } from '../protocol/actions.ts';
-import { chargeBatch, TOOL_BATCH_LIMIT, type BatchIds } from './batches.ts';
+import { editNotebook, emptyNotebook, type NoteEdit, type Notebook } from './notebook.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
 type Water = { seq: string; gap: boolean; version?: string };
 export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; live?: boolean };
-export type Note = {id: number; text: string};
-export type Notebook = {version: number; notes: Note[]; window?: string; batches?: BatchIds; writes?: number; receipts?: (StepRef & {noteId:number})[]};
-export function noteReceipt(book:Notebook, window:string, step:StepRef) {
-    return book.window === window ? book.receipts?.find(r => r.batchId === step.batchId && r.index === step.index) : undefined;
-}
-export const MAX_NOTES = 16;
-export const MAX_NOTE_POINTS = 200;
-function noteBatches(book: Notebook, window: string): BatchIds {
-    if (book.window !== window) return [];
-    if (book.batches) return book.batches;
-    const receipts = book.receipts?.filter(step => step.batchId) ?? [];
-    const legacy: BatchIds = [...new Set(receipts.map(step => step.batchId))];
-    const standalone = Math.max(0,(book.writes ?? 0) - receipts.length);
-    return legacy.concat(Array(Math.min(standalone,TOOL_BATCH_LIMIT)).fill(null));
-}
-export function remainingNoteBatches(book: Notebook, window: string) {
-    return Math.max(0,TOOL_BATCH_LIMIT - noteBatches(book,window).length);
-}
-export const emptyNotebook = (): Notebook => ({version:0, notes:[], batches:[]});
 export const LIVE_EVENTS_PER_STREAM = 750;
 const STORAGE_WAIT_MS = 8000;
 
@@ -286,7 +267,7 @@ export class Recordings {
         });
     }
 
-    async decision(game: string, stream: string, entry: Record<string, unknown>, key: [number,string] = [Date.now(),localId()], replace = true) {
+    async decision(game: string, stream: string, entry: Record<string, unknown>, key: [number,string]) {
         const storageKey = this.decisionPrefix()+key[1];
         let journal: string | undefined;
         if (Array.isArray(entry.steps) && entry.steps.length) {
@@ -300,14 +281,14 @@ export class Recordings {
             const path = [id,stream,...key];
             // A rehosted note tail knows the step results but not the original prompt or usage.
             // Merge in the transaction so journal replay preserves the same model record too.
-            if (replace && entry.kind === 'restored') {
+            if (entry.kind === 'restored') {
                 const original = await result(store.get(path));
                 if (original) {
                     const {outcome,steps,priorFailures,failures} = entry;
                     entry = {...original,outcome,steps,priorFailures,failures};
                 }
             }
-            await result(replace ? store.put(entry,path) : store.add(entry,path));
+            await result(store.put(entry,path));
         });
         try {
             // A late receipt may already have staged a newer revision at this key.
@@ -318,39 +299,18 @@ export class Recordings {
 
     async notebook(game: string, stream: string): Promise<Notebook> {
         return this.transaction(game, ['notebooks'], async (tx,id) =>
-            await result(tx.objectStore('notebooks').get([id,stream])) ?? emptyNotebook());
+            await result(tx.objectStore('notebooks').get(['notes',id,stream])) ?? emptyNotebook());
     }
 
-    async writeNote(game: string, stream: string, window: string, version: number, text: string, noteId?: number,
-        current: () => boolean = () => true, step?:StepRef) {
-        if (step && !step.batchId) step = undefined;
-        const body = text.trim();
-        if (!body || Array.from(body).length > MAX_NOTE_POINTS) throw new Error('笔记须有正文，每条最多 200 个码点');
-        return this.transaction(game, ['notebooks'], async (tx,id) => {
+    /** Commit the edit, its original window charge and its replay receipt atomically. */
+    async writeNote(game:string, stream:string, window:string, step:StepRef, edit:NoteEdit) {
+        return this.transaction(game,['notebooks'],async (tx,id) => {
             const store = tx.objectStore('notebooks');
-            const key = [id,stream];
-            const book: Notebook = await result(store.get(key)) ?? emptyNotebook();
-            if (step && noteReceipt(book,window,step)) return book;
-            if (!current()) throw new Error('行动窗口已变更，笔记未写入');
-            if (book.version !== version) throw new Error('笔记版本已更新，请重新核对');
-            const batches = noteBatches(book,window);
-            if (!chargeBatch(batches,step?.batchId ?? localId())) throw new Error('本窗已用完两批笔记写入');
-            if (noteId === undefined) {
-                if (book.notes.length >= MAX_NOTES) throw new Error('笔记已满，请更新已有条目');
-                book.notes.push({id:book.notes.length + 1, text:body});
-            } else {
-                const note = book.notes.find(item => item.id === noteId);
-                if (!note) throw new Error('笔记编号不存在');
-                note.text = body;
-            }
-            book.version++;
-            if (book.window !== window) delete book.receipts;
-            if (step) (book.receipts ??= []).push({...step,noteId:noteId ?? book.notes.at(-1)!.id});
-            book.window = window;
-            book.batches = batches;
-            delete book.writes;
-            await result(store.put(book,key));
-            return book;
+            const key = ['notes',id,stream];
+            const book:Notebook = await result(store.get(key)) ?? emptyNotebook();
+            const next = editNotebook(book,window,step,edit);
+            if (next !== book) await result(store.put(next,key));
+            return next;
         });
     }
 }

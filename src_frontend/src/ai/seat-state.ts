@@ -1,0 +1,45 @@
+import type { StepRef } from '../protocol/actions.ts';
+import type { Fields } from '../protocol/messages.ts';
+import type { BatchIds } from '../storage/batches.ts';
+import type { PendingBatch } from './batch.ts';
+import { FailureHistory, type Feedback } from './decision-feedback.ts';
+import type { Listening } from './listening.ts';
+import { SeatNotebook } from './notebook.ts';
+import type { recallPage, Waters } from './turn.ts';
+
+export type Recall = ReturnType<typeof recallPage> & {query:string; gap:boolean};
+
+/** Shared only across windows of one player, game and private stream. */
+export class GameMemory {
+    readonly key:string;
+    readonly notebook = new SeatNotebook();
+    reviewed:Waters = {};
+    feedback?:Feedback;
+    listening?:Listening;
+    constructor(key:string) { this.key = key; }
+}
+
+/** Switching windows discards all of these permissions, reservations and retries together. */
+export class WindowState {
+    readonly id:string;
+    readonly history = new FailureHistory();
+    readonly consumed = new Map<string,StepRef | undefined>();
+    readonly submittedSkills = new Map<string,Fields>();
+    readonly autoRetryAt = new Map<string,number>();
+    attempts = 0;
+    speechEnded = false;
+    expired = false;
+    finishAutomatically:'notes'|'wait'|false = false;
+    recalled?:Recall;
+    toolBatches:Record<string,BatchIds> = {};
+    followUpReserved = false;
+    replacement = false;
+    waitBasis = '';
+    seenPrivateSeq?:string;
+    signupConfirmed = false;
+    passSequence?:string;
+    skipStatus = '';
+    pendingBatch?:PendingBatch;
+    constructor(id:string) { this.id = id; }
+    get failures() { return this.history.count; }
+}

@@ -303,7 +303,7 @@ test('decision errors identify array entries, dependent target counts and note f
         {action:'use_skill',skill_instance_id:'4',candidates:[0,3],min_targets:1,max_targets:2,helpers:[1,2],helper_count:1},
         {action:'decision',decision_id:'7',choices:['accept','reject'],candidates:[0,3],min_targets:1,max_targets:1},
         {action:'decision',decision_id:'8',choices:['accept','reject'],max_targets:0},
-        {action:'append_note'}, {action:'update_note'}, {action:'recall'}, {action:'end_speech'},
+        {action:'append_note'}, {action:'update_note'}, {action:'delete_note'}, {action:'recall'}, {action:'end_speech'},
     ];
     const cases=[
         ['use_skill_4',{targets:[0,5],helpers:['1']},[/targets\[1\] 收到 5.*\[0,3\]/,/helpers\[0\] 收到 "1".*\[1,2\]/]],
@@ -311,6 +311,9 @@ test('decision errors identify array entries, dependent target counts and note f
         ['reply_7',{choice:'reject',targets:[3]},[/targets 收到 \[3\].*"reject".*空数组 \[\]/]],
         ['reply_7',{choice:'accept',targets:[]},[/targets 收到 \[\].*至少选择 1 个座号.*\[0,3\]/]],
         ['update_note',{note_id:7,text:'   '},[/note_id 收到 7.*\[1,2\]/,/text 收到 "   ".*非空笔记正文.*200/]],
+        ['delete_note',{note_id:7},[/note_id 收到 7.*\[1,2\]/]],
+        ['delete_note',{},[/note_id 未提供/]],
+        ['delete_note',{note_id:2,text:'无关'},[],{note_id:2}],
         ['update_note',{text:'无编号',id:1},[/note_id 未提供/]],
         ['end_speak',{text:'说完了'},[],{}],
         ['reply_8',{choice:'reject',targets:[3]},[],{choice:'reject'}],

@@ -1,6 +1,7 @@
 import { actionKey, allowed, chatText } from '../protocol/actions.ts';
 import { compareSeq, identifiesMerchantDonor, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
-import type { campaignEvidence, HistoryEntry, Note, Recordings } from '../storage/recordings.ts';
+import type { campaignEvidence, HistoryEntry, Recordings } from '../storage/recordings.ts';
+import type { Note } from '../storage/notebook.ts';
 import { roles, type RoleId, victoryObjective, skills, type SkillId, randomTargetSkills } from '../data/catalog.ts';
 import { electionExplosionRule } from '../data/sheriff-badge.ts';
 
@@ -301,7 +302,9 @@ const tasks: Record<string,string> = {
     vote:'target 从 candidates 选一席，允许 null 时可用 null 弃权',
     game_chat:'text 会原样送给频道里的玩家。建议用自己的话先说判断或提议，再从本局选一条关键依据，讲清它为什么支持你的看法。线索不足时，可以直接追问影响判断的疑点。省去寒暄和逐席复盘。',
     end_speech:'直接交棒。',
-    append_note:'追加一条仅自己可见的笔记。', update_note:'用新正文替换指定编号的笔记。',
+    append_note:'追加一条仅自己可见的笔记。已有 16 条时，先删除再追加。',
+    update_note:'用新正文替换指定笔记，成功后返回新编号，原编号失效。',
+    delete_note:'删除本人指定编号的笔记，释放一个空位。',
     pass:'放弃本窗剩余技能', use_skill:'按实例的候选、数量和协助者选座',
     decision:'用 choice 答复本项邀请或裁定，按需选 targets',
     sheriff_candidacy:'报名时只表态一次，standing 填 true 上警或 false 不上警。警上发言及警选 PK 期间可填 false 退水，退水后仍无警选票。',

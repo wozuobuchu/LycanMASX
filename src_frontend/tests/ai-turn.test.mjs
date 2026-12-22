@@ -7,6 +7,11 @@ import {verifyElection} from './election-evidence.mjs';
 import {canDispatch, LISTEN_COOLDOWN_MS, requestPurpose} from '../src/ai/budget.ts';
 import {listeningDelay, observeListening, restoreListening} from '../src/ai/listening.ts';
 import {advanceBatch, batchOutcome, executeBatch, releasedNotes, startBatch} from '../src/ai/batch.ts';
+import {checkpoint, ownsSavedWrite, recoverProgress, restoreMemory, restoreWindow} from '../src/ai/decision-recovery.ts';
+import {correctDecision, mergeFeedback, noteFeedback} from '../src/ai/decision-feedback.ts';
+import {GameMemory, WindowState} from '../src/ai/seat-state.ts';
+import {editNotebook, emptyNotebook, noteReceipt, remainingNoteBatches} from '../src/storage/notebook.ts';
+import {parseToolInput, toolInput} from '../src/ai/tool-input.ts';
 import {toolPolicy} from '../src/ai/tool-policy.ts';
 import {decide} from '../src/ai/model.ts';
 import {refreshMoveDeadlines,requestMove} from '../src/ai/scheduler.ts';
@@ -276,7 +281,7 @@ test('first-day wolf prompts give the speaker a handoff and a listening wolf a w
     const listener=await request(p,[statement(3)],false,'',{provider:'xiaomi',localActions:[{action:'wait'}]});
     assert.match(listener.task,/5 号发言.*旁听.*wait/);
     const system=wire.messages.find(m=>m.role==='system').content;
-    assert.match(system,/同一回复中，recall、append_note、update_note、speak、faction_chat、collaboration_chat_\* 和 wait 可重复调用/);
+    assert.match(system,/同一回复中，recall、append_note、update_note、delete_note、speak、faction_chat、collaboration_chat_\* 和 wait 可重复调用/);
     assert.match(system,/不同工具可同批混用，前端会自动排序执行/);
     assert.doesNotMatch(wire.messages.find(m=>m.role==='system').content+listener.task,/end_speak/);
     assert.ok(wire.tools.some(t=>t.function.name==='wait'));
@@ -1029,12 +1034,12 @@ test('the fixture gives each newly observed game window its own time to act',asy
 
 test('every tool has a local execution policy and only notebook writes survive a closed window',async()=>{
     const groups=[['recall'],['speak','faction_chat','collaboration_chat_21'],['use_skill_7','vote','sheriff_candidacy','reply_32'],
-        ['pass'],['wait'],['end_speak'],['update_note','append_note']];
+        ['pass'],['wait'],['end_speak'],['update_note','append_note','delete_note']];
     const names=groups.flat();
     for(const [priority,tools] of groups.entries())for(const tool of tools){
         const policy=toolPolicy(tool);
         assert.equal(policy.priority,priority,tool);
-        assert.equal(policy.allowAfterWindow,['append_note','update_note'].includes(tool),tool);
+        assert.equal(policy.allowAfterWindow,['append_note','update_note','delete_note'].includes(tool),tool);
         assert.equal(policy.executor,priority===6?'note':tool==='recall'||tool==='wait'?tool:'game',tool);
     }
     assert.equal(toolPolicy('unrecognized').allowAfterWindow,false);
@@ -1046,8 +1051,8 @@ test('every tool has a local execution policy and only notebook writes survive a
         ran.push(call.tool);
         return {state:'success',detail:'ok'};
     },()=>{},async()=>{});
-    assert.deepEqual(ran,['update_note','append_note']);
-    assert.ok(steps.slice(0,-2).every(step=>step.state==='expired'));
+    assert.deepEqual(ran,['update_note','append_note','delete_note']);
+    assert.ok(steps.slice(0,-3).every(step=>step.state==='expired'));
 });
 
 test('the provider receives instructions to batch separate recall queries and act on their results',async t=>{
@@ -1134,7 +1139,6 @@ test('a late receipt can release only the original validated note tail, never an
     const calls=['append_note','vote','update_note','pass','append_note'].map((tool,index)=>
         ({tool,index,id:String(index),batchId:'wire',args:{},error:index===2?'笔记过长':undefined}));
     const batch=startBatch('1',calls,calls.map(c=>({action:c.tool})));
-    batch.noteVersion=3;
     const context=()=>({window:'1',permissions:{live:batch.offered,passCompleted:false}});
     const steps=await executeBatch(batch,context,async()=>({state:'unconfirmed',detail:'等待确认'}),()=>{},async()=>{});
     assert.equal(releasedNotes(batch,steps,true),undefined);
@@ -1143,7 +1147,6 @@ test('a late receipt can release only the original validated note tail, never an
     steps[0].state='success';
     assert.equal(releasedNotes(batch,steps,false),undefined);
     const tail=releasedNotes(batch,steps,true);
-    assert.equal(tail.noteVersion,3);
     const applied=[];
     const result=await executeBatch(tail,context,async call=>{
         applied.push(call.index);
@@ -1158,7 +1161,7 @@ test('handoff, expiry and genuine errors keep the original note order and step i
     const calls=['update_note','append_note','end_speak','wait','append_note','pass','vote','speak','recall']
         .map((tool,index)=>({tool,index,id:String(index),batchId:'reply',args:{}}));
     const live=calls.map(c=>({action:c.tool}));
-    for(const fault of ['none','expired','single','invalid_target','version','length']){
+    for(const fault of ['none','expired','single','invalid_target','storage','length']){
         let closed=false;
         const applied=[];
         const batch=startBatch('1',structuredClone(calls),live);
@@ -1169,7 +1172,7 @@ test('handoff, expiry and genuine errors keep the original note order and step i
             if(c.tool==='vote' && fault==='single')return {state:'expired',detail:'本项已过期'};
             if(c.tool==='vote' && fault==='invalid_target')return {state:'failed',detail:fault};
             if(c.tool==='end_speak')closed=true;
-            if(c.index===1 && fault==='version')return {state:'failed',detail:'笔记版本已更新'};
+            if(c.index===1 && fault==='storage')return {state:'failed',detail:'笔记写入失败'};
             return {state:'success',detail:'ok'};
         },()=>{},async()=>{});
         assert.deepEqual(steps.map(s=>s.index),[8,7,6,5,3,2,0,1,4]);
@@ -1190,4 +1193,182 @@ test('handoff, expiry and genuine errors keep the original note order and step i
             assert.ok(!applied.includes(4));
         }
     }
+});
+
+function noteBatch(window,batchId,...edits){
+    const calls=edits.map(([tool,args,error],index)=>({tool,args,...error && {error},id:String(index),index,batchId}));
+    return startBatch(window,calls,calls.map(call=>({action:call.tool})));
+}
+
+function noteArchive(){
+    const books=new Map();
+    return {
+        async notebook(game,stream){return books.get(game+'/'+stream) ?? emptyNotebook();},
+        async writeNote(game,stream,window,step,edit){
+            const next=editNotebook(await this.notebook(game,stream),window,step,edit);
+            books.set(game+'/'+stream,next);
+            return next;
+        },
+    };
+}
+
+test('uint32 notebook IDs wrap to a usable zero and never rewind on delete',()=>{
+    const zero=editNotebook({...emptyNotebook(),lastId:0xffffffff},'1',{batchId:'A',index:0},{tool:'append_note',text:'零'});
+    assert.deepEqual(zero.notes,[{id:0,text:'零'}]);
+    for(const tool of ['update_note','delete_note']){
+        const edit=tool==='delete_note'?{tool,id:0}:{tool,id:0,text:'替换'};
+        const args=tool==='delete_note'?{note_id:0}:{note_id:0,text:'替换'};
+        assert.deepEqual(parseToolInput(toolInput({action:tool},zero.notes),args),{args});
+        const step={batchId:'B',index:0};
+        const saved=editNotebook(zero,'1',step,edit);
+        assert.equal(editNotebook(saved,'1',step,edit),saved);
+        assert.equal(noteReceipt(saved,'1',step).noteId,tool==='delete_note'?0:1);
+        const next=editNotebook(saved,'2',step,{tool:'append_note',text:'新'});
+        assert.equal(next.notes.at(-1).id,tool==='delete_note'?1:2);
+    }
+});
+
+test('only stale note targets expire; real errors still stop a batch and charge only successful writes',async()=>{
+    const archive=noteArchive(), seat=new GameMemory('A').notebook;
+    const write=batch=>seat.write(batch,archive,'7','A').finally(()=>seat.settle(batch));
+    await seat.load(archive,'7','A');
+    const menu=[];
+    assert.equal(seat.offer(menu,'1',true),2);
+    assert.deepEqual(menu,[{action:'append_note'}]);
+    await write(noteBatch('1','A',['append_note',{text:'第一条'}],['append_note',{text:'第二条'}]));
+    const newer=noteBatch('3','B',['update_note',{note_id:1,text:'新判断'}]);
+    const later=noteBatch('2','C',['delete_note',{note_id:1}],['update_note',{note_id:1,text:'旧判断'}],
+        ['delete_note',{note_id:2}],['append_note',{text:'追加'}]);
+    const [updated,late]=await Promise.all([write(newer),write(later)]);
+    assert.deepEqual(late.map(s=>s.state),['expired','expired','success','success']);
+    assert.deepEqual(seat.notes,[{id:3,text:'新判断'},{id:4,text:'追加'}]);
+    assert.deepEqual(await write(newer),updated);
+    assert.deepEqual(await write(later),late);
+    const errors=await write(noteBatch('2','D',['update_note',{note_id:2,text:'过期'}],
+        ['append_note',{text:'啊'.repeat(201)},'超长'],['append_note',{text:'跳过'}]));
+    assert.deepEqual(errors.map(s=>s.state),['expired','failed','skipped']);
+    assert.equal(seat.offer([],'2',true),1);
+    assert.equal(seat.offer([],'3',true),1);
+    assert.deepEqual(seat.notes,[{id:3,text:'新判断'},{id:4,text:'追加'}]);
+});
+
+test('a full notebook can delete and append in one batch without reusing any ID',async()=>{
+    const archive=noteArchive(), seat=new GameMemory('A').notebook;
+    const write=batch=>seat.write(batch,archive,'7','A').finally(()=>seat.settle(batch));
+    await write(noteBatch('1','A',...Array.from({length:16},(_,n)=>['append_note',{text:String(n)}])));
+    const menu=[];
+    assert.equal(seat.offer(menu,'1',true),1);
+    assert.deepEqual(menu.map(a=>a.action),['append_note','update_note','delete_note']);
+    const edits=await write(noteBatch('1','B',['delete_note',{note_id:8}],['delete_note',{note_id:16}],
+        ['append_note',{text:'甲'}],['append_note',{text:'乙'}]));
+    assert.deepEqual(edits.map(step=>step.value.id),[8,16,17,18]);
+    assert.equal(seat.notes.length,16);
+    assert.equal(seat.notes[7].id,9);
+    assert.equal(seat.offer([],'1',true),0);
+    await write(noteBatch('2','C',...seat.notes.map(({id})=>['delete_note',{note_id:id}])));
+    assert.deepEqual(seat.notes,[]);
+    await write(noteBatch('2','D',['append_note',{text:'清空后'}]));
+    assert.deepEqual(seat.notes,[{id:19,text:'清空后'}]);
+});
+
+test('rehosting restores queued writes in order and isolates a private stream switched mid-write',async()=>{
+    const memory=new GameMemory('A'), state=new WindowState('2'), archive=noteArchive();
+    const first=noteBatch('1','A',['append_note',{text:'早'}]), second=noteBatch('2','B',['append_note',{text:'晚'}]);
+    memory.notebook.restore([first,second]);
+    state.attempts=5;
+    state.history.base=1;
+    state.history.rounds.set('B','incomplete');
+    state.history.rounds.set('C','failed');
+    const saved=JSON.parse(JSON.stringify(checkpoint(memory,state)));
+    const restored=restoreMemory('A',saved), {pending}=restored.notebook;
+    const same=restoreWindow('2',saved,pending), next=restoreWindow('3',saved,pending);
+    assert.deepEqual([same.attempts,same.failures,next.attempts,next.failures],[5,2,0,0]);
+    const held=Promise.withResolvers();
+    const baseWrite=archive.writeNote.bind(archive);
+    archive.writeNote=async(...args)=>{
+        const result=await baseWrite(...args);
+        if(args[1]==='A' && args[2]==='1')await held.promise;
+        return result;
+    };
+    const writes=pending.map(batch=>restored.notebook.write(batch,archive,'7','A'));
+    const other=restoreMemory('B');
+    await other.notebook.write(noteBatch('2','B',['append_note',{text:'另一席'}]),archive,'7','B');
+    held.resolve();
+    const [early,late]=await Promise.all(writes);
+    assert.deepEqual(restored.notebook.notes,[{id:1,text:'早'},{id:2,text:'晚'}]);
+    assert.deepEqual(other.notebook.notes,[{id:1,text:'另一席'}]);
+    assert.equal(remainingNoteBatches(await archive.notebook('7','A'),'2'),1);
+    same.history.correct('B',late);
+    same.history.correct('A',early);
+    assert.equal(same.failures,1);
+    assert.equal(next.failures,0);
+});
+
+test('a late delete stays behind the foreground append and edit across a mid-write reload',async()=>{
+    const archive=noteArchive(), memory=new GameMemory('A'), state=new WindowState('2');
+    await archive.writeNote('7','A','1',{batchId:'seed',index:0},{tool:'append_note',text:'原笔记'});
+    const current=noteBatch('2','B',['append_note',{text:'B1'}],['update_note',{note_id:1,text:'B2'}]);
+    state.pendingBatch=current;
+    const committed=Promise.withResolvers(), release=Promise.withResolvers();
+    const held={...archive,async writeNote(...args){
+        const book=await archive.writeNote(...args);
+        if(args[3].batchId==='B' && args[3].index===0){
+            committed.resolve();
+            await release.promise;
+        }
+        return book;
+    }};
+    const first=memory.notebook.write(current,held,'7','A');
+    await committed.promise;
+    const late=memory.notebook.write(noteBatch('1','A',['delete_note',{note_id:1}]),held,'7','A');
+    const saved=JSON.parse(JSON.stringify(checkpoint(memory,state)));
+    assert.equal(saved.foregroundNote,'B');
+    assert.equal(saved.pendingBatch,undefined);
+    const restored=restoreMemory('A',saved), tails=restored.notebook.pending;
+    const window=restoreWindow('2',saved,tails);
+    assert.equal(window.pendingBatch,tails[0]);
+    const writes=tails.map(tail=>restored.notebook.write(tail,archive,'7','A'));
+    assert.equal(restored.notebook.write(window.pendingBatch,archive,'7','A'),writes[0]);
+    const [applied,expired]=await Promise.all(writes);
+    assert.deepEqual(applied.map(step=>step.value.id),[2,3]);
+    assert.equal(expired[0].state,'expired');
+    assert.deepEqual(restored.notebook.notes,[{id:3,text:'B2'},{id:2,text:'B1'}]);
+    release.resolve();
+    assert.deepEqual(await first,applied);
+    assert.deepEqual(await late,expired);
+    assert.deepEqual(memory.notebook.notes,restored.notebook.notes);
+});
+
+test('recovery accepts only a matching window, batch and step before settling an interrupted command',()=>{
+    const state=new WindowState('3'), step={batchId:'A',index:0};
+    state.pendingBatch=startBatch('2',[{...ballotCall,...step}],[{action:'vote'}]);
+    state.pendingBatch.phase='wire';
+    const receipt={window:'2',step,id:'cmd',action:{action:'vote'},args:ballotCall.args,state:'accepted'};
+    for(const mismatch of [{window:'3'},{step:{...step,index:1}},{step:{...step,batchId:'B'}}]){
+        const write={...receipt,...mismatch};
+        assert.equal(ownsSavedWrite(state.pendingBatch,write),false);
+        assert.equal(recoverProgress(state,write).receipt.state,'unconfirmed');
+    }
+    const result=recoverProgress(state,receipt);
+    assert.equal(result.receipt.state,'success');
+    assert.equal(result.confirmed.commandId,'cmd');
+    assert.equal(state.consumed.size,0);
+});
+
+test('a late vote releases only the original note tail and preserves a newer decision in feedback',()=>{
+    const step={batchId:'A',index:0};
+    const batch=noteBatch('1','A',['vote',{target:3}],['delete_note',{note_id:1}],['append_note',{text:'迟到'}]);
+    const steps=batch.remaining.map((call,i)=>({...call,state:i?'skipped':'unconfirmed',detail:''}));
+    const entry={window:'1',steps,outcome:'待核对',priorFailures:2};
+    const feedback=mergeFeedback({window:'1',steps},{window:'2',detail:'新一窗'});
+    const result=correctDecision(entry,feedback,step,{state:'accepted'},true,batch);
+    assert.deepEqual(result.tail.remaining.map(call=>call.tool),['delete_note','append_note']);
+    assert.equal(result.decision.failures,2);
+    assert.equal(correctDecision(result.decision,result.feedback,step,{state:'accepted'},true,batch),undefined);
+    const completed=result.steps.map((s,i)=>({...s,state:i===1?'expired':'success'}));
+    const final=noteFeedback(result.feedback,'1','A',completed);
+    assert.deepEqual(final.previousBatch.steps,completed);
+    assert.deepEqual(final.corrections.map(s=>[s.window,s.tool,s.state]),[['1','vote','success'],['1','delete_note','expired']]);
+    assert.equal(final.detail,'新一窗');
+    assert.equal(final.window,'2');
 });

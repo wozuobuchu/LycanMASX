@@ -5,12 +5,12 @@ import { toolName, type RecallCursor } from './turn.ts';
 import { isNote, toolPolicy } from './tool-policy.ts';
 
 type WireEvidence = {commandId?:string; sequence?:string; protocolCheck?:ProtocolCheck & {replays:number}};
-export type StepResult = WireEvidence & {state:'success'|'expired'|'failed'|'unconfirmed'|'speech_ended'|'skipped'|'note_interrupted'|'note_pending';
+export type StepResult = WireEvidence & {state:'success'|'expired'|'failed'|'unconfirmed'|'speech_ended'|'skipped'|'note_pending';
     detail:string; nextAction?:string; value?:unknown; lateReceipt?:{previous:string; state:'accepted'|'failed'; code?:string}};
 export type BatchStep = Pick<ToolCall,'id'|'index'|'batchId'|'tool'|'args'> & StepResult;
 
 export function stopsBatch(step: StepResult) {
-    return !['success','expired','note_interrupted','note_pending'].includes(step.state);
+    return !['success','expired','note_pending'].includes(step.state);
 }
 
 export function batchOutcome(steps:BatchStep[]) {
@@ -29,8 +29,8 @@ export type ConfirmedAction = WireEvidence & {action:Action; args:Fields};
 export type BatchEvidence = {version?:string; privateSeq:string; waitBasis:string; deadlineWake?:boolean; lateReply?:boolean};
 export type PendingBatch = {
     completed:BatchStep[]; remaining:ToolCall[]; confirmed?:ConfirmedAction; evidence?:BatchEvidence; priorFailures?:number;
-    window?:string; offered?:Action[]; phase?:'ready'|'wire'|'note'|'recall';
-    noteVersion?:number; legacyNoteIndex?:number; recall?:{query:string; cursor?:RecallCursor; public:string; private:string; version:string};
+    window:string; offered:Action[]; phase:'ready'|'wire'; decisionKey?:[number,string];
+    recall?:{query:string; cursor?:RecallCursor; public:string; private:string; version:string};
     automatic?:{reason:string; label:string};
 };
 
@@ -64,8 +64,8 @@ export function releasedNotes(batch:PendingBatch, steps:BatchStep[], closed:bool
         if (step.state !== 'skipped' || !closed || !call || call.error) return;
         completed[i] = {...step,state:'expired',detail:'原行动窗口已结束'};
     }
-    return {window:batch.window,offered:batch.offered,evidence:batch.evidence,priorFailures:batch.priorFailures,
-        noteVersion:batch.noteVersion,phase:'ready',completed,remaining};
+    return {window:batch.window,offered:batch.offered,evidence:batch.evidence,priorFailures:batch.priorFailures,decisionKey:batch.decisionKey,
+        phase:'ready',completed,remaining};
 }
 
 type Permissions = {live:Action[]; signup?:{standing?:unknown}; passCompleted:boolean};
@@ -93,7 +93,6 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
     const [head,...rest] = progress.remaining;
     if (head && receipt) {
         const {confirmed,recall,...batch} = progress;
-        if (isNote(head.tool)) delete batch.noteVersion;
         progress = {...batch,phase:'ready',completed:[...batch.completed,{...head,...receipt}],remaining:rest};
     }
     const next = progress.remaining[0];
@@ -113,7 +112,7 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
             return {effect:'apply',progress,receipt:{state:'expired',detail:'原行动窗口已结束'}};
         if (context.replayPending) return {effect:'wait',progress};
     }
-    const action = permitted(next,progress.offered ?? [],context.permissions);
+    const action = permitted(next,progress.offered,context.permissions);
     if ('state' in action) return {effect:'apply',progress,receipt:action};
     return {effect:'execute',call:next,progress,action};
 }

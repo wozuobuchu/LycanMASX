@@ -20,6 +20,7 @@ const policies = {
     end_speak:          {priority:5, executor:'game',   allowAfterWindow:false},
     append_note:        {priority:6, executor:'note',   allowAfterWindow:true},
     update_note:        {priority:6, executor:'note',   allowAfterWindow:true},
+    delete_note:        {priority:6, executor:'note',   allowAfterWindow:true},
 } as const satisfies Record<string,ToolPolicy>;
 
 export function toolFamily(tool:string) {

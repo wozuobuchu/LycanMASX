@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {forwardSocket} from '../room-browser.mjs';
+
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+
+// Let IndexedDB commit the note but hold the notification seen by the seat.
+export async function holdNoteReceipt(page){
+    await page.evaluate(()=>{
+        const put=IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put=function(...args){
+            const request=put.apply(this,args);
+            if(this.name==='notebooks'){
+                IDBObjectStore.prototype.put=put;
+                request.addEventListener('success',event=>event.stopImmediatePropagation(),{once:true});
+                this.transaction.addEventListener('complete',()=>{
+                    window.releaseHeldNote=()=>request.dispatchEvent(new Event('success'));
+                });
+            }
+            return request;
+        };
+    });
+}
+
+export async function waitForDecision(page,match){
+    for(let i=0;i<150;i++){
+        const entry=await page.evaluate(async({window,seat,kind,tool,state,batchId,outcome})=>{
+            const db=await new Promise((ok,fail)=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
+            try{
+                const store=db.transaction('decisions').objectStore('decisions');
+                const read=request=>new Promise((ok,fail)=>{request.onsuccess=()=>ok(request.result);request.onerror=()=>fail(request.error);});
+                const [rows,keys]=await Promise.all([read(store.getAll()),read(store.getAllKeys())]);
+                const index=rows.findIndex(e=>e.window===window && e.seat===seat && e.kind===kind && (!batchId || e.batchId===batchId) &&
+                    (!tool || e.steps?.some(s=>s.tool===tool && s.state===state)) && (!outcome || e.outcome===outcome));
+                if(index<0)return;
+                const entry=rows[index], batch=entry.steps?.[0]?.batchId;
+                return {...entry,decisionKey:keys[index],copies:rows.filter(e=>e.steps?.[0]?.batchId===batch).length};
+            }finally{db.close();}
+        },match);
+        if(entry)return entry;
+        await delay(40);
+    }
+    assert.fail('Missing recorded decision '+JSON.stringify(match));
+}
+
+// Routed sockets forward through Node. Match each server receipt to the write on that socket.
+export async function forwardWithReceipts(host,url,onReceive,onSend){
+    const accepted=[], seats=new Map(), pending=new Map();
+    await forwardSocket(host,url,url,(m,route)=>{
+        if(m.data?.game_id)pending.set(route,{id:m.request_id,action:{...m.data,seat:seats.get(route)}});
+        return onSend?.(m,route);
+    },(m,route)=>{
+        if(m.event==='private_snapshot' && m.current_game)seats.set(route,m.current_game.seat);
+        const sent=pending.get(route);
+        if(sent && sent.id===m.request_id){
+            if(m.ok)accepted.push(sent.action);
+            pending.delete(route);
+        }
+        return onReceive(m,route,seats.get(route));
+    });
+    return accepted;
+}
+
+export async function seatCheckpoint(page,user,windowId){
+    const handle=await page.waitForFunction(({user,windowId})=>{
+        const prefix='lycan:host:requests:';
+        for(const [key,value] of Object.entries(sessionStorage)){
+            if(!key.startsWith(prefix) || JSON.parse(key.slice(prefix.length))[2]!==user)continue;
+            const saved=JSON.parse(value);
+            if(saved.window===windowId)return saved;
+        }
+    },{user,windowId});
+    return handle.jsonValue();
+}

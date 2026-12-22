@@ -6,45 +6,12 @@ import {openReleaseBrowser} from './release-browser.mjs';
 import {button,enter,forwardSocket,openChat,player} from './room-browser.mjs';
 import {verifyCampaign} from './election-evidence.mjs';
 import {addSeat,botRow,openSeat,finishBoard,hostedRoom,mockDecisions,mockMove,recordedDecisionMetrics,selectDeal,tab,watchRoom} from './hosted-room.mjs';
+import {forwardWithReceipts,holdNoteReceipt,seatCheckpoint,waitForDecision} from './fixtures/ai-dialogue.mjs';
 
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const move=(option,args={})=>({tool:option.tool,args});
 const raw=v=>v.history.flatMap(h=>h.recent);
 const lastRecall=v=>v.feedback?.steps?.findLast(s=>s.tool==='recall' && s.state==='success')?.value;
-
-// Let IndexedDB commit the note but hold the notification seen by the seat.
-async function holdNoteReceipt(page){
-    await page.evaluate(()=>{
-        const put=IDBObjectStore.prototype.put;
-        IDBObjectStore.prototype.put=function(...args){
-            const request=put.apply(this,args);
-            if(this.name==='notebooks'){
-                IDBObjectStore.prototype.put=put;
-                request.addEventListener('success',event=>event.stopImmediatePropagation(),{once:true});
-                this.transaction.addEventListener('complete',()=>{
-                    window.releaseHeldNote=()=>request.dispatchEvent(new Event('success'));
-                });
-            }
-            return request;
-        };
-    });
-}
-
-async function waitForDecision(page,match){
-    for(let i=0;i<150;i++){
-        const entry=await page.evaluate(async({window,seat,kind,tool,state,batchId,outcome})=>{
-            const db=await new Promise((ok,fail)=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
-            try{
-                const rows=await new Promise((ok,fail)=>{const r=db.transaction('decisions').objectStore('decisions').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
-                return rows.find(e=>e.window===window && e.seat===seat && e.kind===kind && (!batchId || e.batchId===batchId) &&
-                    (!tool || e.steps?.some(s=>s.tool===tool && s.state===state)) && (!outcome || e.outcome===outcome));
-            }finally{db.close();}
-        },match);
-        if(entry)return entry;
-        await delay(40);
-    }
-    assert.fail('Missing recorded decision '+JSON.stringify(match));
-}
 
 function skipNight(v){
     if(v.clock.phase!=='night_actions')return;
@@ -57,24 +24,6 @@ function campaignBudgetMove(attempt){
     if(attempt===3)return {tool:'append_note',args:{text:'核对本窗竞选记录'}};
     if(attempt%3===0)return {tool:'recall',args:{query:'窗口'+attempt}};
     return {tool:'sheriff_candidacy',args:{standing:'invalid'}};
-}
-
-// Routed sockets forward through Node. Match each server receipt to the write on that socket.
-async function forwardWithReceipts(host,url,onReceive,onSend){
-    const accepted=[], seats=new Map(), pending=new Map();
-    await forwardSocket(host,url,url,(m,route)=>{
-        if(m.data?.game_id)pending.set(route,{id:m.request_id,action:{...m.data,seat:seats.get(route)}});
-        return onSend?.(m,route);
-    },(m,route)=>{
-        if(m.event==='private_snapshot' && m.current_game)seats.set(route,m.current_game.seat);
-        const sent=pending.get(route);
-        if(sent && sent.id===m.request_id){
-            if(m.ok)accepted.push(sent.action);
-            pending.delete(route);
-        }
-        return onReceive(m,route,seats.get(route));
-    });
-    return accepted;
 }
 
 test('a late recall gets one action request while an ordinary retry leaves the queue and resumes next window',{timeout:90000},async t=>{
@@ -178,7 +127,7 @@ test('a late recall gets one action request while an ordinary retry leaves the q
     assert.equal(signups[0].length,10);
     const final=signups[0][9];
     assert.ok(final.clock.remainingMs>0 && final.clock.remainingMs<=8000,`late follow-up had ${final.clock.remainingMs} ms remaining`);
-    assert.deepEqual(final.options.map(a=>a.tool),['sheriff_candidacy','append_note','update_note']);
+    assert.deepEqual(final.options.map(a=>a.tool),['sheriff_candidacy','append_note','update_note','delete_note']);
     assert.equal(final.feedback.steps[0].tool,'recall');
     assert.equal(lastRecall(final).entries[0].event.seq,final.recallPage.query.slice('public#'.length));
     assert.equal('recalled' in final,false);
@@ -261,7 +210,7 @@ test('window limits finish the tenth action, reset failures on success and resum
         if(seat===0 && attempt===3)return {tool:'recall',args:{query:'窗口'+attempt}};
         if((seat===1 || seat===2) && attempt<10)return campaignBudgetMove(attempt);
         if(attempt===10){
-            assert.deepEqual(v.options.map(a=>a.tool),['sheriff_candidacy','append_note','update_note']);
+            assert.deepEqual(v.options.map(a=>a.tool),['sheriff_candidacy','append_note','update_note','delete_note']);
             if(seat===1)return {tool:'sheriff_candidacy',args:{standing:true}};
         }
         return invalid;
@@ -362,7 +311,7 @@ for(const rejected of [false,true]) test('the third failure during recovery skip
     const corrected=await host.waitForFunction(recorded,{win:signup,state});
     assert.equal(await corrected.jsonValue(),'不竞选，'+detail);
     const feedback=await host.evaluate(({user,win})=>{
-        const key=Object.keys(sessionStorage).find(k=>k.startsWith('lycan:batch:') && JSON.parse(k.slice('lycan:batch:'.length))[2]===user);
+        const key=Object.keys(sessionStorage).find(k=>k.startsWith('lycan:host:batch:') && JSON.parse(k.slice('lycan:host:batch:'.length))[2]===user);
         const entry=JSON.parse(sessionStorage.getItem(key));
         return entry.window===win ? entry : entry.previousBatch;
     },{user:hand.user_id,win:signup});
@@ -552,8 +501,8 @@ for(const dispatched of [false,true]) test(dispatched
     assert.equal(views.length,dispatched?2:1);
     assert.ok(!targets(views.at(-1)).includes(leaving));
     const user=first.roster.find(p=>p.seat===first.private.seat).user_id;
-    const saved=()=>host.evaluate(id=>JSON.parse(Object.entries(sessionStorage).find(([k])=>k.startsWith('lycan:requests:') &&
-        JSON.parse(k.slice('lycan:requests:'.length))[2]===id)[1]),user);
+    const saved=()=>host.evaluate(id=>JSON.parse(Object.entries(sessionStorage).find(([k])=>k.startsWith('lycan:host:requests:') &&
+        JSON.parse(k.slice('lycan:host:requests:'.length))[2]===id)[1]),user);
     assert.equal((await saved()).listening.pending,false);
     await host.clock.fastForward(LISTEN_COOLDOWN_MS);
     assert.equal((await saved()).count,dispatched?2:1);
@@ -763,7 +712,7 @@ for(const changedWindow of [false,true]) test('a rehosted candidate verifies its
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-resumed-batch-'+n,{remember:n<3});
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();await spoken.promise;
-    const checkpoint=await host.evaluate(()=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:requests:'))
+    const checkpoint=await host.evaluate(()=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:host:requests:'))
         .map(([,v])=>JSON.parse(v)).find(v=>v.count===10));
     assert.deepEqual(checkpoint?.pendingBatch?.remaining.map(c=>c.tool),['speak','sheriff_candidacy']);
     await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
@@ -1215,8 +1164,8 @@ for(const {timing,lateChange,pendingVote,onTime,slowDispatch} of [
         if(slowDispatch){
             await host.waitForFunction(()=>window.releaseLateDispatch && performance.timeOrigin+performance.now()>=window.dispatchBy);
             await host.evaluate(()=>window.releaseLateDispatch());
-            await host.waitForFunction(({win,user})=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:requests:') &&
-                JSON.parse(k.slice('lycan:requests:'.length))[2]===user).map(k=>JSON.parse(sessionStorage[k]))
+            await host.waitForFunction(({win,user})=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:requests:') &&
+                JSON.parse(k.slice('lycan:host:requests:'.length))[2]===user).map(k=>JSON.parse(sessionStorage[k]))
                 .some(s=>s.window===win && s.count===1),{win:windowId,user:hand.user_id});
         }
     }
@@ -1232,7 +1181,7 @@ for(const {timing,lateChange,pendingVote,onTime,slowDispatch} of [
         const original=await waitForDecision(host,{window:windowId,seat:3,tool:'append_note',state:'success'});
         assert.deepEqual(original.steps.map(s=>s.state),['expired','success']);
     } else if(lateChange){
-        const feedback=await host.waitForFunction(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:batch:'))
+        const feedback=await host.waitForFunction(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:batch:'))
             .map(k=>JSON.parse(sessionStorage[k])).find(f=>f.window===win && f.steps?.some(s=>s.tool==='vote' && s.args.target===2 &&
                 ['unconfirmed','failed'].includes(s.state))),windowId).then(handle=>handle.jsonValue());
         if(pendingVote)assert.match(feedback.steps[0].nextAction,/目标 2 号已失效/);
@@ -1293,7 +1242,7 @@ for(const purpose of ['first','reserved']) test('a voter retains its '+purpose+'
     const ballot=prompts.at(-1);
     assert.ok(ballot.clock.remainingMs>0 && ballot.clock.remainingMs<=7000);
     assert.ok(!ballot.public.vote.candidates.includes(2));
-    assert.deepEqual(ballot.options.map(a=>a.tool),purpose==='reserved'?['vote','append_note','update_note','recall']:['vote','append_note','recall']);
+    assert.deepEqual(ballot.options.map(a=>a.tool),purpose==='reserved'?['vote','append_note','update_note','delete_note','recall']:['vote','append_note','recall']);
     assert.deepEqual(votes().map(a=>a.target),[0]);
     const entry=await waitForDecision(host,{window:windowId,seat:3,tool:'vote',state:'success'});
     assert.equal(entry.requestPurpose,purpose);
@@ -1350,20 +1299,21 @@ test('a slow notebook crossing eight seconds preserves the vote reserved when th
     await waitForDecision(host,{window:windowId,seat:3,tool:'append_note',state:'success'});
 });
 
-for(const {title,expired=false,rehost=false} of [
+for(const {title,expired=false,rehost=false,crossWindow=false} of [
     {title:'a late third rejection cancels an unpaid correction and immediately abstains'},
     {title:'a late expired vote releases notes without clearing earlier failures or retrying the vote',expired:true},
+    {title:'a vote receipt after switching windows corrects one recording and leaves the new budget alone',expired:true,crossWindow:true},
     {title:'rehosting during a late vote correction preserves the recorded model request',expired:true,rehost:true},
 ]) test(title,{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     const submitted=Promise.withResolvers();
-    let socket, original, windowId, calls=0;
+    let socket, original, windowId, user, calls=0, sent=0;
     const accepted=await forwardWithReceipts(host,server.url,(m,route,seat)=>{
         if(m.event==='private_snapshot' && seat===3)socket=route;
     },(m,route)=>{
         if(route!==socket || m.data?.action!=='vote' || m.data.target!==2)return;
-        original=m;windowId=m.data.window_id;submitted.resolve();return false;
+        sent++;original=m;windowId=m.data.window_id;submitted.resolve();return false;
     });
     await host.evaluate(()=>{
         const send=Worker.prototype.postMessage;
@@ -1378,8 +1328,10 @@ for(const {title,expired=false,rehost=false} of [
         };
     });
     await mockDecisions(context,v=>{
+        if(crossWindow && windowId && v.clock.window!==windowId)return;
         if(v.clock.phase==='sheriff_signup')return {tool:'sheriff_candidacy',args:{standing:v.private.seat<3}};
         if(v.clock.phase==='sheriff_vote' && v.private.seat===3){
+            user=v.roster.find(p=>p.seat===3).user_id;
             if(++calls<3)return {tool:'vote',args:{target:'invalid'}};
             return [{tool:'vote',args:{target:2}},{tool:'append_note',args:{text:'核对迟到的投票回执'}}];
         }
@@ -1393,6 +1345,20 @@ for(const {title,expired=false,rehost=false} of [
     const match={window:windowId,seat:3,tool:'vote'};
     const pending=await waitForDecision(host,{...match,state:'unconfirmed'});
     assert.equal(pending.steps[1].state,'skipped');
+    let before;
+    if(crossWindow){
+        // The immediate successor may give only the sheriff an action. Speech starts a listening checkpoint for every seat.
+        let next=windowId;
+        do {
+            await server.advance();
+            await host.waitForFunction(win=>{
+                const phase=document.querySelector('.live-phase');
+                return phase && phase.dataset.window!==win;
+            },next);
+            next=await host.locator('.live-phase').getAttribute('data-window');
+        } while(!['day_speech','tie_speech'].includes(await host.locator('.live-phase').getAttribute('data-phase')));
+        before=await seatCheckpoint(host,user,next);
+    }
     if(rehost)await holdNoteReceipt(host);
     socket.send(JSON.stringify({op:original.op,request_id:original.request_id,ok:false,error:expired?'deadline_passed':'invalid_target'}));
     const votes=()=>accepted.filter(a=>a.window_id===windowId && a.seat===3 && a.action==='vote');
@@ -1407,7 +1373,16 @@ for(const {title,expired=false,rehost=false} of [
         }
         const corrected=await waitForDecision(host,{...match,batchId:pending.batchId,tool:'append_note',state:'success'});
         assert.deepEqual(corrected.steps.map(s=>s.state),['expired','success']);
+        assert.equal(sent,1);
+        assert.equal(corrected.copies,1);
+        assert.deepEqual(corrected.decisionKey,pending.decisionKey);
         assert.equal(corrected.input,pending.input);
+        if(crossWindow){
+            const after=await seatCheckpoint(host,user,before.window);
+            assert.deepEqual([after.window,after.count,after.failures,after.toolBatches],
+                [before.window,before.count,before.failures,before.toolBatches]);
+            assert.equal(after.failures,0);
+        }
         assert.deepEqual(corrected.result,pending.result);
         assert.equal(corrected.steps[0].nextAction,undefined);
         assert.equal(corrected.outcome,'已过期');
@@ -1555,7 +1530,7 @@ test('both signup choices survive a delayed snapshot, a changed candidate list a
     for(let i=0;i<250 && signups().filter(a=>a.seat<2).length<2;i++)await delay(40);
     assert.deepEqual(signups().filter(a=>a.seat<2).map(a=>[a.seat,a.standing]).sort(),[[0,true],[1,false]]);
     await host.waitForFunction(win=>[0,1].every(seat=>Object.keys(sessionStorage)
-        .filter(key=>key.startsWith('lycan:batch:')).map(key=>JSON.parse(sessionStorage.getItem(key)))
+        .filter(key=>key.startsWith('lycan:host:batch:')).map(key=>JSON.parse(sessionStorage.getItem(key)))
         .some(f=>f.window===win && f.steps?.length===3 && f.steps[0].args.standing===(seat===0) &&
             f.steps[0].state==='success' && f.steps[1].state==='success' && f.steps[2].state==='skipped' &&
             f.steps[2].detail===(seat===0?'已保留上警选择':'已保留不上警选择'))),window);
@@ -1776,7 +1751,7 @@ for(const invalid of [false,true]) test('wolves in the final eight seconds can a
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-last-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     for(let i=0;i<150 && accepted.filter(a=>a.window_id===window && a.action==='use_skill').length<(invalid?1:2);i++)await delay(50);
-    if(invalid)await host.waitForFunction(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:batch:'))
+    if(invalid)await host.waitForFunction(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:batch:'))
         .map(k=>JSON.parse(sessionStorage[k])).some(f=>f.window===win && f.steps?.some(s=>s.state==='failed' && s.detail.includes('-1'))),window);
     assert.equal(views.length,3);
     assert.equal(new Set(views.map(v=>v.private.seat)).size,2);
@@ -1784,7 +1759,7 @@ for(const invalid of [false,true]) test('wolves in the final eight seconds can a
         assert.ok(v.clock.remainingMs<=8000);
         assert.equal(v.noteStatus,'加载中');
         assert.ok(['recall','wait'].every(tool=>v.options.some(a=>a.tool===tool)));
-        assert.ok(!v.options.some(a=>['append_note','update_note'].includes(a.tool)));
+        assert.ok(!v.options.some(a=>['append_note','update_note','delete_note'].includes(a.tool)));
         assert.deepEqual(accepted.filter(a=>a.seat===v.private.seat && a.window_id===window).map(a=>a.action),
             invalid && v.private.seat===views[0].private.seat?['game_chat']:['game_chat','use_skill']);
     }
@@ -1932,8 +1907,7 @@ for(const writing of [false,true]) test(writing
     },window);
 });
 
-for(const legacy of [false,true]) test('a rehosted discussion sees a peer reply received during its pending chat '+
-    (legacy?'with an older checkpoint':'using the original evidence'),{timeout:60000},async t=>{
+test('a rehosted discussion sees a peer reply received during its pending chat',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
     const proposal='先听队友的刀口。', answer='我建议另一位。', confirm='收到，我同意。';
@@ -1961,17 +1935,16 @@ for(const legacy of [false,true]) test('a rehosted discussion sees a peer reply 
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     for(let i=0;i<200 && !accepted.some(a=>a.text===answer);i++)await delay(50);
     assert.ok(accepted.some(a=>a.text===answer));
-    const evidence=await host.evaluate(legacy=>{
-        for(const key of Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:requests:'))){
+    const evidence=await host.evaluate(()=>{
+        for(const key of Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:requests:'))){
             const s=JSON.parse(sessionStorage[key]);
             if(s.pendingBatch?.remaining?.[0].tool!=='faction_chat')continue;
             const evidence=s.pendingBatch.evidence;
-            if(legacy){delete s.pendingBatch.evidence;delete s.toolBatches;}
-            else for(const tool of ['wait','end_speak','pass'])s.toolBatches[tool]=['old-1','old-2'];
+            for(const tool of ['wait','end_speak','pass'])s.toolBatches[tool]=['old-1','old-2'];
             sessionStorage.setItem(key,JSON.stringify(s));
             return {privateSeq:evidence.privateSeq,waitBasis:evidence.waitBasis,requests:s.count};
         }
-    },legacy);
+    });
     assert.ok(evidence?.privateSeq && evidence.waitBasis);
     rehoused=true;await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
@@ -1980,7 +1953,7 @@ for(const legacy of [false,true]) test('a rehosted discussion sees a peer reply 
     for(let i=0;i<120 && !writes().some(a=>a.action==='use_skill');i++)await delay(50);
     assert.equal(views.length,2);
     assert.ok(views[0].clock.remainingMs>16000 && views[0].options.some(a=>a.tool==='faction_chat'));
-    assert.equal(views[0].batchesRemaining.recall,legacy?Math.max(0,2-evidence.requests):2);
+    assert.equal(views[0].batchesRemaining.recall,2);
     assert.partialDeepStrictEqual(views[0].batchesRemaining,{faction_chat:1,use_skill:2});
     assert.partialDeepStrictEqual(views[1].batchesRemaining,{faction_chat:0,use_skill:2});
     for(const view of views){
@@ -2058,7 +2031,7 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
     }
     // An actual fetch consumes the restored late slot exactly once.
     if(urgent){
-        const saved=await host.evaluate(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:requests:'))
+        const saved=await host.evaluate(win=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:requests:'))
             .map(k=>JSON.parse(sessionStorage.getItem(k))).filter(s=>s.window===win && s.count===2),windowId);
         assert.ok(saved.some(s=>s.continuation===false));
     }
@@ -2072,7 +2045,7 @@ for(const localTool of ['recall','append_note']) test('a new speaker acts before
         window.recordedBatches=[];
         const method=tool==='recall'?'getAll':'put';
         const store=tool==='recall'?'events':'notebooks';
-        const read=IDBObjectStore.prototype[method], add=IDBObjectStore.prototype.add;
+        const read=IDBObjectStore.prototype[method];
         IDBObjectStore.prototype[method]=function(...args){
             const request=read.apply(this,args);
             if(window.holdRead && this.name===store && (tool==='recall'?args.length===1:args[0].notes.some(n=>n.text==='旧窗口已返回的笔记')))
@@ -2082,10 +2055,11 @@ for(const localTool of ['recall','append_note']) test('a new speaker acts before
                 },{once:true});
             return request;
         };
-        IDBObjectStore.prototype.add=function(value,...args){
+        const put=IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put=function(value,...args){
             if(this.name==='decisions' && value.steps)
                 window.recordedBatches.push({window:value.window,seat:value.seat,steps:value.steps,outcome:value.outcome});
-            return add.call(this,value,...args);
+            return put.call(this,value,...args);
         };
     },localTool);
     const seats=new Map(), writes=[], pending=new Map(), accepted=[], release=Promise.withResolvers();
@@ -2234,7 +2208,7 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
     assert.ok(followUp.recallPage && followUp.clock.remainingMs>8000);
     assert.ok(followUp.options.some(a=>a.tool==='wait'));
     await host.waitForFunction(({win,id})=>Object.entries(sessionStorage).some(([key,value])=>{
-        if(!key.startsWith('lycan:requests:') || JSON.parse(key.slice('lycan:requests:'.length))[2]!==id)return false;
+        if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==id)return false;
         const saved=JSON.parse(value);
         return saved.window===win && saved.recalled?.query==='窗口'+win && !saved.pendingBatch;
     }),{win:firstWindow,id:sockets.get(listener).hand.user_id});
@@ -2350,7 +2324,7 @@ test('late voters submit their ballot even when notes are ready or a notebook re
     for(const v of [views.get(2)[0],views.get(5)[1]]){
         assert.equal(v.noteStatus,'就绪');
         assert.ok(v.clock.remainingMs>8000);
-        assert.deepEqual(v.options.map(a=>a.tool),v.private.seat===5?['vote','append_note','update_note','recall']:['vote','append_note','recall']);
+        assert.deepEqual(v.options.map(a=>a.tool),v.private.seat===5?['vote','append_note','update_note','delete_note','recall']:['vote','append_note','recall']);
     }
     const failed=await waitForDecision(host,{window:voteWindow,seat:2,tool:'append_note',state:'failed'});
     assert.equal(failed.outcome,'已受理');
@@ -2435,9 +2409,10 @@ test('a voter retries with delivered history before a slow archive read can cons
     await host.evaluate(()=>window.releaseHistory());
 });
 
-for(const mode of ['through an interrupted archive write','while verifying the note on a short clock','with a legacy note before a failed action'])
+for(const [mode,tool] of [['through an interrupted archive write','append_note'],['while verifying the note on a short clock','append_note'],
+    ['after editing','update_note'],['after deleting','delete_note']])
 test('rehosting after the notebook transaction commits resumes the original signup exactly once '+mode,{timeout:60000},async t=>{
-    const short=mode.startsWith('while'), legacy=mode.startsWith('with');
+    const short=mode.startsWith('while');
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     let windowId,calls=0;
@@ -2448,23 +2423,24 @@ test('rehosting after the notebook transaction commits resumes the original sign
         }
     });
     const text='报名之后记下的判断';
-    await host.evaluate(text=>{
+    await host.evaluate(({text,tool})=>{
         const put=IDBObjectStore.prototype.put;
         IDBObjectStore.prototype.put=function(book,...args){
             const req=put.call(this,book,...args);
-            if(this.name==='notebooks' && book.notes.some(n=>n.text===text)){
+            if(this.name==='notebooks' && (tool==='delete_note' ? !book.notes.length : book.notes.some(n=>n.text===text))){
                 req.addEventListener('success',e=>e.stopImmediatePropagation(),{once:true});
                 this.transaction.addEventListener('complete',()=>window.committedNote=book);
             }
             return req;
         };
-    },text);
+    },{text,tool});
     await mockDecisions(context,v=>{
         if(v.clock.phase!=='sheriff_signup')return skipNight(v) ?? mockMove(v);
         if(v.private.seat!==0)return;
         calls++;windowId=v.clock.window;
         if(!short && calls===1)return [{tool:'recall',args:{query:'本局没有这段话'}},{tool:'append_note',args:{text:'第一批判断'}}];
-        if(!short)return [{tool:'recall',args:{query:'public#1'}},{tool:'append_note',args:{text}},
+        if(!short)return [{tool:'recall',args:{query:'public#1'}},
+            {tool,args:tool==='append_note'?{text}:tool==='delete_note'?{note_id:1}:{note_id:1,text}},
             {tool:'recall',args:{query:'窗口'+windowId}},{tool:'append_note',args:{text:'第二批续写'}},
             {tool:'sheriff_candidacy',args:{standing:true}}];
         return [{tool:'sheriff_candidacy',args:{standing:true}},{tool:'append_note',args:{text}},
@@ -2473,26 +2449,18 @@ test('rehosting after the notebook transaction commits resumes the original sign
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-committed-note-'+n,{remember:n===0});
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     const book=await (await host.waitForFunction(()=>window.committedNote)).jsonValue();
-    assert.equal(book.batches.length,short?1:2);
-    assert.equal(book.writes,undefined);
-    if(!short)await host.evaluate(({batchId,legacy})=>{
-        // Older hosts saved the active batch and request count, but no recall batch IDs.
-        const key=Object.keys(sessionStorage).find(k=>k.startsWith('lycan:requests:') &&
-            JSON.parse(sessionStorage[k]).pendingBatch?.remaining?.[0]?.batchId===batchId);
-        const saved=JSON.parse(sessionStorage[key]);
-        delete saved.toolBatches;
-        if(legacy){
-            const batch=saved.pendingBatch;
-            batch.phase='note';
-            batch.remaining.push({batchId,index:5,id:'invalid',tool:'sheriff_candidacy',args:{},error:'缺少 standing'});
-        }
-        sessionStorage.setItem(key,JSON.stringify(saved));
-    },{batchId:book.receipts.at(-1).batchId,legacy});
-    if(short)assert.ok(await host.evaluate(batchId=>Object.keys(sessionStorage).some(k=>k.startsWith('lycan:requests:') &&
-        JSON.parse(sessionStorage[k]).pendingNotes?.remaining?.[0]?.batchId===batchId),book.receipts.at(-1).batchId));
+    const receipts=book.receipts[windowId];
+    assert.equal(new Set(receipts.map(step=>step.batchId)).size,short?1:2);
+    const decisionKey=await host.evaluate(({batchId,short})=>Object.entries(sessionStorage)
+        .filter(([key])=>key.startsWith('lycan:host:requests:'))
+        .map(([,value])=>JSON.parse(value))
+        .filter(saved=>short?!saved.foregroundNote:saved.foregroundNote===batchId)
+        .flatMap(saved=>saved.pendingNotes).find(batch=>batch.remaining[0].batchId===batchId)?.decisionKey,{batchId:receipts.at(-1).batchId,short});
+    assert.ok(decisionKey);
     await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
-    await host.evaluate(short=>{
-        const proto=IDBObjectStore.prototype,get=proto.get,add=proto.add;
+    const interrupt=mode.startsWith('through');
+    await host.evaluate(({short,interrupt})=>{
+        const proto=IDBObjectStore.prototype,get=proto.get,put=proto.put;
         window.heldNoteReads=[];
         proto.get=function(...args){
             const req=get.apply(this,args);
@@ -2501,44 +2469,46 @@ test('rehosting after the notebook transaction commits resumes the original sign
             },{once:true});
             return req;
         };
-        proto.add=function(value,...args){
-            const req=add.call(this,value,...args);
-            if(!short && this.name==='decisions' && value.kind==='restored' && value.steps?.some(s=>s.tool==='append_note')){
+        proto.put=function(value,...args){
+            const req=put.call(this,value,...args);
+            if(interrupt && this.name==='decisions' && value.kind==='restored' && value.steps?.some(s=>s.tool==='append_note')){
                 this.transaction.abort();
                 window.archiveInterrupted=true;
             }
             return req;
         };
-    },short);
+    },{short,interrupt});
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,0).getByRole('checkbox').check();await button(host,'拉入当前房间').click();
-    const match={window:windowId,seat:0,kind:'restored',tool:'append_note'};
+    const match={window:windowId,seat:0,kind:'restored',tool};
     if(short){
         await host.waitForFunction(()=>window.heldNoteReads.length>=2);
         assert.equal(accepted.filter(a=>a.seat===0 && a.action==='sheriff_candidacy').length,1);
         await host.evaluate(()=>window.heldNoteReads.forEach(req=>req.dispatchEvent(new Event('success'))));
-    }else{
+    }else if(interrupt){
         await host.waitForFunction(()=>window.archiveInterrupted);
         await button(host,'关闭侧栏').click();
         await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
         await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
         await botRow(host,0).getByRole('checkbox').check();await button(host,'拉入当前房间').click();
     }
-    const {steps,failures}=await waitForDecision(host,{...match,state:'success'});
+    const recorded=await waitForDecision(host,{...match,state:'success'});
+    const {steps,failures}=recorded;
+    assert.deepEqual(recorded.decisionKey.slice(-2),decisionKey);
+    assert.equal(recorded.copies,1);
     assert.deepEqual(steps.map(s=>s.tool),short?['sheriff_candidacy','append_note','append_note']:
-        ['recall','recall','sheriff_candidacy',...(legacy?['sheriff_candidacy']:[]),'append_note','append_note']);
-    assert.deepEqual(steps.map(s=>s.state),short?['success','success','failed']:legacy?
-        ['success','success','success','failed','success','skipped']:Array(5).fill('success'));
+        ['recall','recall','sheriff_candidacy',tool,'append_note']);
+    assert.deepEqual(steps.map(s=>s.state),short?['success','success','failed']:Array(5).fill('success'));
     if(short){
         assert.equal(failures,1);
-        const budget=await host.evaluate(win=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:requests:'))
+        const budget=await host.evaluate(win=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:host:requests:'))
             .map(([,v])=>JSON.parse(v)).find(v=>v.window===win && v.signupConfirmed),windowId);
         assert.equal(budget.failures,1);
-        assert.ok(!budget.pendingNotes);
+        assert.deepEqual(budget.pendingNotes,[]);
     }
-    const committed=steps.find(s=>s.tool==='append_note');
-    assert.deepEqual(book.receipts.at(-1),{batchId:committed.batchId,index:committed.index,noteId:committed.value.id});
-    if(!short && !legacy)assert.equal(steps[4].value.id,3,'the second batch can resume and append one new note after rehosting');
+    const committed=steps.find(s=>s.tool===tool);
+    assert.deepEqual(receipts.at(-1),{batchId:committed.batchId,index:committed.index,noteId:committed.value.id});
+    if(!short)assert.equal(steps[4].value.id,tool==='delete_note'?2:3,'the second batch can resume and append one new note after rehosting');
     assert.equal(accepted.filter(a=>a.seat===0 && a.action==='sheriff_candidacy').length,1);
     assert.equal(calls,short?1:2);
 });
@@ -2563,8 +2533,10 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
             // An intervening batch replaces the recall receipt before the page reloads.
             if(v.feedback.steps[0].tool==='recall')return [
                 {tool:'update_note',args:{note_id:v.notes[0].id,text:'已核对第一页'}},
+                {tool:'delete_note',args:{note_id:v.notes[0].id}},
                 {tool:'append_note',args:{text:'继续查更早记录'}},
                 {tool:'update_note',args:{note_id:v.notes[1].id,text:'保留投票依据'}},
+                {tool:'delete_note',args:{note_id:v.notes[2].id}},
             ];
             firstPage.resolve(v);return;
         }
@@ -2597,7 +2569,9 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
     assert.deepEqual(views[1].feedback.steps[0].value.entries,[],'an empty lookup still executed');
     assert.equal('recalled' in views[1],false);
     assert.deepEqual(lastRecall(views[1]).entries,first.recalled,'a later note batch must not lose the current page');
-    assert.deepEqual(first.notes.map(n=>n.text),['已核对第一页','保留投票依据','待确认','继续查更早记录']);
+    assert.deepEqual(first.notes,[{id:4,text:'已核对第一页'},{id:6,text:'保留投票依据'},{id:5,text:'继续查更早记录'}]);
+    assert.deepEqual(first.feedback.steps.map(s=>s.state),['success','expired','success','success','success']);
+    assert.deepEqual(first.feedback.steps.map(s=>s.value?.id),[4,undefined,5,6,3]);
     assert.ok(first.options.some(a=>a.tool==='recall') && !first.options.some(a=>a.tool.endsWith('_note')));
     assert.ok(first.recallPage.hasEarlier);
     assert.equal(first.recalled.length,24);
@@ -2609,9 +2583,10 @@ test('a rehosted voter continues the same recall page and casts its ballot',{tim
     for(let i=0;i<160 && !votes().length;i++)await delay(40);
     assert.deepEqual(votes().map(a=>a.target),[0]);
     assert.equal(restored.length,2);
+    assert.deepEqual(restored[0].notes,first.notes);
     assert.deepEqual(restored[0].recallPage,first.recallPage);
     assert.deepEqual(restored[0].recalled,first.recalled);
-    assert.deepEqual(restored[0].feedback.steps.map(s=>s.tool),['update_note','append_note','update_note']);
+    assert.deepEqual(restored[0].feedback.steps.map(s=>s.tool),['update_note','delete_note','append_note','update_note','delete_note']);
     assert.partialDeepStrictEqual(restored.map(v=>v.batchesRemaining),[{recall:1,notes:0,vote:2},{recall:0,notes:0,vote:2}]);
     assert.ok(!restored[1].options.some(a=>a.tool==='recall' || a.tool.endsWith('_note')));
     assert.equal(restored[1].feedback.steps[0].state,'success');
@@ -2625,9 +2600,9 @@ test('a speaker recalls live evidence and hands over while the previous window i
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     await host.evaluate(()=>{
         window.heldDeclarations=new Map();
-        const add=IDBObjectStore.prototype.add, read=IDBObjectStore.prototype.getAll;
-        IDBObjectStore.prototype.add=function(value,...args){
-            const request=add.call(this,value,...args);
+        const put=IDBObjectStore.prototype.put, read=IDBObjectStore.prototype.getAll;
+        IDBObjectStore.prototype.put=function(value,...args){
+            const request=put.call(this,value,...args);
             if(this.name==='decisions' && value.input && value.steps?.some(s=>s.tool==='sheriff_candidacy' && s.detail==='已受理')){
                 const v=JSON.parse(value.input);
                 if(v.clock.phase==='sheriff_signup')request.addEventListener('success',event=>{
@@ -2705,7 +2680,7 @@ test('a wolf with no remaining skill completes a batched pass locally before the
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-last-skill-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
-    await host.waitForFunction(()=>Object.keys(sessionStorage).filter(key=>key.startsWith('lycan:batch:'))
+    await host.waitForFunction(()=>Object.keys(sessionStorage).filter(key=>key.startsWith('lycan:host:batch:'))
         .map(key=>JSON.parse(sessionStorage.getItem(key))).some(f=>f.steps?.length===2 &&
             f.steps[0].tool.startsWith('use_skill_') && f.steps[0].state==='success' &&
             f.steps[1].tool==='pass' && f.steps[1].state==='success' && f.steps[1].detail.includes('无需提交')));
@@ -2985,7 +2960,7 @@ test('a handoff preserves the listening charge when fetch beats its acknowledgem
     const {route,hand}=shortened;
     route.send(JSON.stringify({...hand,event:'calibration',remaining_ms:7000}));
     await host.waitForFunction(id=>Object.entries(sessionStorage).some(([key,value])=>{
-        if(!key.startsWith('lycan:requests:') || JSON.parse(key.slice('lycan:requests:'.length))[2]!==id)return false;
+        if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==id)return false;
         const state=JSON.parse(value);
         return state.count===0 && state.listening?.pending && state.listening.lastSent===undefined;
     }),hand.user_id);
@@ -2993,7 +2968,7 @@ test('a handoff preserves the listening charge when fetch beats its acknowledgem
     await host.waitForFunction(()=>window.retryHeld);
     for(let i=0;i<100 && !recalibrated.length;i++)await delay(40);
     assert.equal(recalibrated.length,1,await host.evaluate(id=>Object.entries(sessionStorage).find(([key])=>
-        key.startsWith('lycan:requests:') && JSON.parse(key.slice('lycan:requests:'.length))[2]===id)?.[1],hand.user_id));
+        key.startsWith('lycan:host:requests:') && JSON.parse(key.slice('lycan:host:requests:'.length))[2]===id)?.[1],hand.user_id));
     await waitForDecision(host,{window:recalibrated[0].clock.window,seat:recalibrated[0].private.seat,tool:'wait',state:'success'});
     await host.clock.fastForward(61000);
     for(let i=0;i<100 && !retried.length;i++)await delay(40);
@@ -3002,14 +2977,47 @@ test('a handoff preserves the listening charge when fetch beats its acknowledgem
     assert.equal(retried[0].feedback.detail,'请求超时');
     assert.deepEqual(recalibrated.map(v=>v.clock.window),[retried[0].clock.window]);
     await waitForDecision(host,{window:retried[0].clock.window,seat:retried[0].private.seat,tool:'wait',state:'success'});
-    const budgets=await host.evaluate(win=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:requests:'))
-        .map(([k,v])=>[JSON.parse(k.slice('lycan:requests:'.length))[2],JSON.parse(v)]).filter(([,v])=>v.window===win),
+    const budgets=await host.evaluate(win=>Object.entries(sessionStorage).filter(([k])=>k.startsWith('lycan:host:requests:'))
+        .map(([k,v])=>[JSON.parse(k.slice('lycan:host:requests:'.length))[2],JSON.parse(v)]).filter(([,v])=>v.window===win),
         retried[0].clock.window);
     for(const v of [paid[0],retried[0]]){
         const id=v.roster.find(p=>p.seat===v.private.seat).user_id;
         const state=budgets.find(([user])=>user===id)[1].listening;
         assert.ok(state.lastSent && !state.pending);
     }
+});
+
+test('a listening candidate waits after a correction expires a note without spending another request',{timeout:60000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
+    const waiting=Promise.withResolvers(), views=[];
+    await mockDecisions(context,v=>{
+        if(v.clock.phase==='sheriff_signup')return [
+            {tool:'append_note',args:{text:'核对竞选'}},{tool:'sheriff_candidacy',args:{standing:v.private.seat<2}},
+        ];
+        if(v.clock.phase!=='sheriff_speech')return skipNight(v) ?? mockMove(v);
+        if(v.public.speaker===v.private.seat){
+            if(v.batchesRemaining.speak===2)return {tool:'speak',args:{text:'请旁听者核对竞选情况。'}};
+            return;
+        }
+        if(!v.options.some(a=>a.tool==='sheriff_candidacy'))return {tool:'wait',args:{}};
+        views.push(v);
+        if(views.length===1)return {tool:'sheriff_candidacy',args:{standing:'invalid'}};
+        if(views.length===2){
+            waiting.resolve(v);
+            const note_id=v.notes[0].id;
+            return [{tool:'wait',args:{}},{tool:'update_note',args:{note_id,text:'已核对'}},{tool:'delete_note',args:{note_id}}];
+        }
+    });
+    for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-expired-listener-'+n);
+    await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
+    const v=await waiting.promise;
+    const record=await waitForDecision(host,{seat:v.private.seat,window:v.clock.window,tool:'delete_note',state:'expired'});
+    assert.deepEqual(record.steps.map(step=>step.state),['success','success','expired']);
+    assert.deepEqual([record.priorFailures,record.failures],[1,1]);
+    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
+    await botRow(host,v.private.seat).getByRole('status').filter({hasText:'等待新事件'}).waitFor();
+    assert.equal(views.length,2);
 });
 
 test('a rehosted listener keeps its cooldown and merges evidence across speakers before waiting a third time',{timeout:60000},async t=>{
@@ -3063,13 +3071,13 @@ test('a rehosted listener keeps its cooldown and merges evidence across speakers
     await button(host,'拉入当前房间').click();
     const user=views[0].roster.find(row=>row.seat===listener).user_id;
     const pending=()=>host.waitForFunction(user=>Object.entries(sessionStorage).some(([key,value])=>
-        key.startsWith('lycan:requests:') && JSON.parse(key.slice('lycan:requests:'.length))[2]===user && JSON.parse(value).listening?.pending),user);
+        key.startsWith('lycan:host:requests:') && JSON.parse(key.slice('lycan:host:requests:'.length))[2]===user && JSON.parse(value).listening?.pending),user);
     await pending();
     await server.advance();
     for(let i=0;i<150 && !thirdSeq;i++)await delay(40);
     assert.ok(thirdSeq);
     await host.waitForFunction(({user,thirdSeq})=>Object.entries(sessionStorage).some(([key,value])=>
-        key.startsWith('lycan:requests:') && JSON.parse(key.slice('lycan:requests:'.length))[2]===user &&
+        key.startsWith('lycan:host:requests:') && JSON.parse(key.slice('lycan:host:requests:'.length))[2]===user &&
         JSON.parse(value).listening?.through===thirdSeq),{user,thirdSeq});
     assert.equal(views.length,1,'neither new speech nor the handoff bypassed the cooldown');
     await host.clock.fastForward(LISTEN_COOLDOWN_MS);
@@ -3082,7 +3090,7 @@ test('a rehosted listener keeps its cooldown and merges evidence across speakers
     assert.equal(views[1].public.speaker,next);
     for(const text of [line,secondLine,thirdLine])assert.ok(raw(views[1]).some(event=>event.text===text),text);
     const waitSaved=count=>host.waitForFunction(({user,windowId,count})=>Object.keys(sessionStorage).some(key=>{
-        if(!key.startsWith('lycan:requests:') || JSON.parse(key.slice('lycan:requests:'.length))[2]!==user)return false;
+        if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==user)return false;
         const saved=JSON.parse(sessionStorage[key]);
         return saved.window===windowId && saved.count===count && saved.waitBasis && !saved.pendingBatch && !('wait' in saved.toolBatches);
     }),{user,windowId:views[1].clock.window,count});
@@ -3149,14 +3157,14 @@ test('a rehosted seat records an interrupted signup in its original window and s
     assert.equal(recorded.failures,2);
     assert.equal(v.batchesRemaining.notes,2);
     assert.equal(v.notes.filter(n=>n.text==='跨窗核对报名回执').length,1);
-    const budgets=await host.evaluate(({win,id})=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:requests:') &&
-        JSON.parse(k.slice('lycan:requests:'.length))[2]===id).map(k=>JSON.parse(sessionStorage[k])).filter(s=>s.window===win),
+    const budgets=await host.evaluate(({win,id})=>Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:requests:') &&
+        JSON.parse(k.slice('lycan:host:requests:'.length))[2]===id).map(k=>JSON.parse(sessionStorage[k])).filter(s=>s.window===win),
         {win:v.clock.window,id:v.roster.find(p=>p.seat===wolf).user_id});
     assert.deepEqual(budgets.map(s=>[s.count,s.failures]),[[1,0]]);
 });
 
-for(const [previousFailures,mismatchedLegacy] of [[0,false],[2,false],[0,true]]) test('a rehosted voter accounts for a rejected replay after '+
-    previousFailures+' failed rounds'+(mismatchedLegacy?' with a mismatched legacy ballot':''),{timeout:60000},async t=>{
+for(const [previousFailures,mismatched] of [[0,false],[2,false],[0,true]]) test('a rehosted voter accounts for a rejected replay after '+
+    previousFailures+' failed rounds'+(mismatched?' with a mismatched ballot step':''),{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     const seats=new Map(), writes=[], views=[];
@@ -3166,7 +3174,7 @@ for(const [previousFailures,mismatchedLegacy] of [[0,false],[2,false],[0,true]])
         if(m.data?.action!=='vote' || seats.get(route)!==0)return;
         writes.push(m.data);
         if(!rehost){windowId=m.data.window_id;pending.resolve();return false;}
-        if(writes.length===2 && !mismatchedLegacy){
+        if(writes.length===2 && !mismatched){
             route.send(JSON.stringify({op:m.op,request_id:m.request_id,ok:false,error:'invalid_target'}));return false;
         }
         finalId=m.request_id;
@@ -3186,15 +3194,14 @@ for(const [previousFailures,mismatchedLegacy] of [[0,false],[2,false],[0,true]])
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-restored-vote-'+n,{remember:n===0});
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();await pending.promise;
-    if(mismatchedLegacy)await host.evaluate(win=>{
+    if(mismatched)await host.evaluate(win=>{
         for(const [key,value] of Object.entries(sessionStorage)){
-            if(!key.startsWith('lycan:requests:') && !key.startsWith('["lycan:pending"'))continue;
+            if(!key.startsWith('lycan:host:requests:') && !key.startsWith('["lycan:pending"'))continue;
             const row=JSON.parse(value);
             if(row.window!==win)continue;
             if(row.pendingBatch?.remaining?.[0]?.tool==='vote'){
-                for(const step of [...row.pendingBatch.completed,...row.pendingBatch.remaining])delete step.batchId;
                 row.pendingBatch.remaining[0].args={target:2};
-            }else if(row.action?.action==='vote')delete row.step;
+            }else if(row.action?.action==='vote')row.step.batchId='unrelated';
             else continue;
             sessionStorage.setItem(key,JSON.stringify(row));
         }
@@ -3202,21 +3209,21 @@ for(const [previousFailures,mismatchedLegacy] of [[0,false],[2,false],[0,true]])
     rehost=true;await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,0).getByRole('checkbox').check();await button(host,'拉入当前房间').click();await accepted.promise;
-    if(!mismatchedLegacy)assert.deepEqual(writes[1],writes[0]);
-    assert.deepEqual(writes.map(a=>a.target),mismatchedLegacy?[1,2]:[1,1,previousFailures===2?null:2]);
+    if(!mismatched)assert.deepEqual(writes[1],writes[0]);
+    assert.deepEqual(writes.map(a=>a.target),mismatched?[1,2]:[1,1,previousFailures===2?null:2]);
     assert.ok(BigInt(writes.at(-1).sequence)>BigInt(writes[0].sequence));
     assert.equal(views.length,previousFailures===2?3:2);
     const feedback=previousFailures===0 ? views[1].feedback : await host.waitForFunction(win=>
-        Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:batch:')).map(k=>JSON.parse(sessionStorage[k]))
+        Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:batch:')).map(k=>JSON.parse(sessionStorage[k]))
             .find(f=>f.window===win && f.automatic && f.steps?.some(s=>s.tool==='vote' && s.state==='success'))?.modelBeforeAutomatic,
         windowId).then(value=>value.jsonValue());
     assert.equal(feedback.window,windowId);
     assert.deepEqual(feedback.steps.map(s=>[s.index,s.tool,s.state]),[
-        [0,'vote',mismatchedLegacy?'unconfirmed':'failed'],[2,'vote','skipped'],[1,'append_note','skipped'],
+        [0,'vote',mismatched?'unconfirmed':'failed'],[2,'vote','skipped'],[1,'append_note','skipped'],
     ]);
     const failed=feedback.steps[0];
-    assert.deepEqual(failed.args,{target:mismatchedLegacy?2:1});
-    if(mismatchedLegacy)assert.equal(failed.commandId,undefined);
+    assert.deepEqual(failed.args,{target:mismatched?2:1});
+    if(mismatched)assert.equal(failed.commandId,undefined);
     else assert.match(failed.detail,/invalid_target.*target=1/);
 });
 

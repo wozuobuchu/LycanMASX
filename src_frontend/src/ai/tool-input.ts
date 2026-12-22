@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chatText } from '../protocol/actions.ts';
 import { object, type Action, type Fields } from '../protocol/messages.ts';
-import { MAX_NOTE_POINTS, type Note } from '../storage/recordings.ts';
+import { MAX_NOTE_POINTS, type Note } from '../storage/notebook.ts';
 
 export type ToolInput = {schema:z.ZodType<Fields>; fields:string[]};
 type Literal = number | string | boolean | null;
@@ -46,8 +46,9 @@ export function toolInput(a: Action, notes: Note[] = []): ToolInput {
             if (a.selected_skills) shape.selected_skill = oneOf(a.selected_skills);
             break;
         case 'recall': shape.query = z.string({error:'应填写查询字符串'}); break;
-        case 'update_note': case 'append_note': {
-            if (a.action === 'update_note') shape.note_id = oneOf(notes.map(note => note.id));
+        case 'delete_note': case 'update_note': case 'append_note': {
+            if (a.action !== 'append_note') shape.note_id = oneOf(notes.map(note => note.id));
+            if (a.action === 'delete_note') break;
             const rule = '应填写非空笔记正文，最多 '+MAX_NOTE_POINTS+' 个 Unicode 码点';
             shape.text = z.string({error:rule}).describe(rule)
                 .refine(text => !!text.trim() && Array.from(text.trim()).length <= MAX_NOTE_POINTS,rule);
