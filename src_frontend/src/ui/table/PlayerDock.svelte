@@ -43,7 +43,7 @@
             {#if turn.active && !verify}
                 <TurnCard {turn} {session} {expired} {openChat}/>
             {:else}
-                <section class="turn-rest" class:turn-result={!!result && !feedback} role="status" aria-atomic="true">
+                <section class={['turn-rest', { 'turn-result': !!result && !feedback }]} role="status" aria-atomic="true">
                     {#if feedback}
                         <span class="turn-caption">行动状态</span>
                         <ActionReceipt {session}/>

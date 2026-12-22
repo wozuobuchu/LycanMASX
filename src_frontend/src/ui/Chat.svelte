@@ -128,10 +128,6 @@
     function person(m:Fields,id:unknown) {
         return String(m.name ?? session.memberName(id) ?? room.members.find(p=>p.user_id===id)?.name ?? participants.find(p=>p.user_id===id)?.display_name ?? ('UID '+id));
     }
-    function initBallot(details:HTMLDetailsElement,kind:unknown) {
-        // Set the initial state once so new chat messages preserve the reader's choice.
-        details.open=kind==='exile';
-    }
     function send() {
         const key=tab.key, draft=drafts[key];
         if(!action || !writable || !draft || !chatText(draft.text)) return;
@@ -158,13 +154,22 @@
     </header>
     <div class="conversation" data-channel={tab.channel} data-invite={tab.decision}>
         <ol class="chat-history" bind:this={box} onscroll={onScroll} aria-label={tab.label+'消息'}>
-            {#each lines as line (line.id)}{@const m=line.m}
-                <li class={line.kind} class:mine={line.kind==='chat' && m.sender===self.user_id} data-channel-kind={m.channel}>
+            {#each lines as line (line.id)}
+                {const m = $derived(line.m)}
+                <li class={[line.kind, { mine: line.kind === 'chat' && m.sender === self.user_id }]} data-channel-kind={m.channel}>
                     {#if line.kind==='system'}{person(m,m.user_id)} {system[String(m.event)]}
                     {:else if line.kind==='judge'}<b><GameGlyph name="judge" size={14}/>法官</b>
-                        {#if m.event==='ballots' && Array.isArray(m.votes)}<details use:initBallot={m.kind}><summary>{line.text}</summary>{#each m.votes as v}<p>{seatName(v.seat)} → {v.submission==='cast' ? seatName(v.target) : v.submission==='pending' ? '未投' : '弃权'}（权重 {v.weight}）</p>{/each}</details>
+                        {#if m.event==='ballots' && Array.isArray(m.votes)}
+                            <!-- Only set the initial state so new messages preserve the reader's choice. -->
+                            <details {@attach details => { details.open = untrack(() => m.kind === 'exile'); }}>
+                                <summary>{line.text}</summary>
+                                {#each m.votes as v}
+                                    <p>{seatName(v.seat)} → {v.submission==='cast' ? seatName(v.target) : v.submission==='pending' ? '未投' : '弃权'}（权重 {v.weight}）</p>
+                                {/each}
+                            </details>
                         {:else}{line.text}{/if}
-                    {:else}{@const seat=senderSeat(m)}
+                    {:else}
+                        {const seat = $derived(senderSeat(m))}
                         <svg class="chat-avatar" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(String(m.sender), m.avatar)}/></svg>
                         <div class="message-body">
                             <div class="byline"><strong>{person(m,m.sender)}</strong><span>{seat===null ? '观战' : seatName(seat)+'席'}</span></div>

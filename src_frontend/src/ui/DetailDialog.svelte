@@ -38,7 +38,7 @@
     }
 </script>
 
-<dialog class="catalog-detail" class:role-detail={kind === 'role'} class:help-detail={kind === 'help'}
+<dialog class={['catalog-detail', { 'role-detail': kind === 'role', 'help-detail': kind === 'help' }]}
     closedby="any" aria-labelledby={titleId} bind:this={dialog} onclose={dismissed} onkeydown={cycleFocus}>
     <header class="detail-head">
         <h2 id={titleId}>{title}</h2>

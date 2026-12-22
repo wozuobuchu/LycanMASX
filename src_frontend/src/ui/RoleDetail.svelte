@@ -11,7 +11,7 @@
         {#if roles[role].nativeSkills.length}
             <dl class="skill-list">
                 {#each roles[role].nativeSkills as id (id)}
-                    {@const skill = skills[id]}
+                    {const skill = $derived(skills[id])}
                     <div><dt>{skill.name} <small>{skill.trigger}</small></dt><dd>{skill.effect}</dd></div>
                 {/each}
             </dl>

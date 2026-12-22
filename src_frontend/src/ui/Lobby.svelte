@@ -53,7 +53,7 @@
             {#each Object.entries(labels) as [key,label]}<option value={key}>{label}</option>{/each}
         </select><button aria-busy={!!session.sending.directory} onclick={() => session.directory(true)}>刷新房间</button></div>
         {#each rooms as room (room.id)}
-            {@const status = room.state === 'full' ? 'unavailable' : room.running ? 'playing' : 'idle'}
+            {const status = $derived(room.state === 'full' ? 'unavailable' : room.running ? 'playing' : 'idle')}
             <div class="room-line" data-room-id={room.id}><div class="room-summary">
                 <div class="room-title"><strong>{presetName(room.preset)}</strong>
                     <span class="room-status" data-status={status}>

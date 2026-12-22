@@ -150,7 +150,7 @@
         <small class="client-version">{FRONTEND_VERSION}</small>
     </div>
 </header>
-<main class="shell" class:cover-page={auth} class:at-table={activeView === 'table'}>
+<main class={['shell', { 'cover-page': auth, 'at-table': activeView === 'table' }]}>
     <div class="notice-stack">
         {#if !onCover && session.notice}<Notice onclose={()=>session.notice=''}>{session.notice}</Notice>{/if}
         {#if session.managementStatus}{#key session.managementStatus}<Notice>{session.managementStatus}</Notice>{/key}{/if}
@@ -184,7 +184,7 @@
         {:else}<p class="loading" role="status">已进入房间 {session.bound}，正在接收座位信息。</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
-<div role="group" bind:this={dock} class="room-dock" class:in-room={roomTools} onpointerleave={leaveDock}>
+<div role="group" bind:this={dock} class={['room-dock', { 'in-room': roomTools }]} onpointerleave={leaveDock}>
     <button class="edge-tab" id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
         hidden={toolsVisible} onpointermove={preview} onclick={openTools}>
         <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor">

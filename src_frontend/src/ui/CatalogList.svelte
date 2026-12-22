@@ -24,7 +24,7 @@
 
 <ul class="catalog-list" aria-label={kind === 'help' ? '帮助主题' : labels[kind] + '图鉴'}>
     {#each keys as key (key)}
-        <li class="catalog-row" class:role-card={kind === 'role'} class:selected={selected === key}
+        <li class={['catalog-row', { 'role-card': kind === 'role', selected: selected === key }]}
             data-role={kind === 'role' ? key : undefined} data-template={kind === 'template' ? key : undefined}>
             {@render thumbnail?.(key)}
             <div class="row-copy">

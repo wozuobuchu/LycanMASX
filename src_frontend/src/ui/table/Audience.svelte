@@ -38,7 +38,7 @@
 </script>
 
 <svelte:window onkeydown={escape} onpointerdown={e=>{if(!box.contains(e.target as Node)) close();}}/>
-<div role="group" aria-label="旁观成员" class="audience" class:up bind:this={box}
+<div role="group" aria-label="旁观成员" class={['audience', { up }]} bind:this={box}
     onpointerenter={e=>{if(e.pointerType==='mouse') preview=true;}}
     onpointerleave={()=>{if(!box.querySelector(':popover-open') && !box.querySelector('.watchers:focus-within')) preview=false;}}
     onfocusout={e=>{if(!box.contains(e.relatedTarget as Node) && !box.querySelector(':popover-open')) close();}}>

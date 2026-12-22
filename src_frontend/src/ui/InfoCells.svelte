@@ -4,7 +4,7 @@
     } = $props();
 </script>
 
-<ul class="info-cells" class:emphasizeFirst aria-label={label}>
+<ul class={['info-cells', { emphasizeFirst }]} aria-label={label}>
     {#each items as item}<li>{item}</li>{/each}
 </ul>
 

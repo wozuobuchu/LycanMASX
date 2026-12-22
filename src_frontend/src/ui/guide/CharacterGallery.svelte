@@ -64,7 +64,8 @@
     }
 </script>
 
-<dialog class="catalog-detail gallery" class:single={!!card} closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
+<dialog class={['catalog-detail gallery', { single: !!card }]} closedby="any" aria-label={roles[role].name}
+    style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
     bind:this={dialog} onkeydown={keydown} onclose={() => {if (!dialog.open) onclose();}}>
     <div class="backdrop"><ArchiveScene view="gallery"/></div>
     <header>

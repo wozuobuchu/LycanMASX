@@ -16,7 +16,7 @@
     onMount(() => closeButton.focus({ preventScroll: true }));
 </script>
 
-<dialog open class:archive={panel === 'guide'} class:ai-panel={panel === 'ai'} id="tool-panel" aria-labelledby="panel-title">
+<dialog open class={{ archive: panel === 'guide', 'ai-panel': panel === 'ai' }} id="tool-panel" aria-labelledby="panel-title">
     <header class="panel-head">
         <h2 id="panel-title">{panels[panel]}<small aria-hidden="true">{{guide:'ARCHIVE',help:'MANUAL',ai:'CONTROL'}[panel]}</small></h2>
         <button class="close" bind:this={closeButton} aria-label="关闭侧栏" onclick={close}><Icon name="close" /></button>

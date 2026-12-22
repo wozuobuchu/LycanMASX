@@ -143,7 +143,7 @@
         <AiDispatch {items} {session}
             repair={id => { switchTab('AI 配置'); choose(id); void startEdit('edit'); }} />
     {:else}
-        <div class="library" class:show-detail={detailOpen}>
+        <div class={['library', { 'show-detail': detailOpen }]}>
             <div class="library-list">
                 <div class="list-title"><h3>配置名单 <small>{items.length}</small></h3>
                     <button id="add-ai" class="add" disabled={pending} onclick={() => startEdit('new')}><span aria-hidden="true">＋</span>新增 AI</button></div>

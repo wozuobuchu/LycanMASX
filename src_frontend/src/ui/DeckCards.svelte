@@ -35,7 +35,7 @@
 <ul class="deck-cards" aria-label="角色牌">
     {#each Object.entries(deck) as [role, count] (role)}
         {#each {length:count} as _, copy}
-            {@const locked = isLocked(role, copy)}
+            {const locked = $derived(isLocked(role, copy))}
             <li>
                 <button type="button" class="deck-card" aria-label={roleName(role) + ' 第' + (copy + 1) + '张'}
                     aria-haspopup="dialog" aria-describedby={locked ? lockId : undefined}
@@ -52,13 +52,13 @@
     {/each}
 </ul>
 {#if viewing}
-    {@const {role, copy} = viewing}
+    {const {role, copy} = $derived(viewing)}
     {#if Object.hasOwn(roles,role)}
         <CharacterGallery bind:this={detail} start={role as RoleId} onclose={()=>viewing=undefined}>
             {#snippet card()}
                 <small>配牌　{roleName(role)} · 第 {copy + 1} 张</small>
                 {#if lock && copy < deck[role]}
-                    {@const locked = isLocked(role, copy)}
+                    {const locked = $derived(isLocked(role, copy))}
                     <button class="lock-toggle" type="button" aria-label="锁定这张牌" aria-pressed={locked}
                         onclick={() => lock?.toggle(role, copy)}>{@render lockIcon(locked)}{locked ? '解除锁定' : '锁定这张牌'}</button>
                 {/if}

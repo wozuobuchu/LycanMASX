@@ -18,7 +18,7 @@
                     <GameGlyph name={item.glyph} size={15}/>
                     {item.stream==='private' ? '私有知识　·　仅你可见' : '法官播报'}
                 </div>
-                <strong class:long={item.text.length>18} class:dense={item.text.length>32}>{item.text}</strong>
+                <strong class={{ long: item.text.length>18, dense: item.text.length>32 }}>{item.text}</strong>
             </div>
         {/key}
     {/if}

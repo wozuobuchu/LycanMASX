@@ -68,7 +68,7 @@
     {#if turn.tasks.length>1}
         <div class="turn-tabs framed-tabs" role="tablist" aria-label="切换待办" bind:this={strip}>
             {#each turn.tasks as item,index (actionKey(item))}
-                {@const selected=actionKey(item)===actionKey(a)}
+                {const selected = $derived(actionKey(item)===actionKey(a))}
                 <button role="tab" id={'turn-tab-'+actionKey(item)} aria-controls="turn-content" aria-selected={selected}
                     tabindex={selected ? 0 : -1} onclick={()=>turn.open(item)} onkeydown={event=>navigate(event,index)}>{tabLabel(item)}</button>
             {/each}
@@ -103,7 +103,7 @@
         {#if turn.targets.length}　目标 {seatList(turn.targets)}{/if}{#if turn.helpers.length}　协助 {seatList(turn.helpers)}{/if}</small>{/if}
     </div>
     {/key}
-    <div class="turn-controls" class:signup>
+    <div class={['turn-controls', { signup }]}>
         {#if a.action!=='sheriff_candidacy' || signup}
             <button data-skip aria-pressed={signup ? standing===false : undefined}
                 disabled={blocked || standing===false || !skip || !turn.valid(skip.action,skip.args) || !!session.sending[actionKey(skip.action)]}
