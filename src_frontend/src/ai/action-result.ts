@@ -17,7 +17,7 @@ export function rejectedStep(code: string, args: Fields): StepResult {
     return {state:'failed',detail:'invalid_target：服务端拒绝本次目标（'+submitted+'），请按最新候选座号、人数和技能规则重新选择'};
 }
 
-export function interruptedStep(state: State | undefined, code: string | undefined, args: Fields): StepResult {
+function interruptedStep(state: State | undefined, code: string | undefined, args: Fields): StepResult {
     switch (state) {
         case 'failed': return rejectedStep(code ?? 'invalid_command',args);
         case 'signup_closed': return {state:'skipped',detail:'已保留原报名选择'};

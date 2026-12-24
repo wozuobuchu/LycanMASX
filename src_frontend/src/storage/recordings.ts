@@ -1,59 +1,13 @@
 import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
 import type { StepRef } from '../protocol/actions.ts';
 import { editNotebook, emptyNotebook, type NoteEdit, type Notebook } from './notebook.ts';
+import { mergeEvidence, type EvidenceFrame } from '../protocol/snapshot-evidence.ts';
+import { LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
 type Water = { seq: string; gap: boolean; version?: string };
-export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; live?: boolean };
-export const LIVE_EVENTS_PER_STREAM = 750;
 const STORAGE_WAIT_MS = 8000;
-
-export function snapshotEvidence({room,self}: Pair) {
-    const board = room.current_game;
-    if (!board) return undefined;
-    const election = board.phase.startsWith('sheriff_') || board.vote?.kind === 'sheriff';
-    const votes = self.current_game?.wolf_attack_votes;
-    return {window:board.window_id, phase:board.phase, night:board.night, version:room.version, bearRoared:board.bear_roared,
-        candidates:election ? board.candidates : undefined,
-        wolfVotes:Array.isArray(votes) ? votes.filter(object).map(({seat,target})=>({seat,target})) : undefined};
-}
-export type EvidenceFrame = NonNullable<ReturnType<typeof snapshotEvidence>>;
-
-/** Keep changes, including a boundary when a campaign ends. Each list belongs to one private stream. */
-export function appendEvidence(frames: EvidenceFrame[], frame: EvidenceFrame | undefined) {
-    if (!frame) return;
-    const last = frames.at(-1);
-    if (!last || last.window !== frame.window || last.bearRoared !== frame.bearRoared ||
-        JSON.stringify(last.candidates) !== JSON.stringify(frame.candidates) ||
-        JSON.stringify(last.wolfVotes) !== JSON.stringify(frame.wolfVotes)) frames.push(frame);
-}
-
-export function campaignEvidence(frames: EvidenceFrame[]) {
-    const changes = [];
-    let previous: number[] | undefined;
-    let signupWindow: string | null = null;
-    let previousNight: number | undefined;
-    for (const {window,version,phase,night,candidates} of frames) {
-        if (!candidates || previousNight !== night) {
-            previous = undefined;
-            signupWindow = null;
-        }
-        previousNight = night;
-        if (!candidates) continue;
-        if (phase === 'sheriff_signup' && signupWindow !== window) {
-            signupWindow = window;
-            previous = undefined;
-        }
-        const prior = previous;
-        const added = prior && candidates.filter(n => !prior.includes(n));
-        const removed = prior?.filter(n => !candidates.includes(n));
-        if (!prior || added?.length || removed?.length)
-            changes.push({signupWindow, window, version, candidates, added, removed});
-        previous = candidates;
-    }
-    return changes;
-}
 
 export class RecordingTimeout extends Error {}
 
@@ -209,30 +163,18 @@ export class Recordings {
     }
 
     /** Combine delivered and archived frames using the original decision's private stream and version. */
-    async evidence(pair: Pair, memory: EvidenceFrame[], window?: string) {
+    async evidence(pair: Pair, memory: EvidenceFrame[], window?: string, through = pair.room.version) {
         const game = pair.room.game_id;
         if (game === null) return {frames:[],gap:false};
         const stream = pair.self.private_stream_id;
         let gap = false;
+        const version = BigInt(through) < BigInt(pair.room.version) ? through : pair.room.version;
         const frames: Pair[] = await this.transaction(game,['snapshots'],async (tx,id) => {
             const key = window ? [id,stream,window,'running'] : [id,stream];
-            const upper = window ? [...key,pair.room.version.padStart(20,'0')] : [...key,[]];
+            const upper = window ? [...key,version.padStart(20,'0')] : [...key,[]];
             return result(tx.objectStore('snapshots').getAll(IDBKeyRange.bound(key,upper)));
         }).catch(() => { gap = true; return [] as Pair[]; });
-        const versions = new Map<string,EvidenceFrame>();
-        for (const frame of [...frames.map(snapshotEvidence),...memory]) {
-            if (frame && (!window || frame.window === window) && BigInt(frame.version) <= BigInt(pair.room.version))
-                versions.set(frame.version,frame);
-        }
-        const changes: EvidenceFrame[] = [];
-        for (const frame of [...versions.values()].sort((a,b)=>BigInt(a.version)<BigInt(b.version)?-1:1))
-            appendEvidence(changes,frame);
-        return {frames:window ? changes.filter(frame =>
-            typeof frame.bearRoared === 'boolean' || frame.wolfVotes || frame.candidates) : changes, gap};
-    }
-
-    async windowEvidence(pair: Pair, window: string, memory: EvidenceFrame[] = []) {
-        return (await this.evidence(pair,memory,window)).frames;
+        return {frames:mergeEvidence(frames,memory,version,window),gap};
     }
 
     async history(game: string, stream: string, recentOnly = false): Promise<HistoryEntry[]> {

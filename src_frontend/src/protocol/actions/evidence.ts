@@ -1,5 +1,5 @@
 import { compareSeq, isId, type Fields, type Hand, type Pair } from '../messages.ts';
-import type { HistoryEntry } from '../../storage/recordings.ts';
+import type { HistoryEntry } from '../history.ts';
 import type { Intent, ReceiptState } from './types.ts';
 import { allowed, canInterruptSpeech, sequenceConsumed } from './rules.ts';
 

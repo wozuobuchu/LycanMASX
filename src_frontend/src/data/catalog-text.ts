@@ -1,6 +1,6 @@
 import { badgeExplosion } from './sheriff-badge.ts';
 
-// Insertion order controls the offline guide. Rules and native skills come from the compiled catalog.
+// The compiled catalog supplies enum order, rules and native skills. This file supplies text only.
 export const roleText = {
     villager: {
         name: '平民',

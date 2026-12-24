@@ -3,7 +3,7 @@ import { roles, type RoleId } from './catalog.ts';
 import { isId, object, type Fields } from '../protocol/messages.ts';
 import { actions, choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName } from './game-labels.ts';
 
-export type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
+type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
     'duel' | 'shot' | 'burst' | 'shield' | 'revote' | 'sweep' | 'return' | 'delay' |
     'ballots' | 'verdict' | 'badge' | 'transfer' | 'discard' | 'end' | 'knowledge';
 export type Bulletin = {

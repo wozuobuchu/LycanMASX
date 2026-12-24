@@ -3,7 +3,7 @@
     import { GameError, readTemplateCatalog, type Configuration, type Pair, type TemplateCatalog } from '../protocol/messages';
     import type { GameSession } from '../session/game-session.svelte';
     import { presetName, roleName, ruleNames, ruleValueName } from './game-labels';
-    import { badgeExplosion } from './catalog.ts';
+    import { badgeExplosion, roleIndex, templateIndex, orderedDeck } from './catalog.ts';
     let {session, pair}: {session:GameSession; pair:Pair} = $props();
     let catalog = $state<TemplateCatalog>({roles:[], presets:[]});
     let selection = $state(''), edited = $state<Configuration>({deck:{},rules:{}});
@@ -33,7 +33,10 @@
         const reply = await session.command('template_catalog');
         readingCatalog = false;
         const available = readTemplateCatalog(reply?.catalog);
-        if (available) catalog = available;
+        if (available) catalog = {
+            roles:available.roles.sort(roleIndex.compare),
+            presets:available.presets.sort(templateIndex.compare),
+        };
     }
     async function loadPreset(key: string) {
         selection = key;
@@ -63,7 +66,7 @@
     }
     async function apply() {
         invalidField = '';
-        const deck = Object.fromEntries(Object.entries(edited.deck).filter(([,count]) => count !== 0 && count != null));
+        const deck = Object.fromEntries(orderedDeck(edited.deck).filter(([,count]) => count !== 0 && count != null));
         await session.perform('set_template', async (client, progress) => {
             try { return await session.roomWrite(client,'game_request', {data:{action:'set_template',deck,rules:{...edited.rules}}}, progress); }
             catch (error) {

@@ -1,12 +1,11 @@
 import { actionKey, allowed, sequenceConsumed } from '../protocol/actions.ts';
 import { compareSeq, type Action, type Pair } from '../protocol/messages.ts';
-import type { HistoryEntry } from '../storage/recordings.ts';
 import type { GameSession } from '../session/game-session.svelte';
 import type { BatchStep } from './batch.ts';
 import type { GameMemory, WindowState } from './seat-state.ts';
 import { toolPolicy } from './tool-policy.ts';
 import { actionsFor, toolName } from './action-adapter.ts';
-import { decisionBasis, relevantChat } from './turn.ts';
+import { relevantChat } from './context/basis.ts';
 
 export function isPrivateChat(action: Action) {
     return action.action === 'game_chat' && action.channel !== 'game';
@@ -19,11 +18,6 @@ export function onlyFinishingActions(menu: Action[]) {
 export function sameOptions(offered:Action[], live:Action[]) {
     const keys = new Set(live.map(a => JSON.stringify(a)));
     return offered.length === keys.size && offered.every(a => keys.has(JSON.stringify(a)));
-}
-
-// A delayed echo of our own chat must not wake a seat that chose to wait for its peers.
-export function waitEvidence(pair: Pair, rows: HistoryEntry[]) {
-    return decisionBasis(pair,rows.filter(r => r.event.event !== 'chat' || r.event.sender !== pair.self.user_id));
 }
 
 export function hasApplied(pair: Pair, sequence: string) {
@@ -53,13 +47,13 @@ export function actionMenu(pair: Pair, session: SeatView, memory: GameMemory, st
         return !submitted || !allowed(pair,a,submitted);
     };
     const skills = available.filter(a => a.action === 'use_skill');
-    const pendingSkill = skills.some(skillPending);
+    const pending = new Set(skills.filter(skillPending));
     const playable = available.filter(a => {
         const key = actionKey(a);
         // The server may reopen a remaining night skill after its original target leaves.
-        if (state.consumed.has(key) && !(a.action === 'pass' && state.passSequence && !passAwaitingBoard && pendingSkill)) return false;
-        if (a.action === 'use_skill' && (passAwaitingBoard || !skillPending(a))) return false;
-        if (a.action === 'pass' && skills.length && !pendingSkill) return false;
+        if (state.consumed.has(key) && !(a.action === 'pass' && state.passSequence && !passAwaitingBoard && pending.size)) return false;
+        if (a.action === 'use_skill' && (passAwaitingBoard || !pending.has(a))) return false;
+        if (a.action === 'pass' && skills.length && !pending.size) return false;
         return true;
     });
     // A reserved follow-up can be rescheduled when the confirmed action changes the board.

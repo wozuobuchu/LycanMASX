@@ -6,7 +6,7 @@
     import RoleEmblem from '../RoleEmblem.svelte';
 
     let { keys, role, choose, step }: {
-        keys: RoleId[]; role: RoleId; choose: (key:RoleId) => void; step: (delta:number) => void;
+        keys: readonly RoleId[]; role: RoleId; choose: (key:RoleId) => void; step: (delta:number) => void;
     } = $props();
     let strip: HTMLDivElement;
     let broken = $state<string[]>([]);

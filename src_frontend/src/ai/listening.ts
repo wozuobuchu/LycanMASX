@@ -1,6 +1,6 @@
 import { canInterruptSpeech } from '../protocol/actions.ts';
 import { compareSeq, isId, object, type Pair } from '../protocol/messages.ts';
-import type { HistoryEntry } from '../storage/recordings.ts';
+import type { HistoryEntry } from '../protocol/history.ts';
 import { LISTEN_COOLDOWN_MS } from './budget.ts';
 
 // The window budget resets at each handoff. These fields belong to the whole listening stretch.

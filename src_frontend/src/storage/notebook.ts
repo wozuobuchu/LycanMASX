@@ -1,7 +1,7 @@
 import type { StepRef } from '../protocol/actions.ts';
 import { TOOL_BATCH_LIMIT } from './batches.ts';
 
-export const MAX_NOTES = 16;
+const MAX_NOTES = 16;
 export const MAX_NOTE_POINTS = 200;
 export type Note = {id:number; text:string};
 export type NoteEdit = {tool:'append_note'; text:string} | {tool:'update_note'; id:number; text:string} |

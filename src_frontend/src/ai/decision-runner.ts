@@ -1,8 +1,11 @@
 import { actionKey, canInterruptSpeech, type StepRef } from '../protocol/actions.ts';
 import { compareSeq, type Action, type Fields, type Pair } from '../protocol/messages.ts';
-import { campaignEvidence, RecordingTimeout, type EvidenceFrame } from '../storage/recordings.ts';
+import { RecordingTimeout } from '../storage/recordings.ts';
+import { campaignEvidence, type EvidenceFrame } from '../protocol/snapshot-evidence.ts';
+import { evidenceLimit, historyAtDecision } from '../protocol/history.ts';
 import type { GameSession } from '../session/game-session.svelte';
-import { actionMenu, hasApplied, isPrivateChat, signupComplete, waitEvidence } from './action-menu.ts';
+import { actionMenu, hasApplied, isPrivateChat, signupComplete } from './action-menu.ts';
+import { waitEvidence } from './context/basis.ts';
 import { executeBatch, type PendingBatch, type StepResult } from './batch.ts';
 import { MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
 import { actionResult, holdsPendingBatch } from './action-result.ts';
@@ -12,7 +15,7 @@ import type { ToolCall } from './providers.ts';
 import type { GameMemory, WindowState, RunnerPhase } from './seat-state.ts';
 import { toolPolicy } from './tool-policy.ts';
 import { actionsFor, moveArgs, toolName, turnScope } from './action-adapter.ts';
-import { evidenceWaters, historyAtDecision, recallPage } from './turn.ts';
+import { recallPage } from './context/recall.ts';
 
 export function reconcileWrite(session:GameSession, state:WindowState, pair:Pair) {
     const batch = state.pendingBatch;
@@ -171,10 +174,8 @@ export class DecisionRunner {
         const batchId = call.batchId!;
         if (!this.window.allows('recall',batchId)) return {state:'failed',detail:'本窗已用完两批回查'};
         const source = s.pair!;
-        const water = evidenceWaters(s.history);
-        const high = (paired:string, delivered?:string) => delivered && compareSeq(delivered,paired)>0 ? delivered : paired;
         batch.recall ??= {query:paging ? last!.query : term,cursor:paging ? last?.next : undefined,
-            public:high(source.room.public_seq,water.public),private:high(source.self.private_seq,water.private),version:source.room.version};
+            ...evidenceLimit(source,s.history),version:source.room.version};
         // The frozen query is safe to repeat until the runner checkpoints the completed page.
         this.checkpoint(batch);
         const cut = batch.recall, query = cut.query;
@@ -185,16 +186,16 @@ export class DecisionRunner {
         const frames = id || query === '警选' ? this.evidenceFrames.filter(frame =>
             (!id || frame.window === id) && BigInt(frame.version) <= BigInt(cut.version)) : undefined;
         const [look, archived] = await this.withArchiveTime(() => Promise.all([
-            frames ? reader.recordings?.evidence(source,frames,id) : undefined,
+            frames ? reader.recordings?.evidence(source,frames,id,cut.version) : undefined,
             reader.history(source).catch(() => undefined),
         ]),active) ?? [];
         if (!active()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
             ? {state:'failed',detail:'对局记录正在同步，请在同步后重新回查'} : {state:'expired',detail:'回查窗口已结束'};
-        const known = (look?.frames ?? frames)?.filter(frame => compareSeq(frame.version,cut.version)<=0);
+        const known = look?.frames ?? frames;
         const snapshots = query === '警选' && known ? campaignEvidence(known) : known;
         const gap = s.gap || !!s.recoveryError || !reader.recordings || !!look?.gap || !archived;
-        const recalled = archived ? historyAtDecision(source,visible,archived) : visible;
-        const page = recallPage(recalled.filter(row => compareSeq(row.event.seq,cut[row.stream])<=0),query,cut.cursor,snapshots,source.room.current_game!.participants);
+        const recalled = archived ? historyAtDecision(source,visible,archived,cut) : visible;
+        const page = recallPage(recalled,query,cut.cursor,snapshots,source.room.current_game!.participants);
         this.window.charge('recall',batchId);
         this.window.recalled = {query,...page,gap};
         this.window.followUpReserved = true;

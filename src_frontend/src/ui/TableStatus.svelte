@@ -25,8 +25,8 @@
         : result && result.reason==='victory' && room.last_result?.participants.some(p=>p.user_id===pair.self.user_id)
             ? (result.winning_players?.includes(pair.self.user_id) ? '胜利' : '落败') : '终局回顾');
     const scene=$derived(result ? 'result' : !board ? 'waiting' : night ? 'night' : 'day');
-    const ready=$derived(room.members.filter(m=>m.seat!==null && m.ready && m.online).length);
-    const lights=$derived(Array.from({length:room.player_count},(_,seat)=>room.members.some(m=>m.seat===seat && m.ready && m.online)));
+    const readySeats=$derived(new Set(room.members.filter(m=>m.seat!==null && m.ready && m.online).map(m=>m.seat)));
+    const lights=$derived(Array.from({length:room.player_count},(_,seat)=>readySeats.has(seat)));
     let windowId=$state<string>();
     let duration=$state(0);
     $effect(()=>{
@@ -72,7 +72,7 @@
         {#if typeof board.bear_roared === 'boolean'}<span>最近黎明　{board.bear_roared ? '听到了熊的咆哮' : '未听到熊的咆哮'}</span>{/if}
         {#if board.speech}<span>发言　{seatName(board.speech.current)}　下一席 {seatName(board.speech.next)}</span>{/if}
     {:else}
-        <span class="ready-count">已准备 <b>{ready} / {room.player_count}</b></span>
+        <span class="ready-count">已准备 <b>{readySeats.size} / {room.player_count}</b></span>
         <button class="check-start" popovertarget="requirements">开局条件 <span aria-hidden="true">{missing?.satisfied ? '✓' : '⌃'}</span></button>
         <div id="requirements" popover="auto" aria-label="开局条件">
             <strong>开局条件</strong>

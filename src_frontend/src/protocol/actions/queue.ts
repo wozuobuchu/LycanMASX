@@ -1,5 +1,5 @@
 import type { GameClient } from '../client.ts';
-import type { HistoryEntry } from '../../storage/recordings.ts';
+import type { HistoryEntry } from '../history.ts';
 import { compareSeq, GameError, isId, localId, UINT64_MAX, type Action, type Fields, type Pair, type Reply } from '../messages.ts';
 import { sameStep, isInvalidated, type Intent, type ReceiptState, type LateReceipt, type State, type StepRef, type Update } from './types.ts';
 import { actionKey, allowed, canInterruptSpeech, chatText } from './rules.ts';

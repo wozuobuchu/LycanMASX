@@ -1,6 +1,7 @@
 import { localId, type Action } from '../protocol/messages.ts';
 import { TOOL_BATCH_LIMIT } from '../storage/batches.ts';
-import { sameOptions, waitEvidence } from './action-menu.ts';
+import { sameOptions } from './action-menu.ts';
+import { decisionBasis, waitEvidence } from './context/basis.ts';
 import { startBatch } from './batch.ts';
 import { canDispatch, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, type RequestBudget } from './budget.ts';
 import { mergeFeedback } from './decision-feedback.ts';
@@ -10,7 +11,9 @@ import type { ModelConfig } from './providers.ts';
 import { requestMove } from './scheduler.ts';
 import { toolPolicy } from './tool-policy.ts';
 import { actionsFor, toolName } from './action-adapter.ts';
-import { decisionBasis, evidenceWaters, historyAtDecision, observation } from './turn.ts';
+import { evidenceWaters, hasBackfill, historyAtDecision } from '../protocol/history.ts';
+import { PROMPT_VERSION } from './prompt/system.ts';
+import { observation } from './turn.ts';
 
 export type RequestOptions = {
     config:ModelConfig; menu:Action[]; permit:RequestBudget; passive:boolean;
@@ -33,8 +36,10 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
     };
     const dispatchable = () => {
         if (!active() || !budget() || s.queue?.hasPending || includedCorrections !== memory.feedback?.corrections) return false;
-        if (!sameOptions(offered,actionsFor(s.pair!))) return false;
-        return decisionBasis(s.pair!,s.history) === basis;
+        // The feed replaces paired snapshots and the session replaces its raw history on every merge.
+        // A changed snapshot must revalidate all options, including targets, even at the same window.
+        if (s.pair === pair && s.history === rows) return true;
+        return decisionBasis(s.pair!,s.history) === basis && (s.history === rows || !hasBackfill(rows,s.history));
     };
     runner.status('queued');
     if (!dispatchable()) return;
@@ -105,7 +110,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
     const elapsedMs = performance.now()-started;
     const batchId = localId();
     const entry = {batchId,requestPurpose:permit.purpose,seat:pair.self.current_game!.seat,version:pair.room.version,window,publicSeq:delivered.public,privateSeq:delivered.private,
-        model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:39,input,
+        model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:PROMPT_VERSION,input,
         queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
     if (!result.ok) return {entry,error:result,beforeDispatch:queuedMs === undefined};
     // A received reply belongs to this seat even if the next paired snapshot changes the window.

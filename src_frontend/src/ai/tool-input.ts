@@ -2,8 +2,32 @@ import { z } from 'zod';
 import { chatText } from '../protocol/actions.ts';
 import { object, type Action, type Fields } from '../protocol/messages.ts';
 import { MAX_NOTE_POINTS, type Note } from '../storage/notebook.ts';
+import { skills, type SkillId } from '../data/catalog.ts';
+import { toolName } from './action-adapter.ts';
 
-export type ToolInput = {schema:z.ZodType<Fields>; fields:string[]};
+type ToolInput = {schema:z.ZodType<Fields>; fields:string[]};
+export type Definition = ToolInput & {description:string};
+type Offered = Action & {task: string};
+
+function toolDescription(action: Offered, targets?: SeatRange) {
+    const skill = action.skill && skills[action.skill as SkillId];
+    if (!skill) return action.task;
+    const description = '【'+skill.name+'】'+skill.effect+' '+action.task;
+    if (action.action !== 'decision') return description;
+    const activate = action.choices?.includes('clockwise')
+        ? 'choice 选 clockwise 或 counterclockwise，按相应方向发动技能' : 'choice 选 accept 发动技能';
+    if (!targets) return description+'。'+activate+'，选 reject 放弃，两种情况均省略 targets。';
+    return description+'。'+activate+'，targets 填 candidates 中 '+targetCount(targets.min,targets.limit)+' 个不同座号。选 reject 放弃，targets 填 []。';
+}
+
+export function toolDefinitions(observation: string) {
+    const view = JSON.parse(observation) as {options: Offered[]; notes: Note[]};
+    return new Map(view.options.map(a => {
+        const targets = targetRange(a);
+        return [toolName(a), {description:toolDescription(a,targets),...toolInput(a,view.notes,targets)}];
+    }));
+}
+
 type Literal = number | string | boolean | null;
 
 function oneOf(values: Literal[] = [], options = values) {
@@ -15,16 +39,30 @@ function oneOf(values: Literal[] = [], options = values) {
     }});
 }
 
-function seats(candidates: (number | null)[] = [], min = 0, max = 0) {
+function seatRange(candidates: (number | null)[] = [], min = 0, max = 0) {
     const valid = candidates.filter(seat => seat !== null);
     const limit = Math.min(max,valid.length);
-    const count = min === limit ? String(min) : min+' 至 '+limit;
-    const rule = '应填写包含 '+count+' 个不同座号的数组，可选座号为 '+JSON.stringify(valid);
+    return {valid,min,limit};
+}
+
+function targetCount(min:number, limit:number) {
+    return min === limit ? String(min) : min+' 至 '+limit;
+}
+type SeatRange = ReturnType<typeof seatRange>;
+
+function targetRange(a:Action) {
+    return a.max_targets ? seatRange(a.candidates,a.min_targets,a.max_targets) : undefined;
+}
+
+function seats(range:SeatRange, mayReject = false) {
+    const {valid,limit} = range;
+    const min = mayReject ? 0 : range.min;
+    const rule = '应填写包含 '+targetCount(min,limit)+' 个不同座号的数组，可选座号为 '+JSON.stringify(valid);
     return z.array(valid.length ? oneOf(valid) : z.int({error:'应填写整数座号'}),{error:rule})
         .min(min,rule).max(limit,rule).refine(values => new Set(values).size === values.length,'数组中的座号不能重复');
 }
 
-export function toolInput(a: Action, notes: Note[] = []): ToolInput {
+export function toolInput(a: Action, notes: Note[] = [], targets = targetRange(a)): ToolInput {
     const shape: Record<string,z.ZodType> = {};
     switch (a.action) {
         case 'game_chat': {
@@ -41,8 +79,8 @@ export function toolInput(a: Action, notes: Note[] = []): ToolInput {
         }
         case 'decision': case 'use_skill':
             if (a.choices) shape.choice = oneOf(a.choices);
-            if (a.max_targets) shape.targets = seats(a.candidates,a.choices?.includes('reject') ? 0 : a.min_targets,a.max_targets);
-            if (a.helper_count) shape.helpers = seats(a.helpers,a.helper_count,a.helper_count);
+            if (targets) shape.targets = seats(targets,a.choices?.includes('reject'));
+            if (a.helper_count) shape.helpers = seats(seatRange(a.helpers,a.helper_count,a.helper_count));
             if (a.selected_skills) shape.selected_skill = oneOf(a.selected_skills);
             break;
         case 'recall': shape.query = z.string({error:'应填写查询字符串'}); break;

@@ -605,8 +605,7 @@ test('public deck shows every card and the active rules to players and spectator
         else await trigger.press('Enter');
         await dialog(page).getByText('标准场 12 张',{exact:true}).waitFor();
         const names = (await cards(page).allTextContents()).map(name=>name.trim());
-        assert.deepEqual([...names].sort(),['狼人','狼人','狼人','狼人','平民','平民','平民','平民','预言家','女巫','猎人','愚者'].sort());
-        assert.deepEqual(names.slice(names.indexOf('狼人'),names.indexOf('狼人')+4),Array(4).fill('狼人'));
+        assert.deepEqual(names,['平民','平民','平民','平民','狼人','狼人','狼人','狼人','预言家','女巫','猎人','愚者']);
         await cards(page).filter({hasText:'狼人'}).first().locator('img').evaluate(img=>img.decode());
         const fool = cards(page).filter({hasText:'愚者'}).locator('.role-art img');
         await fool.evaluate(img=>img.decode());

@@ -906,3 +906,28 @@ test('an old history read cannot replace the pending step on a newer connection'
     reply.resolve({ok:true});
     assert.ok(await handoff.finished);
 });
+
+test('a held AI seat serializes its own submissions without blocking a different seat', {timeout:3000}, async () => {
+    const log=[];
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    const chat={action:'game_chat',channel:'game'};
+    function seat(user_id) {
+        const pair={room:{room_id:'1',game_id:'7',window_id:'8',running:true,public_seq:'0',members:[]},
+            self:{user_id,private_stream_id:user_id,private_seq:'0',actions:[chat],chat:{game:'write'},current_game:{last_sequence:null,submitted:[]}}};
+        const client={endpoint:'ws://local',credentials:{user_id,recordingKey:user_id},settings:{retries:0},feed:{pair,deadline:null},
+            async request(op,{data}) {
+                log.push([user_id,data.sequence]);
+                if(user_id==='1' && data.sequence==='0') await held;
+                return {ok:true};
+            }};
+        return new ActionQueue(client,()=>{},undefined,true);
+    }
+    const a=seat('1'), b=seat('2');
+    const first=a.submit(chat,{text:'第一条'}), second=a.submit(chat,{text:'第二条'});
+    assert.equal(await b.submit(chat,{text:'其他席'}),true);
+    assert.deepEqual(log,[['1','0'],['2','0']]);
+    release();
+    assert.deepEqual(await Promise.all([first,second]),[true,true]);
+    assert.deepEqual(log.at(-1),['1','1']);
+});

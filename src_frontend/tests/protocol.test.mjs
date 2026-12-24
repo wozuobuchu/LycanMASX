@@ -336,3 +336,13 @@ test('each private history keeps its own cursor and live provenance through dupl
     assert.deepEqual(rows.map(r=>[r.stream,r.live,r.event.name,r.event.text]),[
         ['public',false,'改名','原文'],['private',true,'同名','原文']]);
 });
+
+test('a replay fills holes before and across serial rollover while exact duplicates stay live', () => {
+    const row=(seq,stream='public',live=true)=>({stream,live,event:{seq,event:'chat'}});
+    const max='18446744073709551615';
+    const first=mergeHistory([], [row(max),row('1'),row('6','private')],()=>undefined);
+    const merged=mergeHistory(first,[row('0','public',false),row('1','public',false),row('4','private',false)],()=>undefined);
+    assert.deepEqual(merged.map(r=>[r.stream,r.event.seq,r.live]),[
+        ['public',max,true],['public','0',false],['public','1',true],['private','4',false],['private','6',true],
+    ]);
+});

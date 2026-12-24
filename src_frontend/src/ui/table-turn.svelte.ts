@@ -1,8 +1,9 @@
+import { skillIndex } from './catalog.ts';
 import { actionKey, allowed, canInterruptSpeech } from '../protocol/actions';
 import { object, type Action, type Fields, type Pair } from '../protocol/messages';
 import { actions, seatName, skillName } from './game-labels';
 
-const order = ['decision', 'vote', 'end_speech', 'sheriff_candidacy', 'use_skill', 'pass'];
+const priority = new Map(['decision','vote','end_speech','sheriff_candidacy','use_skill','pass'].map((key,i) => [key,i]));
 export function turnLabel(a: Action, phase?:string) {
     if (a.action === 'decision' && a.target !== undefined) return '协作 目标 ' + seatName(a.target) + ' 邀请 ' + a.decision_id;
     if (a.action === 'end_speech') return phase === 'last_words' ? '发表遗言' : '公开发言';
@@ -54,16 +55,15 @@ export class TableTurn {
     private selected = $state('');
     showingRecord = $state(false);
     private drafts = $state<Record<string,Draft>>({});
-    get tasks() {
+    readonly tasks = $derived.by(() => {
         const all = this.pair().self.actions;
-        return all.filter(a => order.includes(a.action) && (a.action !== 'pass' || !all.some(b => b.action === 'use_skill')))
-            .sort((a,b)=>order.indexOf(a.action)-order.indexOf(b.action));
-    }
-    get active() {
-        return this.tasks.find(a=>actionKey(a) === this.selected) ?? this.tasks.find(a =>
-            !canInterruptSpeech(a) &&
-            !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true)));
-    }
+        const hasSkill = all.some(a => a.action === 'use_skill');
+        return all.filter(a => priority.has(a.action) && !(a.action === 'pass' && hasSkill))
+            .sort((a,b) => priority.get(a.action)! - priority.get(b.action)! ||
+                skillIndex.compare(a.skill ?? '',b.skill ?? ''));
+    });
+    readonly active = $derived(this.tasks.find(a => actionKey(a) === this.selected) ?? this.tasks.find(a =>
+        !canInterruptSpeech(a) && !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true))));
     isActive(a:Action) {
         const current=this.active;
         return !!current && actionKey(a)===actionKey(current);

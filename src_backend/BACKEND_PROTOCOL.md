@@ -247,7 +247,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 {"catalog":{"roles":["villager","werewolf","seer","witch"],"presets":["standard","wolf_king_guard"]}}
 ```
 
-两个数组各自按服务器目录顺序排列，元素是唯一的非空字符串。界面按收到的 key 列出可用选项，查阅[本地词典](#catalog)显示名称，遇到未知 key 时直接显示原值。提交配牌用角色 key，读取预设用预设 key。
+两个数组各自按服务器目录顺序排列，元素是唯一的非空字符串。界面只列出收到的 key，按[本地词典](#catalog)对应的枚举顺序显示名称，未知 key 排在末尾并显示原值。提交配牌用角色 key，读取预设用预设 key。
 
 载入预设的流程是读 `get_template(preset)`，取回 `configuration`，编辑后将其中的 `deck` 和 `rules` 原样平铺到 `data`，并指定 `action:"set_template"`。没有直接提交预设 key 的选板命令。新建房间默认使用 **12 人标准场**。建房成功后，公开快照 `room_snapshot` 中的 `preset_key` 为 `"standard"`，`player_count` 为 `12`，`configuration.deck` 为 `{"werewolf":4,"villager":4,"seer":1,"witch":1,"hunter":1,"fool":1}`，九项 `configuration.rules` 的初始值见下表。
 
@@ -576,7 +576,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ### 角色与原生技能
 
-[编译后的目录](../docs/game-catalog.json)提供规则数据，[本地文案](../src_frontend/src/data/catalog-text.ts)提供中文名和说明。下列表格由两者生成。表中的中文名仅供对照，服务端通过 key 标识这些条目。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
+[编译后的目录](../docs/game-catalog.json)提供规则数据，[本地文案](../src_frontend/src/data/catalog-text.ts)提供中文名和说明。下列表格由两者生成。公开目录的 `enumId` 用于离线查表和排列条目，联机协议仍通过 key 标识角色、技能和预设。表中的中文名仅供对照。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
 
 <!-- catalog:roles -->
 
@@ -615,7 +615,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `lonely_maiden` | 孤独少女 | 好人 | `choose_idol` |
 | `mirror_maiden` | 魔镜少女 | 好人 | `inspect_role` |
 | `awakened_hidden_wolf` | 觉醒隐狼 | 狼人 | `wolf_attack`、`copy_skill` |
-| `awakened_fool` | 觉醒愚者 | 好人 | `secret_body`、`awakened_exile_immunity` |
+| `awakened_fool` | 觉醒愚者 | 好人 | `awakened_exile_immunity`、`secret_body` |
 | `night_noble` | 夜之贵族 | 狼人 | `wolf_attack`、`self_destruct`、`enslave` |
 | `awakened_seer` | 觉醒预言家 | 好人 | `inspect_pair` |
 | `scent_phantom` | 寻香魅影 | 狼人 | `wolf_attack`、`bind_fates` |

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { flushSync } from 'svelte';
     import type { DeckLock } from './deck-lock.svelte';
-    import { roles, type RoleId } from './catalog.ts';
+    import { orderedDeck, roles, type RoleId } from './catalog.ts';
     import { cardBack } from '../data/game-art';
     import { roleName } from './game-labels';
     import DetailDialog from './DetailDialog.svelte';
@@ -33,7 +33,7 @@
     </svg>
 {/snippet}
 <ul class="deck-cards" aria-label="角色牌">
-    {#each Object.entries(deck) as [role, count] (role)}
+    {#each orderedDeck(deck) as [role, count] (role)}
         {#each {length:count} as _, copy}
             {const locked = $derived(isLocked(role, copy))}
             <li>

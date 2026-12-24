@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { roles, type RoleId, templates, type TemplateId } from './catalog.ts';
+    import { roleIndex, templateIndex, roles, type RoleId, templates, type TemplateId } from './catalog.ts';
     import { flushSync } from 'svelte';
     import CharacterGallery from './guide/CharacterGallery.svelte';
     import CatalogList from './CatalogList.svelte';
@@ -9,8 +9,8 @@
     import type { GuideSection } from './route';
 
     let { section }: { section: GuideSection } = $props();
-    const roleKeys = Object.keys(roles) as RoleId[];
-    const templateKeys = Object.keys(templates) as TemplateId[];
+    const roleKeys = roleIndex.keys;
+    const templateKeys = templateIndex.keys;
     let start = $state<RoleId>();
     let gallery = $state<CharacterGallery>();
     function openEntry(key:RoleId, button:HTMLButtonElement) {

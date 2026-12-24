@@ -8,7 +8,7 @@ import { catalogInputs, generateCatalog, writeChanges } from '../scripts/catalog
 import { makeCatalog } from '../scripts/catalog-data.mjs';
 import { catalogDevPlugin } from '../scripts/catalog-dev.mjs';
 import { renderDocs, replaceSection } from '../scripts/catalog-docs.mjs';
-import { roles, skills, templates, randomTargetSkills, skillGlyphs, speechSkills } from '../src/data/catalog.ts';
+import { roleIndex, skillIndex, templateIndex, orderedDeck, roles, skills, templates, randomTargetSkills, skillGlyphs, speechSkills } from '../src/data/catalog.ts';
 
 const facts = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
 
@@ -16,10 +16,10 @@ test('compiled catalog, published tables and the offline game agree', () => {
     generateCatalog('check');
     for (const [source, result] of [[facts.roles, roles], [facts.skills, skills], [facts.presets, templates]])
         assert.deepEqual(Object.keys(result).sort(), Object.keys(source).sort());
-    for (const [id, role] of Object.entries(facts.roles)) assert.deepEqual(roles[id].nativeSkills, role.native);
+    for (const [id, role] of Object.entries(facts.roles)) assert.deepEqual(roles[id].nativeSkills, [...role.native].sort(skillIndex.compare));
     for (const [id, preset] of Object.entries(facts.presets)) {
-        const {deck, ...rules} = preset;
-        assert.deepEqual(templates[id].deck, deck);
+        const {deck, enumId, ...rules} = preset;
+        assert.deepEqual(templates[id].deck, [...deck].sort(([a],[b]) => roleIndex.compare(a,b)));
         assert.deepEqual(templates[id].rules, rules);
     }
     assert.equal(skills.shoot.trigger, '决策响应');
@@ -30,10 +30,52 @@ test('compiled catalog, published tables and the offline game agree', () => {
     assert.ok(skillGlyphs.has('crow_curse') && !skillGlyphs.has('question'));
 });
 
+test('C++ enum numbers drive every catalog, including filtered decks and unknown keys', () => {
+    for (const [data,index] of [[facts.roles,roleIndex],[facts.skills,skillIndex],[facts.presets,templateIndex]]) {
+        const keys = Object.keys(data).sort((a,b) => data[a].enumId - data[b].enumId);
+        assert.deepEqual(index.keys,keys);
+        assert.deepEqual(index.byId,[undefined,...keys]);
+        assert.equal(index.byId[keys.length+1],undefined);
+        assert.equal(index.id.unknown,undefined);
+        for (const key of keys) {
+            assert.equal(index.id[key],data[key].enumId);
+            assert.equal(index.byId[index.id[key]],key);
+        }
+    }
+    assert.deepEqual(orderedDeck({unknown:2,crow:1,villager:3}),[['villager',3],['crow',1],['unknown',2]]);
+});
+
+test('shuffled facts and text cannot override enum order or silently change target indices', () => {
+    const {rules,text} = sample();
+    for (const [section,labels] of [['roles','roleText'],['skills','skillText'],['presets','presetNames']]) {
+        const [key] = Object.keys(rules[section]);
+        rules[section] = {second:{...rules[section][key],enumId:2},...rules[section]};
+        text[labels] = {second:text[labels][key],...text[labels]};
+    }
+    const build = () => makeCatalog(rules,'<symbol id="watcher"/><symbol id="second"/>','',text);
+    const catalog = build();
+    assert.deepEqual(Object.keys(catalog.roles),['watcher','second']);
+    assert.deepEqual(Object.keys(catalog.skills),['watch','second']);
+    assert.deepEqual(Object.keys(catalog.templates),['example','second']);
+    const extra = rules.skills.second;
+    rules.skills['2'] = {...extra,enumId:3};
+    text.skillText['2'] = text.skillText.second;
+    assert.deepEqual(build().skillKeys,['watch','second','2']);
+    delete rules.skills['2'];
+    delete text.skillText['2'];
+    for (const items of Object.values(rules)) {
+        for (const id of [undefined,0,-1,1,1.5,3,'2']) {
+            items.second.enumId = id;
+            assert.throws(build,/enumId/);
+        }
+        items.second.enumId = 2;
+    }
+});
+
 function sample() {
     const rules = {
-        roles: { watcher: {faction: 1, group: 'deity', native: ['watch'], copied: []} },
-        skills: { watch: {trigger: 'active', night: 'seer', randomTarget: true, priority: 500} },
+        roles: { watcher: {enumId:1, faction: 1, group: 'deity', native: ['watch'], copied: []} },
+        skills: { watch: {enumId:1, trigger: 'active', night: 'seer', randomTarget: true, priority: 500} },
         presets: { example: {...facts.presets.standard, deck: [['watcher', 4]]} },
     };
     const text = {

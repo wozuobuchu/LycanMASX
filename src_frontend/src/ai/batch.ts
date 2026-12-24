@@ -2,7 +2,7 @@ import type { ToolCall } from './providers.ts';
 import { isId, type Action, type Fields } from '../protocol/messages.ts';
 import type { ProtocolCheck } from '../protocol/actions.ts';
 import { toolName } from './action-adapter.ts';
-import { type RecallCursor } from './turn.ts';
+import type { RecallCursor } from './context/recall.ts';
 import { toolPolicy } from './tool-policy.ts';
 
 type WireEvidence = {commandId?:string; sequence?:string; protocolCheck?:ProtocolCheck & {replays:number}};
@@ -39,7 +39,7 @@ export function windowExpired(step: StepResult) {
 }
 
 export type ConfirmedAction = WireEvidence & {action:Action; args:Fields};
-export type BatchEvidence = {version?:string; privateSeq:string; waitBasis:string; deadlineWake?:boolean; lateReply?:boolean};
+type BatchEvidence = {version?:string; privateSeq:string; waitBasis:string; deadlineWake?:boolean; lateReply?:boolean};
 export type PendingBatch = {
     completed:BatchStep[]; remaining:ToolCall[]; confirmed?:ConfirmedAction; evidence?:BatchEvidence; priorFailures?:number;
     window:string; offered:Action[]; phase:'ready'|'wire'; decisionKey?:[number,string];
@@ -47,11 +47,11 @@ export type PendingBatch = {
     automatic?:{reason:string; label:string};
 };
 
-export function skippedStep(call: ToolCall, reason: string): BatchStep {
+function skippedStep(call: ToolCall, reason: string): BatchStep {
     return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.invalid ? reason+'。'+(call.error ?? '工具参数无效') : reason};
 }
 
-export function orderCalls(calls:ToolCall[]) {
+function orderCalls(calls:ToolCall[]) {
     return [...calls].sort((a,b) => toolPolicy(a.tool).priority-toolPolicy(b.tool).priority);
 }
 

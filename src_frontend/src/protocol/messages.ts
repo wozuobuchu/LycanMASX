@@ -27,7 +27,7 @@ export function isAdminId(id: unknown) {
 }
 export type Credentials = { user_id: Id; token: string; recordingKey: string; display_name?: string };
 export type Cursor = { game_id: Id; public_seq: Id; private_stream_id: Id; private_seq: Id };
-export type Envelope = { room_id: Id; game_id: Id | null; version: Id; window_id?: Id; remaining_ms: number | null; public_seq: Id };
+type Envelope = { room_id: Id; game_id: Id | null; version: Id; window_id?: Id; remaining_ms: number | null; public_seq: Id };
 export type GameEvent = Fields & { event: string; seq: Id };
 export type Batch = Envelope & { event: 'event_batch' | 'sync_batch'; game_id: Id; stream: 'public' | 'private';
     private_stream_id?: Id; water: Id; events: GameEvent[]; truncated: boolean };

@@ -7,8 +7,7 @@
     import { ruleNames, ruleValueName } from './game-labels';
 
     let { name, configuration, lock }: { name: string; configuration: Configuration; lock?: DeckLock } = $props();
-    const groups = $derived(Object.entries(configuration.deck));
-    const total = $derived(groups.reduce((sum, [, count]) => sum + count, 0));
+    const total = $derived(Object.values(configuration.deck).reduce((sum,count) => sum + count, 0));
 
     const titleId = $props.id();
     let showing = $state(false);

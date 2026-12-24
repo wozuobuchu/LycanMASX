@@ -41,13 +41,14 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 - UI 使用稳定的页签 ID、技能类别、运行阶段、协议错误码和操作身份。提示可以重名或为空。校验字段和提示清除归属通过原错误对象关联。
 - 本地化角色、技能、板型和警徽说明时修改[界面图鉴](src/ui/catalog.ts)。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
+- [系统提示词与版本](src/ai/prompt/system.ts)、[发言顺序](src/ai/prompt/speech.ts)和[行动提示](src/ai/prompt/options.ts)集中在 `src/ai/prompt/`。[工具策略](src/ai/tool-policy.ts)提供每项工具的基础说明、优先级、阻断和跨窗规则。[工具参数](src/ai/tool-input.ts)按本次候选和人数上下限构造说明及校验规则。
 - 模型使用[原始词表](src/data/catalog.ts)和独立的中文提示词。`observation({pair, actions, rows, gap, remaining, recall, feedback, ...})` 使用具名参数。保留“警选”“更早”“受赠”等回查语法，昵称、发言和笔记按原文传递。管理面板展示的工具回执与模型诊断也保留原文，如需翻译，应在渲染端转换，避免改写模型反馈。
 
 ## AI 托管
 
 1. [调度面板](src/ui/AiDispatch.svelte)通过[托管入口](src/ai/host.svelte.ts)为每个配置建立一个 [HostedSeat](src/ai/seat.svelte.ts)。[配置库](src/ai/profiles.ts)与录像库分开。本机保存的密钥以明文写入 IndexedDB，「仅当前页面」的配置留在内存。
-2. [决策输入](src/ai/turn.ts)从该席已收到的公私事件、当前快照和自己的笔记整理任务。回查只取该席在决策时可见的证据。查[协作邀请重连示例](../src_backend/BACKEND_PROTOCOL.md#协作窗口重连示例)时，注意同一窗有多个 `decision_id`。
-3. [调度器](src/ai/scheduler.ts)安排请求。[厂商配置](src/ai/providers.ts)定义模型、地址与思考档位，[模型适配器](src/ai/model.ts)使用 OpenAI Responses 或 DeepSeek、Qwen、小米 MiMo 的 Chat Completions 接口。模型可一次返回多个工具调用。
+2. [决策输入](src/ai/turn.ts)从该席已收到的公私事件、当前快照和自己的笔记整理任务。Worker 发送请求前若补齐了旧序号，取消旧输入并重新组织本席证据，不占用请求次数。每个回查步骤在开始执行时分别固定公开事件、私有事件和快照版本的上限，恢复未完成的回查时沿用该上限。查[协作邀请重连示例](../src_backend/BACKEND_PROTOCOL.md#协作窗口重连示例)时，注意同一窗有多个 `decision_id`。
+3. [调度器](src/ai/scheduler.ts)安排请求。[厂商配置](src/ai/providers.ts)定义模型、地址与思考档位，[模型适配器](src/ai/model-adapters.ts)使用 OpenAI Responses 或 DeepSeek、Qwen、小米 MiMo 的 Chat Completions 接口。模型可一次返回多个工具调用。
 4. [参数校验](src/ai/tool-input.ts)忽略多余字段，对缺失或错误的参数给出具体原因。[执行器](src/ai/decision-runner.ts)按[工具规则](#跨窗笔记与执行反馈)逐项核对本席权限、提交并记录结果。录像优先展示游戏行动结果，各项工具的结果见步骤明细。
 
 ### 为什么这一席没有再请求模型
@@ -174,10 +175,11 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 工具默认收起，桌面左侧入口与右侧聊天入口对称居中，宽度不超过 700 px 时工具移至左上角，支持悬停、触屏和键盘展开。一次只打开一个面板，覆盖牌桌时保持聊天与成员列表的阅读位置。Esc 逐层关闭详情、面板，焦点回到原卡或工具入口。收起 AI 管理时结束进行中的连接测试。
 
-[角色图鉴](src/ui/Guide.svelte)使用 `#/table?panel=guide`，模板图鉴使用 `#/table?panel=guide&section=templates`。房间实际可选的角色和板型按服务器 `template_catalog` 回执的两个 key 数组排列。配牌页、大厅和牌桌通过 [game-labels.ts](src/ui/game-labels.ts) 查询本地词典，未知 key 原样显示。连接旧版服务器时也只读取目录项的 key。
+[角色图鉴](src/ui/Guide.svelte)使用 `#/table?panel=guide`，模板图鉴使用 `#/table?panel=guide&section=templates`。服务器的 `template_catalog` 回执决定房间实际可选的角色和板型。已知条目按后端枚举值排列，未知键保留在末尾。配牌页、大厅和牌桌通过 [game-labels.ts](src/ui/game-labels.ts) 查询本地词典，未知 key 原样显示。连接旧版服务器时也只读取目录项的 key。
 
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
-- **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。对象条目顺序决定离线图鉴顺序。只改文案时运行 `node --run catalog:docs` 刷新表格。
+- **编号和顺序**来自公开目录的 `enumId`，分别对应 `RoleId`、`SkillId` 和 `TemplateId`。[生成器](scripts/catalog-data.mjs)按编号检查连续性并排列条目，[前端目录](src/data/catalog.ts)为每类条目提供键和编号的双向查询。索引 0 无效。图鉴、牌桌和 AI 共用这套顺序。网络、录像和模型仍使用字符串键。同技能的实例按 `skill_instance_id` 区分。
+- **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
 - **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
 - **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底牌立绘按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在宽度大于 700 px 时采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，[配牌](src/ui/DeckCards.svelte)复用同一舞台，传入底部操作区后禁用翻页与滑动，锁定始终绑定打开时的角色和副本序号。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。

@@ -31,6 +31,8 @@
 
     let {session, pair}: {session:HumanSession; pair:Pair} = $props();
     const room=$derived(pair.room), self=$derived(pair.self);
+    const membersBySeat=$derived(new Map(room.members.map(m=>[m.seat,m])));
+    const playersBySeat=$derived(new Map(room.current_game?.participants.map(p=>[p.seat,p])));
     const role=$derived(self.current_game?.role);
     const tint=$derived(role && Object.hasOwn(roleTone,role) ? roleTone[role as RoleId] : undefined);
     const name=$derived(presetName(room.preset_key));
@@ -180,7 +182,7 @@
                         <TableStatus {compact} {lock} {pair} session={session.game} {seconds} announcement={publicNotice}/>
                     {/snippet}
                     {#snippet seat(index)}
-                        <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} session={session.game} {turn} {marks} {expired} announcement={seatAnnouncement}/>
+                        <TableSeat number={index} member={membersBySeat.get(index)} player={playersBySeat.get(index)} {pair} session={session.game} {turn} {marks} {expired} announcement={seatAnnouncement}/>
                     {/snippet}
                     {#snippet observers()}
                         {const audience = $derived(room.members.filter(m=>m.seat===null))}

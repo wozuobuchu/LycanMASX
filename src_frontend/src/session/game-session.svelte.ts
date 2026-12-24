@@ -2,13 +2,13 @@ import { GameClient } from '../protocol/client';
 import { deploymentSettings, type Progress } from '../protocol/connection';
 import { GameError, isId, type Credentials, type Registration, type Fields, type Pair, type Reply, type Action, type Batch, type Cursor } from '../protocol/messages';
 import { ActionQueue, isInvalidated, type LateReceipt, type State } from '../protocol/actions.ts';
-import type { HistoryEntry } from '../storage/recordings.ts';
+import type { HistoryEntry } from '../protocol/history.ts';
 import { mergeHistory, advanceCursor } from './history';
 import { loginIdentity } from './login';
 import { Reconnect } from './reconnect';
 import { RoomManagement } from './room-management.svelte';
 
-export type DirectoryRoom = {id: string; count: number; seats: number; players: number; watchers: number; state: string; running: boolean; preset: string | null};
+type DirectoryRoom = {id: string; count: number; seats: number; players: number; watchers: number; state: string; running: boolean; preset: string | null};
 
 type SessionEvents = {
     reset?():void;

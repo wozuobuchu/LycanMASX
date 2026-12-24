@@ -1,6 +1,6 @@
 <script lang="ts">
     import { tick, untrack, type Snippet } from 'svelte';
-    import { roles, type RoleId } from '../catalog.ts';
+    import { roleIndex, roles, type RoleId } from '../catalog.ts';
     import RoleDetail from '../RoleDetail.svelte';
     import GameGlyph from '../GameGlyph.svelte';
     import SectionTitle from '../components/SectionTitle.svelte';
@@ -10,7 +10,7 @@
     import { roleTone } from './palette';
 
     let { start, onclose, card }: {start: RoleId; onclose: () => void; card?: Snippet} = $props();
-    const keys = Object.keys(roles) as RoleId[];
+    const {keys, id, byId} = roleIndex;
     let role = $state<RoleId>(untrack(() => start));
     let direction = $state(-1);
     let dialog: HTMLDialogElement;
@@ -24,7 +24,7 @@
         dialog.showModal();
         copy.scrollTop = 0;
     }
-    async function choose(key: RoleId, delta = keys.indexOf(key) - keys.indexOf(role)) {
+    async function choose(key: RoleId, delta = id[key] - id[role]) {
         direction = Math.sign(delta);
         const inStrip = document.activeElement?.closest('.thumb');
         role = key;
@@ -34,7 +34,8 @@
         if (inStrip) dialog.querySelector<HTMLButtonElement>('.thumb[aria-current]')?.focus({preventScroll:true});
     }
     function step(delta:number) {
-        choose(keys[(keys.indexOf(role)+keys.length+delta)%keys.length],delta);
+        const next = (id[role] - 1 + keys.length + delta) % keys.length + 1;
+        choose(byId[next]!,delta);
     }
     function keydown(e: KeyboardEvent) {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;

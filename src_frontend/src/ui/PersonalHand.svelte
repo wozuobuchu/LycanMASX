@@ -1,6 +1,6 @@
 <script lang="ts">
     import { cardBack, skillGlyph } from '../data/game-art';
-    import { roles, type RoleId, passiveSkills } from './catalog.ts';
+    import { skillIndex, roles, type RoleId, passiveSkills } from './catalog.ts';
     import type { Pair, Action } from '../protocol/messages';
     import type { TableTurn } from './table-turn.svelte';
     import { turnLabel } from './table-turn.svelte';
@@ -18,7 +18,7 @@
     }
     const hand=$derived(pair.self.current_game);
     const known=$derived(hand && Object.hasOwn(roles,hand.role) ? hand.role as RoleId : undefined);
-    const held=$derived(Array.isArray(hand?.skills) ? hand.skills : []);
+    const held=$derived(Array.isArray(hand?.skills) ? [...hand.skills].sort((a,b) => skillIndex.compare(a.skill,b.skill)) : []);
     const campaign=$derived(turn.tasks.find(a=>a.action==='sheriff_candidacy'));
 </script>
 <section class="personal-sheet" aria-label="个人牌面" style:--portrait-top={known ? portraitTop(known) : 0} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>

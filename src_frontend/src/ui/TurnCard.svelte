@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { skillIndex } from './catalog.ts';
     import { tick } from 'svelte';
     import type { Action } from '../protocol/messages';
     import { actionKey } from '../protocol/actions';
@@ -95,7 +96,7 @@
         {:else if a.action==='use_skill' && !a.max_targets}<p>{a.skill==='self_destruct' ? '确认自爆后将公开身份，立即打断当前流程。' : '此技能无需选择成员，可直接确认使用。'}</p>
         {:else if !a.max_targets}<p>{a.choices?.includes('clockwise') ? '选择方向后确认。' : '选择本次行动的答复。'}</p>{/if}
     {/if}
-    {#if a.selected_skills}<div class="chips" aria-label="赠予技能">{#each a.selected_skills as skill}<button aria-pressed={turn.skill===skill} onclick={()=>turn.chooseSkill(skill)}>{skillName(skill)}</button>{/each}</div>{/if}
+    {#if a.selected_skills}<div class="chips" aria-label="赠予技能">{#each [...a.selected_skills].sort(skillIndex.compare) as skill}<button aria-pressed={turn.skill===skill} onclick={()=>turn.chooseSkill(skill)}>{skillName(skill)}</button>{/each}</div>{/if}
     {#if a.choices?.includes('clockwise')}<div class="chips">{#each a.choices.filter(choice=>choice!=='reject') as choice}<button aria-pressed={turn.choice===choice} onclick={()=>turn.choose(choice)}>{choices[choice] ?? choice}</button>{/each}</div>{/if}
     {#if a.helper_count}<div class="chips"><button aria-pressed={!turn.pickingHelpers} onclick={()=>turn.pickGroup(false)}>选目标</button><button aria-pressed={turn.pickingHelpers} onclick={()=>turn.pickGroup(true)}>选协助者</button></div>{/if}
     {#if (a.action==='use_skill' || a.action==='decision') && a.max_targets}<p>请在成员区选择{a.min_targets===a.max_targets ? a.max_targets : (a.min_targets ?? 0)+'–'+a.max_targets}位目标{a.helper_count ? '，再选择协助者' : ''}。</p>{/if}

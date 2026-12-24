@@ -39,7 +39,7 @@ export async function checkGuide(page) {
         };
     }));
     assert.equal(renderedRoles.length, expectedRoles.size);
-    assert.deepEqual(new Set(renderedRoles.map(role => role.key)), new Set(expectedRoles.keys()));
+    assert.deepEqual(renderedRoles.map(role => role.key), [...expectedRoles.keys()]);
     const guideUrl = page.url();
     for (const role of renderedRoles) {
         const expected = expectedRoles.get(role.key);
@@ -102,7 +102,7 @@ export async function checkGuide(page) {
     await page.getByRole('link', { name: '模板图鉴' }).click();
     const entries = page.getByRole('list', { name: '模板图鉴' }).getByRole('listitem');
     await entries.first().waitFor();
-    assert.equal(await entries.count(), expectedTemplates.size);
+    assert.deepEqual(await entries.evaluateAll(items => items.map(el => el.dataset.template)), [...expectedTemplates.keys()]);
     const seen = new Set();
     for (const entry of await entries.all()) {
         const button = entry.getByRole('button');

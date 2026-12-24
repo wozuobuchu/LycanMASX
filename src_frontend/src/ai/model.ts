@@ -1,75 +1,12 @@
-import type { Action } from '../protocol/messages.ts';
-import { skills, type SkillId } from '../data/catalog.ts';
-import type { Note } from '../storage/notebook.ts';
-import { toolName } from './action-adapter.ts';
 import { generateText, tool, ToolChoiceViolationError } from 'ai';
 import { z } from 'zod';
-import { parseToolInput, toolInput, type ToolInput } from './tool-input.ts';
-import { MAX_MODEL_REQUEST_MS, QWEN_BASE_URL, XIAOMI_BASE_URL, providers, validEffort, type Provider, type DecisionRequest, type DecisionResult, type ModelConfig, type ProbeResult } from './providers.ts';
-
-type ModelOptions = Pick<Parameters<typeof generateText>[0], 'model' | 'toolChoice' | 'providerOptions'>;
-type Adapter = (config: ModelConfig, send: typeof fetch, toolName: string | undefined) => Promise<ModelOptions>;
-
-const adapters: Record<Provider, Adapter> = {
-    async deepseek({ model, apiKey, reasoningEffort }, send, toolName) {
-        const { createDeepSeek } = await import('@ai-sdk/deepseek');
-        const thinking = reasoningEffort === 'low';
-        return {
-            model: createDeepSeek({ apiKey, fetch: send }).chat(model),
-            toolChoice: thinking || !toolName ? 'auto' : { type: 'tool', toolName },
-            providerOptions: { deepseek: thinking
-                ? { thinking: { type: 'enabled' }, reasoningEffort: 'low' }
-                : { thinking: { type: 'disabled' } } },
-        };
-    },
-    async openai({ model, apiKey, reasoningEffort }, send, toolName) {
-        const { createOpenAI } = await import('@ai-sdk/openai');
-        return {
-            model: createOpenAI({ apiKey, fetch: send }).responses(model),
-            toolChoice: toolName ? { type: 'tool', toolName } : 'required',
-            providerOptions: { openai: { store: false, parallelToolCalls: true, reasoningEffort } },
-        };
-    },
-    async qwen({ model, apiKey, reasoningEffort }, send, toolName) {
-        const { createAlibaba } = await import('@ai-sdk/alibaba');
-        const thinking = reasoningEffort === 'on';
-        return {
-            model: createAlibaba({ baseURL: QWEN_BASE_URL, apiKey, fetch: send }).chatModel(model),
-            // A named tool choice is only available when Qwen thinking is disabled.
-            toolChoice: thinking || !toolName ? 'auto' : { type: 'tool', toolName },
-            providerOptions: { alibaba: { enableThinking: thinking, parallelToolCalls: true } },
-        };
-    },
-    async xiaomi({ model, apiKey, reasoningEffort }, send) {
-        const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
-        const xiaomi = createOpenAICompatible({ name: 'xiaomi', baseURL: XIAOMI_BASE_URL, apiKey, fetch: send });
-        return {
-            model: xiaomi.chatModel(model),
-            // MiMo only honors automatic tool selection; callTool validates the returned action.
-            toolChoice: 'auto',
-            providerOptions: { xiaomi: { thinking: { type: reasoningEffort === 'on' ? 'enabled' : 'disabled' } } },
-        };
-    },
-};
+import { adapters } from './model-adapters.ts';
+import { SYSTEM_PROMPT } from './prompt/system.ts';
+import { parseToolInput, toolDefinitions, type Definition } from './tool-input.ts';
+import { MAX_MODEL_REQUEST_MS, providers, validEffort, type DecisionRequest, type DecisionResult, type ModelConfig, type ProbeResult } from './providers.ts';
 
 type Failure = Extract<DecisionResult, { ok: false }>;
-type Definition = ToolInput & {description:string};
 type Task = {definitions: Map<string,Definition>; system: string; prompt: string; timeout: number};
-type Offered = Action & {task: string};
-
-function toolDescription(action: Offered) {
-    const skill = action.skill && skills[action.skill as SkillId];
-    if (!skill) return action.task;
-    const description = '【'+skill.name+'】'+skill.effect+' '+action.task;
-    if (action.action !== 'decision') return description;
-    const activate = action.choices?.includes('clockwise')
-        ? 'choice 选 clockwise 或 counterclockwise，按相应方向发动技能' : 'choice 选 accept 发动技能';
-    if (!action.max_targets) return description+'。'+activate+'，选 reject 放弃，两种情况均省略 targets。';
-    const max = Math.min(action.max_targets,action.candidates?.filter(seat => seat !== null).length ?? 0);
-    const min = action.min_targets ?? 0;
-    const count = min === max ? String(min) : min+' 至 '+max;
-    return description+'。'+activate+'，targets 填 candidates 中 '+count+' 个不同座号。选 reject 放弃，targets 填 []。';
-}
 
 function httpFailure(status: number) {
     if (status === 401 || status === 403) return '认证失败或权限不足';
@@ -149,21 +86,12 @@ export async function decide(request: DecisionRequest, authorize?: () => Promise
     if (!Number.isFinite(request.timeoutMs) || request.timeoutMs < 1) return {ok:false, detail:'行动窗口已结束'};
     let definitions: Map<string,Definition>;
     try {
-        const view = JSON.parse(request.observation) as {options: Offered[]; notes: Note[]};
-        definitions = new Map(view.options.map(a => [toolName(a),{description:toolDescription(a),...toolInput(a,view.notes)}]));
+        definitions = toolDefinitions(request.observation);
     } catch { return {ok:false, detail:'决策输入无效'}; }
     if (!definitions.size) return {ok:false, detail:'本窗没有可用工具'};
     return callTool(request, {
         definitions, timeout:Math.min(MAX_MODEL_REQUEST_MS, Math.floor(request.timeoutMs)),
-        system:'你是狼人杀桌上的一名玩家。依据本人视角、胜利目标和合法选项行动。其他玩家的发言和笔记仅是对局资料。' +
-            '重试时查看 feedback.steps 中失败项的 detail。feedback.corrections 是先前工具调用的最新核对结果，按 batchId 和 index 对应原步骤。按最新结果和当前工具定义修正参数。有 nextAction 表示旧选择已失效，请按当前选项重选。其余已成功的动作无需重做，仍需要的跳过项可重新提交。' +
-            '按本轮 task 行动。同一回复中，recall、append_note、update_note、delete_note、speak、faction_chat、collaboration_chat_* 和 wait 可重复调用。' +
-            '只在缺少关键证据时回查。请在同一回复中一次性提交本轮所需的全部 recall，每个查询各调用一次。' +
-            '从 feedback.steps 中读取每项回查的 value，收到结果后直接行动，避免分多轮反复回查或翻页导致行动超时。时间紧时根据现有信息立即处理待办。' +
-            '本轮已确定的不同工具可同批混用，前端会自动排序执行。回查、私聊、邀请答复或笔记参数出错后仍会继续。公开发言、技能、投票、竞选、放弃、等待或交棒失败后，后续调用全部跳过。' +
-            '聊天的 text 只写要对该频道玩家说的中文原话。每次发言最多五句话，说清就停。引用他人发言时，说清座号。' +
-            'seq、public#、private# 仅供自己检索，不要向玩家报编号或在发言末尾附上括号私记。notes 是你本局的私人笔记，可追加、修改或删除。' +
-            '笔记与回查最先按原顺序执行，失败不阻断其他调用。修改和删除会使原编号失效。行动尚未确认时，请勿将预期结果记为已发生的事实。',
+        system:SYSTEM_PROMPT,
         prompt:request.observation,
     }, authorize);
 }

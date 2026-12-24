@@ -12,7 +12,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     const server = await gameServer(t);
     const {origin, context} = await openReleaseBrowser(t);
     // Exercise the TS module API before the room UI is mounted. Only test clients can import it.
-    await context.route(/\/modules\/(protocol|storage)\/[a-z]+\.ts$/, async route => {
+    await context.route(/\/modules\/(protocol|storage)\/[a-z]+(?:-[a-z]+)*\.ts$/, async route => {
         const path = new URL(route.request().url()).pathname.slice('/modules/'.length);
         const file = fileURLToPath(new URL('../src/' + path, import.meta.url));
         const { code } = await transformWithOxc(await readFile(file, 'utf8'), file, { sourcemap: false });
@@ -23,7 +23,8 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     const results = await page.evaluate(async url => {
         const { GameClient } = await import('/modules/protocol/client.ts');
         const { remainingNoteBatches, noteReceipt, ExpiredNote } = await import('/modules/storage/notebook.ts');
-        const { Recordings, LIVE_EVENTS_PER_STREAM } = await import('/modules/storage/recordings.ts');
+        const { LIVE_EVENTS_PER_STREAM } = await import('/modules/protocol/history.ts');
+        const { Recordings } = await import('/modules/storage/recordings.ts');
         const settings = {timeout: 3000, retries: 0};
         async function until(predicate) {
             for (let i = 0; i < 300; i++) {
@@ -120,9 +121,9 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 await fresh.snapshot({self:{...frame.self,version},room:{...frame.room,version,current_game:{...frame.room.current_game,bear_roared:bear}}});
             }
             const cut={self:{...frame.self,version:'11'},room:{...frame.room,version:'11'}};
-            const evidence=await fresh.windowEvidence(cut,window);
+            const evidence=(await fresh.evidence(cut,[],window)).frames;
             if(evidence.length!==1 || evidence[0].bearRoared!==false || evidence[0].version!=='10' ||
-                (await fresh.windowEvidence({...cut,self:{...cut.self,private_stream_id:newStream}},window)).length)
+                (await fresh.evidence({...cut,self:{...cut.self,private_stream_id:newStream}},[],window)).frames.length)
                 throw new Error('Snapshot recall crossed the decision version or private stream');
             const append = text => ({tool:'append_note',text});
             const update = (id,text) => ({tool:'update_note',id,text});

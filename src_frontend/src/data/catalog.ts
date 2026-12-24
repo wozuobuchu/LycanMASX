@@ -1,11 +1,28 @@
 import type { BadgeExplosionMode } from './sheriff-badge.ts';
-import { roles, skills, templates } from '../../build/catalog.ts';
+import { roles, skills, templates, roleKeys, skillKeys, templateKeys } from '../../build/catalog.ts';
 
 export { roles, skills, templates };
 export { passiveSkills, speechSkills, randomTargetSkills, skillGlyphs } from '../../build/catalog.ts';
 export type RoleId = keyof typeof roles;
 export type SkillId = keyof typeof skills;
 export type TemplateId = keyof typeof templates;
+// The generator emits contiguous enum values starting at 1. Slot 0 stays invalid.
+function catalogIndex<K extends string>(keys:readonly K[]) {
+    const id: Record<string,number> = Object.create(null);
+    for (const [index,key] of keys.entries()) id[key] = index + 1;
+    const byId: readonly (K | undefined)[] = [undefined,...keys];
+    const compare = (a:string, b:string) => (id[a] ?? byId.length) - (id[b] ?? byId.length);
+    return {keys, byId, id:id as Readonly<Record<K,number>>, compare} as const;
+}
+
+export const roleIndex = catalogIndex<RoleId>(roleKeys);
+export const skillIndex = catalogIndex<SkillId>(skillKeys);
+export const templateIndex = catalogIndex<TemplateId>(templateKeys);
+
+export function orderedDeck(deck: Record<string,number>) {
+    return Object.entries(deck).sort(([a],[b]) => roleIndex.compare(a,b));
+}
+
 export type GameTemplate = {
     name: string;
     players: number;

@@ -30,13 +30,19 @@ function timing({ trigger, night, windows }) {
     throw new Error('Unknown skill window ' + JSON.stringify({ trigger, night, windows }));
 }
 
-function matchingKeys(section, rules, labels) {
+// Validate once at build time. The text files supply wording only.
+function enumKeys(section, rules, labels) {
     for (const key of Object.keys(rules)) {
         if (!Object.hasOwn(labels, key)) throw new Error('Missing ' + section + ' text for ' + key);
     }
     for (const key of Object.keys(labels)) {
         if (!Object.hasOwn(rules, key)) throw new Error('Unknown ' + section + ' key ' + key);
     }
+    const keys = Object.keys(rules).sort((a,b) => rules[a].enumId - rules[b].enumId);
+    for (const [index, key] of keys.entries()) {
+        if (rules[key].enumId !== index + 1) throw new Error('Invalid ' + section + ' enumId for ' + key);
+    }
+    return keys;
 }
 
 function symbols(svg) {
@@ -45,14 +51,15 @@ function symbols(svg) {
 }
 
 export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, presetNames }) {
-    matchingKeys('role', rules.roles, text.roleText);
-    matchingKeys('skill', rules.skills, text.skillText);
-    matchingKeys('preset', rules.presets, text.presetNames);
+    const roleKeys = enumKeys('role', rules.roles, text.roleText);
+    const skillKeys = enumKeys('skill', rules.skills, text.skillText);
+    const templateKeys = enumKeys('preset', rules.presets, text.presetNames);
     const emblems = symbols(cards);
     const icons = symbols(glyphs);
     const roles = {}, skills = {}, templates = {}, times = {};
     const passiveSkills = [], speechSkills = [], randomTargetSkills = [], skillGlyphs = [];
-    for (const [id, {name, effect}] of Object.entries(text.skillText)) {
+    for (const id of skillKeys) {
+        const {name, effect} = text.skillText[id];
         const skill = rules.skills[id];
         if (!name.trim() || !effect.trim()) throw new Error('Incomplete skill text for ' + id);
         if (!Number.isInteger(skill.priority) ||
@@ -66,7 +73,8 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
         if (skill.randomTarget) randomTargetSkills.push(id);
         if (icons.has(id)) skillGlyphs.push(id);
     }
-    for (const [id, {name, summary, play}] of Object.entries(text.roleText)) {
+    for (const id of roleKeys) {
+        const {name, summary, play} = text.roleText[id];
         const {faction, native, copied, group} = rules.roles[id];
         if (!name.trim() || !summary.trim() || !play.trim()) throw new Error('Incomplete role text for ' + id);
         if (!emblems.has(id)) throw new Error('Missing role emblem in cards.svg for ' + id);
@@ -75,9 +83,10 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
         if (!Array.isArray(native) || !Array.isArray(copied)) throw new Error('Invalid skill lists for ' + id);
         for (const key of [...native, ...copied])
             if (!Object.hasOwn(skills, key)) throw new Error(id + ' references unknown skill ' + key);
-        roles[id] = { name, faction: factions[faction], summary, play, nativeSkills: native };
+        roles[id] = { name, faction: factions[faction], summary, play, nativeSkills: [...native].sort((a,b) => rules.skills[a].enumId - rules.skills[b].enumId) };
     }
-    for (const [id, name] of Object.entries(text.presetNames)) {
+    for (const id of templateKeys) {
+        const name = text.presetNames[id];
         const {deck, sheriff, sheriffBadgeExplosion, victory, revealEliminatedRoles, firstNightActions} = rules.presets[id];
         if (!name.trim() || !Array.isArray(deck) || !deck.length) throw new Error('Incomplete preset ' + id);
         if (![sheriff, revealEliminatedRoles, firstNightActions].every(value => typeof value === 'boolean') ||
@@ -88,15 +97,19 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
             if (!Object.hasOwn(roles, key) || !Number.isInteger(count) || count < 1) throw new Error('Invalid card ' + key + ' in ' + id);
             players += count;
         }
-        templates[id] = { name, deck, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
+        const ordered = [...deck].sort(([a],[b]) => rules.roles[a].enumId - rules.roles[b].enumId);
+        templates[id] = { name, deck: ordered, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
     }
-    return { roles, skills, templates, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
+    return { roles, skills, templates, roleKeys, skillKeys, templateKeys, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
 }
 
-export function typescript({roles, skills, templates, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs}) {
+export function typescript({roles, skills, templates, roleKeys, skillKeys, templateKeys, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs}) {
     const lines = ['// Generated by scripts/catalog.mjs. Edit catalog-text.ts and GAME_LOGIC.'];
     for (const [key, data] of Object.entries({roles, skills, templates}))
         lines.push('export const ' + key + ' = ' + JSON.stringify(data, null, 4) + ' as const;');
+    // Object.keys would move integer-like protocol keys ahead of their enum positions.
+    for (const [key, ids] of Object.entries({roleKeys, skillKeys, templateKeys}))
+        lines.push('export const ' + key + ' = ' + JSON.stringify(ids) + ' as const;');
     for (const [key, ids] of Object.entries({passiveSkills, speechSkills, randomTargetSkills, skillGlyphs}))
         lines.push('export const ' + key + ': ReadonlySet<string> = new Set<string>(' + JSON.stringify(ids) + ');');
     return lines.join('\n') + '\n';
