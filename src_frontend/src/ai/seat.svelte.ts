@@ -9,27 +9,21 @@ import { appendEvidence, snapshotEvidence, type EvidenceFrame } from '../protoco
 import type { Recordings } from '../storage/recordings.ts';
 import { refundBatch } from '../storage/batches.ts';
 import { actionMenu, isPrivateChat, onlyFinishingActions, sameOptions, signupComplete } from './action-menu.ts';
-import { waitEvidence } from './context/basis.ts';
+import { waitingFor, wakeDelay } from './wake.ts';
 import { holdsPendingBatch } from './action-result.ts';
 import { batchExpired, batchOutcome, startBatch, stopsBatch, windowExpired, type BatchStep, type PendingBatch } from './batch.ts';
 import { isNote, toolPolicy } from './tool-policy.ts';
 import { actionsFor, toolName, turnScope } from './action-adapter.ts';
 import { automaticMove } from './automatic-move.ts';
-import { canDispatch, dispatchMargin, exhausted, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
+import { canDispatch, dispatchMargin, exhausted, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS } from './budget.ts';
 import { refreshMoveDeadlines } from './scheduler.ts';
-import { listeningDelay, observeListening } from './listening.ts';
+import { observeListening } from './listening.ts';
 import { GameMemory, WindowState, type SeatActivity } from './seat-state.ts';
 import { afterRound, correctDecision, mergeFeedback, noteFeedback, roundOutcome,
     type DecisionEntry, type Feedback, type Receipts, type StepCorrection } from './decision-feedback.ts';
 import { ownsSavedWrite, readCheckpoint, readFeedback, recoverProgress, restoreMemory, restoreWindow, saveCheckpoint, saveFeedback } from './decision-recovery.ts';
 import { DecisionRunner, reconcileWrite } from './decision-runner.ts';
 import { requestDecision, type RequestOptions } from './decision-request.ts';
-
-// Non-blocking errors are feedback for the next decision, not a reason to ignore wait.
-function choseWait(steps: BatchStep[]) {
-    return steps.some(step => step.tool === 'wait' && step.state === 'success') &&
-        !steps.some(step => stopsBatch(step));
-}
 
 function recordedEntry(entry:DecisionEntry) {
     if (!entry.steps) return entry;
@@ -261,6 +255,11 @@ export class HostedSeat {
     private accountBatch(pair: Pair, steps: BatchStep[]) {
         this.window.history.rounds.set(steps[0].batchId!,roundOutcome(steps));
         // Only continuations of successful work can use a late model slot.
+        const waiting = this.window.waitingFor;
+        if (waiting) {
+            this.saveBudget(!this.memory.listening && (waiting.length > 0 || this.window.followUpReserved));
+            return;
+        }
         const discussed = steps.some(step => step.state === 'success' &&
             (step.tool === 'faction_chat' || step.tool.startsWith('collaboration_chat_')));
         const followUp = discussed && this.menu(pair).some(a => a.action !== 'game_chat');
@@ -411,11 +410,10 @@ export class HostedSeat {
         const permit = requestBudget();
         if (!restored && this.window.expired) return;
         const limit = exhausted(permit);
-        if (!restored && (this.blocked === 'model' || this.window.finishAutomatically || limit)) {
+        if (!restored && (this.blocked === 'model' || this.window.finishAfterNotes || limit)) {
             clearTimeout(this.waitTimer);
             const reason = this.blocked === 'model' ? '模型停用（'+this.modelError?.detail+'）' :
-                this.window.finishAutomatically === 'wait' ? '临近截止且无新消息，再次选择等待' :
-                this.window.finishAutomatically === 'notes' ? '最后 8 秒仅收到笔记' :
+                this.window.finishAfterNotes ? '最后 10 秒仅收到笔记' :
                 limit === 'failures' ? '连续失败 '+permit.failures+' 轮' : '已用完本窗 '+MAX_WINDOW_REQUESTS+' 次调用';
             if (performance.now() < s.deadline) void this.skipRemaining(pair,reason);
             return;
@@ -443,38 +441,14 @@ export class HostedSeat {
             }
             if (!budget()) return;
         }
-        const rows = s.history;
-        const newRejection = this.memory.feedback?.corrections?.some(step => step.window === window && step.state === 'failed' && !isNote(step.tool));
-        const prior = memory.feedback;
-        const lastSteps = prior?.window === window ? prior.steps ?? [] : [];
-        const waited = !prior?.requestFailed && !prior?.automatic && choseWait(lastSteps);
-        // A partial failure can need a correction without increasing the failure streak.
-        const retry = !waited && (this.window.failures > 0 || lastSteps.some(step => step.state === 'failed'));
-        // A discarded answer still needs a decision on the current options, even without another public line.
-        const continuation = this.window.replacement || this.window.followUpReserved || retry || newRejection;
-        // A Worker startup timeout can leave the original evidence unsent even on a retry.
-        const cooldown = listening && listeningDelay(listening,performance.timeOrigin+performance.now());
-        // An ordinary retry needs time to start its Worker before the eight-second cutoff.
         const dispatchReserve = RETRY_CUTOFF_MS + dispatchMargin(permit);
-        let deadlineWake = false;
         if (!restored) {
-            if (listening && !continuation) {
-                if (cooldown !== 0) {
-                    this.activity = {phase:'waiting'};
-                    if (cooldown !== undefined && canDispatch(permit,deadline()-performance.now()-cooldown))
-                        this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(cooldown));
-                    return;
-                }
-            }
-            if (!listening && this.window.waitBasis && this.window.waitBasis === waitEvidence(pair,rows) && !newRejection) {
-                if (passive) { this.activity = {phase:'waiting'}; return; }
-                const delay = deadline() - performance.now() - WAIT_ACTION_RESERVE_MS;
-                if (delay > 0) {
-                    this.activity = {phase:'waiting'};
+            const delay = wakeDelay(pair,s.history,menu,memory,this.window,performance.timeOrigin + performance.now());
+            if (delay !== 0) {
+                this.activity = {phase:'waiting'};
+                if (delay !== undefined && canDispatch(permit,deadline()-performance.now()-delay))
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
-                    return;
-                }
-                deadlineWake = true;
+                return;
             }
             if (!memory.notebook.busy && memory.notebook.loading) {
                 const delay = deadline() - performance.now() - dispatchReserve;
@@ -485,11 +459,10 @@ export class HostedSeat {
                 }
             }
         }
-        this.window.waitBasis = '';
         const runner = this.runner = new DecisionRunner(s,memory,this.window,pair,this.evidenceFrames,
             () => !this.blocked || !!restored?.batch.automatic, phase => { this.activity = {phase}; });
-        void this.decide(runner,restored,{config:modelConfig(this.profile),menu,permit,passive,deadlineWake,
-            cooldown,dispatchReserve,count:delta => { this.calls += delta; }}).catch(() => {
+        void this.decide(runner,restored,{config:modelConfig(this.profile),menu,permit,passive,
+            dispatchReserve,count:delta => { this.calls += delta; }}).catch(() => {
             if (!runner.controller.signal.aborted) {
                 this.window.pendingBatch = undefined;
                 const detail = '无法处理本席决策';
@@ -510,8 +483,8 @@ export class HostedSeat {
     }
 
     private async decide(runner:DecisionRunner, restored:ReturnType<typeof recoverProgress>, options:RequestOptions) {
-        const {session:s, pair, memory, currentTurn, active, deadline, archive} = runner;
-        const window = runner.window.id, {passive} = options, listening = memory.listening;
+        const {session:s, pair, memory, currentTurn, deadline, archive} = runner;
+        const window = runner.window.id, {passive} = options;
         const decision = restored ? undefined : await requestDecision(runner,options);
         if (decision?.error) {
             const {entry,error:result} = decision;
@@ -544,7 +517,7 @@ export class HostedSeat {
             if (decision) this.recordDecision(archive,memory,pair,{...decision.entry,outcome:'行动选项变化，重新评估'});
             return;
         }
-        const executed = await runner.execute(batch,restored,!!decision?.replaced,passive);
+        const executed = await runner.execute(batch,restored,!!decision?.replaced);
         if (!executed) return;
         const {steps,corrections,pending} = executed;
         const {window:origin,evidence,offered:menu} = batch;
@@ -563,21 +536,12 @@ export class HostedSeat {
         if (same && currentTurn()) {
             batch.priorFailures = this.window.failures;
             if (pending) pending.batch.priorFailures = batch.priorFailures;
+            this.window.waitingFor = waitingFor(menu,steps);
             this.accountBatch(s.pair!,steps);
         } else this.saveBudget();
-        if (choseWait(steps) && same && active()) {
-            this.window.seenPrivateSeq = evidence?.privateSeq ?? '0';
-            this.window.waitBasis = evidence?.waitBasis ?? '';
-            // A failed auxiliary call does not give the seat new evidence or undo a successful wait.
-            const progressed = steps.some(step => step.state === 'success' && step.tool !== 'wait' && !isNote(step.tool));
-            if (evidence?.deadlineWake && !passive && !progressed && this.window.waitBasis === waitEvidence(s.pair!,s.history)) {
-                this.window.finishAutomatically = 'wait';
-                this.saveBudget(false);
-            } else this.saveBudget(!listening && (this.window.followUpReserved || !passive || !evidence));
-        }
         if (same && currentTurn() && steps.length && steps.every(step => isNote(step.tool))) {
             if (!passive && (evidence?.lateReply ?? deadline()-performance.now() <= RETRY_CUTOFF_MS)) {
-                this.window.finishAutomatically = 'notes';
+                this.window.finishAfterNotes = true;
                 this.saveBudget(false);
             } else if (roundOutcome(steps) !== 'failed') this.saveBudget(true);
         }

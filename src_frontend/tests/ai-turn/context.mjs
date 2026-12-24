@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as ui from '../../src/ui/catalog.ts';
 import { skills } from '../../src/data/catalog.ts';
-import { decisionBasis, waitEvidence } from '../../src/ai/context/basis.ts';
+import { decisionBasis } from '../../src/ai/context/basis.ts';
 import { evidenceLimit, evidenceWaters, historyAtDecision } from '../../src/protocol/history.ts';
 import { recallPage } from '../../src/ai/context/recall.ts';
 import { observation } from '../../src/ai/turn.ts';
@@ -258,13 +258,11 @@ test('recall freezes independent serial limits and never reads a newer archive a
     assert.equal(inspect(p,visible,'future').recalled.length,0);
 });
 
-test('waiting ignores only our echo while changed targets invalidate the queued decision',()=>{
+test('the queued decision rechecks new chat and changed targets',()=>{
     const p=player([decision('1')]);
     const own=[{stream:'public',event:{seq:'2',event:'chat',channel:'game',sender:p.self.user_id}}];
-    assert.equal(waitEvidence(p,own),waitEvidence(p,[]));
     assert.notEqual(decisionBasis(p,own),decisionBasis(p,[]));
     const before=decisionBasis(p,own);
     p.self.actions[0].candidates=[0];
     assert.notEqual(decisionBasis(p,own),before);
-    assert.notEqual(waitEvidence(p,own),waitEvidence(p,[{stream:'public',event:{...own[0].event,sender:'99'}}]));
 });

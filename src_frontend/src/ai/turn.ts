@@ -1,6 +1,7 @@
 import { object, type Action, type Pair } from '../protocol/messages.ts';
 import type { HistoryEntry, Waters } from '../protocol/history.ts';
 import type { EvidenceFrame } from '../protocol/snapshot-evidence.ts';
+import { relevantChat } from './context/basis.ts';
 import { promptHistory } from './context/history.ts';
 import { recallVisible, type recallPage } from './context/recall.ts';
 import { fields, handFields, anonymousGift, publicTable } from './context/visibility.ts';
@@ -59,6 +60,10 @@ export function observation({pair, actions, rows, gap, remaining, recall, feedba
     const receipts = promptFeedback(feedback);
     const inFeedback = page && feedbackHasPage(receipts,recall,page);
     const isWolf = hand.faction === 2;
+    // Earlier lines may have been omitted from the excerpt, but still guide this window's ballot.
+    const packActed = isWolf && actions.some(a => a.skill === 'wolf_attack') &&
+        (Array.isArray(hand.wolf_attack_votes) && hand.wolf_attack_votes.length > 0 ||
+            rows.some(r => r.stream === 'private' && r.event.channel === 'faction' && relevantChat(pair,r.event)));
     const role = hand.role as RoleId;
     const objective = victoryObjective(role, hand.faction, hand.idol != null && hand.dealt_role !== 'awakened_lonely_maiden', board.configuration.rules.victory);
     const deck = orderedDeck(board.configuration.deck);
@@ -87,6 +92,6 @@ export function observation({pair, actions, rows, gap, remaining, recall, feedba
         recalled:inFeedback ? undefined : page?.entries,
         recalledSnapshots:inFeedback && page?.snapshots ? undefined : page?.snapshots ?? recalledSnapshots,
         recallPage:page ? {query:recall,hasEarlier:!!page.next,nextBefore:page.next} : undefined, feedback:receipts || undefined,
-        options:promptOptions(pair,actions,publicEvents,gap),
+        options:promptOptions(pair,actions,publicEvents,gap,packActed),
     });
 }

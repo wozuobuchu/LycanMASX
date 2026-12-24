@@ -1,6 +1,7 @@
 import { Connection, type Progress, type Settings } from './connection.ts';
 import { RoomFeed } from './feed.ts';
-import { bytes, compareSeq, GameError, isId, localId, object, type Batch, type Credentials, type Cursor, type Registration, type Fields, type Pair, type Reply } from './messages.ts';
+import { caughtUp, Replay } from './sync.ts';
+import { bytes, GameError, isId, localId, object, type Batch, type Credentials, type Cursor, type Registration, type Fields, type Pair, type Reply } from './messages.ts';
 import { Recordings, withinRecordingBudget } from '../storage/recordings.ts';
 
 type ClientEvents = {
@@ -10,7 +11,6 @@ type ClientEvents = {
     ended?: (reason: string) => void;
     memoryCursor?: (pair: Pair) => Cursor | undefined;
 };
-type ReplayDelivery = {publicVersion?: string; bothStreams?: bigint};
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const queries = new Set(['list_rooms', 'room_snapshot', 'sync_events', 'get_template', 'template_catalog']);
 
@@ -40,11 +40,6 @@ export class GameClient {
     private repairQueued = false;
     private writeFailures = new Set<string>();
     private initialSync = true;
-    private waitingForSync = false;
-    private replay?: ReplayDelivery;
-    // Replay and settlement require the corresponding revision. Timing updates only identify the next turn.
-    private expectedBoardVersion = 0n;
-    private announcedWindow?: {game: string; window: string; version: bigint};
     private reads = new Map<string, {work: Promise<Reply>; active: boolean; listeners: Set<Progress>}>();
     private pairListeners = new Set<() => void>();
 
@@ -55,25 +50,12 @@ export class GameClient {
     }
 
     get historyPending() {
-        return this.waitingForSync || this.windowChanging ||
-            (this.feed?.pair != null && BigInt(this.feed.pair.room.version) < this.expectedBoardVersion);
+        const feed = this.feed;
+        return !!feed && (feed.sync.waiting || !!feed.pair && feed.sync.needsBoard(feed.pair));
     }
 
-    /** A newer window has been announced but its paired permissions have not arrived yet. */
-    get windowChanging() { return !!this.announcedWindow; }
-
-    private expectBoard(version: unknown) {
-        if (isId(version) && BigInt(version) > this.expectedBoardVersion) this.expectedBoardVersion = BigInt(version);
-    }
-
-    private observeWindow(message: Fields) {
-        const board = this.feed?.pair?.room;
-        if (!board?.running || !isId(message.version) || !isId(message.game_id) || !isId(message.window_id) ||
-            (message.game_id === board.game_id && message.window_id === board.window_id)) return;
-        const version = BigInt(message.version);
-        if (version > BigInt(board.version) && version > (this.announcedWindow?.version ?? 0n))
-            this.announcedWindow = {game:message.game_id,window:message.window_id,version};
-    }
+    /** A newer window was announced before its paired permissions arrived. */
+    get windowChanging() { return !!this.feed?.sync.windowChanging; }
 
     async connect(login: string | Registration | Credentials, progress?: Progress) {
         this.disconnect();
@@ -82,7 +64,7 @@ export class GameClient {
         const registering = !('user_id' in form);
         if (registering && (bytes(form.display_name) < 1 || bytes(form.display_name) > 16)) throw new GameError('invalid_name');
         this.credentials = registering ? null : form;
-        const socket: Connection = new Connection(this.endpoint, this.settings, m => this.receive(m), error => {
+        const socket: Connection = new Connection(this.endpoint, this.settings, m => { if (this.connection === socket) this.receive(m); }, error => {
             if (this.connection !== socket) return;
             this.connection = undefined;
             this.bind(null);
@@ -130,10 +112,6 @@ export class GameClient {
         this.repair = undefined;
         this.repairQueued = false;
         this.initialSync = true;
-        this.waitingForSync = false;
-        this.replay = undefined;
-        this.expectedBoardVersion = 0n;
-        this.announcedWindow = undefined;
         this.recordingGap = false;
         this.recoveryError = undefined;
         this.feed = room !== null && this.credentials ? new RoomFeed(room, this.credentials.user_id) : null;
@@ -231,6 +209,14 @@ export class GameClient {
         });
     }
 
+    /** Coalesce memory and storage reports. A pending snapshot alone never repairs a gap. */
+    recoverGap(batch:Batch) {
+        const sync = this.feed?.sync;
+        if (!sync) return;
+        sync.reportGap(batch);
+        if (sync.missingEvents && !sync.waiting) void this.recover();
+    }
+
     async recover(continuousOpening = false) {
         const feed = this.feed;
         const storage = this.recordings;
@@ -238,17 +224,17 @@ export class GameClient {
         if (this.repair) { this.repairQueued = true; return; }
         const token = this.repair = {};
         const pair = feed.pair;
-        const sameScope = () => this.feed === feed && feed.pair?.room.game_id === pair?.room.game_id &&
+        const sameScope = () => this.repair === token && this.feed === feed && feed.pair?.room.game_id === pair?.room.game_id &&
             feed.pair?.self.private_stream_id === pair?.self.private_stream_id;
-        if (pair?.room.running && !this.waitingForSync) {
-            this.waitingForSync = true;
+        if (pair?.room.running && !feed.sync.waiting) {
+            feed.sync.waiting = true;
             this.events.change?.();
         }
         try {
             if (pair && pair.room.game_id !== null) {
                 const game = pair.room.game_id;
                 const stream = pair.self.private_stream_id;
-                let cursor = {game_id: game, private_stream_id: stream, public_seq: '0', private_seq: '0'};
+                let cursor: Cursor;
                 try {
                     await withinRecordingBudget(this.writes);
                     const saved = await storage.checkpoint(game, stream);
@@ -257,51 +243,117 @@ export class GameClient {
                     if (saved.gap) this.recordingGap = true;
                     // An unnecessary sync can deliver the first live wolf chat as recovered history.
                     // Reconnected clients still sync even when their snapshot and local waters agree.
-                    if (continuousOpening && !saved.gap && !this.recordingGap && compareSeq(cursor.public_seq,pair.room.public_seq)>=0 &&
-                        compareSeq(cursor.private_seq,pair.self.private_seq)>=0) {
-                        this.waitingForSync = false;
+                    if (continuousOpening && !feed.sync.missingEvents && !this.recordingGap && caughtUp(pair,cursor)) {
+                        feed.sync.waiting = false;
                         return;
                     }
                 }
                 catch {
                     if (!sameScope()) return;
-                    cursor = this.events.memoryCursor?.(pair) ?? cursor;
+                    cursor = {...this.events.memoryCursor?.(pair) ?? {game_id:game,private_stream_id:stream,public_seq:'0',private_seq:'0'}};
                     this.recordingGap = true;
                 }
                 await retryRead(async () => {
                     if (!sameScope()) return;
-                    const replay: ReplayDelivery = {};
-                    this.replay = replay;
-                    this.waitingForSync = true;
+                    const replay = new Replay();
+                    feed.sync.replay = replay;
+                    feed.sync.waiting = true;
                     const reply = await this.request('sync_events', {data: cursor}, undefined, 0);
                     if (!sameScope()) return;
                     // The receipt acknowledges the read. Both replay streams and a fresh pair follow separately.
                     if (!isId(reply.after_version)) throw new GameError('invalid_reply');
                     const after = BigInt(reply.after_version);
-                    if (this.expectedBoardVersion <= after) this.expectedBoardVersion = after + 1n;
-                    await this.waitForPair(feed, p => !sameScope() || (replay.bothStreams !== undefined &&
-                        replay.bothStreams > after && BigInt(p.room.version) >= replay.bothStreams));
-                    if (sameScope()) this.waitingForSync = false;
+                    feed.sync.expect(after + 1n);
+                    await this.waitForPair(feed, p => !sameScope() || replay.complete(after,p));
+                    if (sameScope()) {
+                        feed.sync.finishReplay(replay);
+                        if (feed.sync.missingEvents) this.repairQueued = true;
+                    }
                 }, this.settings.retries);
             } else await this.request('room_snapshot');
             if (sameScope()) this.recoveryError = undefined;
         } catch (error) {
             // A failed replay must not strand the seat on the preceding window's permissions.
-            if (sameScope() && this.replay && feed.pair && (this.announcedWindow || BigInt(feed.pair.room.version) < this.expectedBoardVersion)) {
+            if (sameScope() && feed.sync.replay && feed.pair && feed.sync.needsBoard(feed.pair)) {
                 await this.refreshPair().catch(() => { /* The version fence still applies to future pushes. */ });
             }
             if (sameScope()) {
-                this.waitingForSync = false;
+                feed.sync.waiting = false;
                 this.recoveryError = error instanceof GameError ? error : new GameError('recovery_failed');
             }
         } finally {
             if (this.repair === token) {
                 this.repair = undefined;
-                this.replay = undefined;
+                feed.sync.replay = undefined;
                 if (this.repairQueued) { this.repairQueued = false; void this.recover(); }
                 this.events.change?.();
             }
         }
+    }
+
+    private receiveSnapshot(feed:RoomFeed, storage:Recordings, m:Fields) {
+        const previous = feed.pair;
+        const pair = feed.snapshot(m);
+        if (!pair) return;
+        const newScope = previous?.room.game_id !== pair.room.game_id || previous?.self.private_stream_id !== pair.self.private_stream_id;
+        if (newScope) {
+            // A blocked checkpoint read from the old game cannot delay this stream's recovery.
+            this.repair = undefined;
+            this.repairQueued = false;
+            feed.sync.resetReplay(pair.room.running);
+        }
+        const opening = feed.publishSnapshot(previous, pair);
+        if (opening.length) {
+            this.events.change?.();
+            for (const batch of opening) this.events.message?.(batch);
+        }
+        for (const listener of this.pairListeners) listener();
+        if (newScope) {
+            this.recordingGap = this.hasWriteFailure(this.scope(pair.room.game_id, pair.self.private_stream_id))
+                || this.hasWriteFailure(this.scope(pair.room.game_id, ''));
+            this.recoveryError = undefined;
+        }
+        if (!previous || newScope || pair.room.window_id !== previous.room.window_id || pair.room.running !== previous.room.running
+            || JSON.stringify(previous.self.actions) !== JSON.stringify(pair.self.actions)
+            || JSON.stringify(previous.room.current_game?.candidates) !== JSON.stringify(pair.room.current_game?.candidates)
+            || previous.room.current_game?.bear_roared !== pair.room.current_game?.bear_roared
+            || JSON.stringify(previous.self.current_game?.wolf_attack_votes) !== JSON.stringify(pair.self.current_game?.wolf_attack_votes)) {
+            this.write(feed, pair.room.game_id, pair.self.private_stream_id, () => storage.snapshot(pair));
+        }
+        if (pair.room.game_id !== null && (this.initialSync || newScope)) {
+            this.initialSync = false;
+            const continuousOpening = previous?.self.private_stream_id === pair.self.private_stream_id &&
+                previous.room.game_id !== pair.room.game_id;
+            void this.recover(continuousOpening);
+        }
+    }
+
+    private receiveBatch(feed:RoomFeed, storage:Recordings, m:Fields) {
+        if (!isId(m.game_id) || !isId(m.version) || !isId(m.water) || !Array.isArray(m.events)
+            || !m.events.every(e => object(e) && isId(e.seq) && typeof e.event === 'string')
+            || !(m.stream === 'public' || (m.stream === 'private' && isId(m.private_stream_id)))) throw new GameError('incomplete_feed');
+        const batch = m as Batch;
+        feed.receiveBatch(batch);
+        const visible = () => this.feed === feed && feed.accepts(batch);
+        this.write(feed, batch.game_id, batch.private_stream_id ?? '', async () => {
+            const state = await storage.append(batch);
+            if (!visible()) return;
+            if (state.gap) this.recordingGap = true;
+            if (state.needsSync) this.recoverGap(batch);
+            this.events.change?.();
+        });
+        if (batch.stream === 'public' || batch.private_stream_id === feed.pair?.self.private_stream_id)
+            feed.sync.announce(feed.pair,batch);
+        if (!visible()) return;
+        if (batch.event === 'sync_batch') {
+            const revision = feed.sync.replay?.receive(batch);
+            if (revision !== undefined) {
+                feed.sync.expect(revision);
+                for (const listener of this.pairListeners) listener();
+            }
+        }
+        if (batch.events.some(e => e.event === 'game_ended')) feed.sync.expect(BigInt(batch.version));
+        this.events.message?.(m);
     }
 
     private receive(raw: Fields) {
@@ -321,85 +373,10 @@ export class GameClient {
             if (!m) return;
             switch (m.event) {
                 case 'room_snapshot':
-                case 'private_snapshot': {
-                    const previous = feed.pair;
-                    const pair = feed.snapshot(m);
-                    if (!pair) {
-                        if (m.event === 'room_snapshot' && previous?.room.running) {
-                            this.observeWindow(m);
-                            if (m.running === false) this.expectBoard(m.version);
-                            if (this.historyPending) this.events.change?.();
-                        }
-                        return;
-                    }
-                    // A newer calibration can precede the first playable pair for its window.
-                    const announced = this.announcedWindow;
-                    if (announced && ((pair.room.game_id === announced.game && pair.room.window_id === announced.window) ||
-                        BigInt(pair.room.version) >= announced.version)) this.announcedWindow = undefined;
-                    const newScope = previous?.room.game_id !== pair.room.game_id || previous?.self.private_stream_id !== pair.self.private_stream_id;
-                    if (newScope) this.waitingForSync = pair.room.running;
-                    const opening = feed.publishSnapshot(previous, pair);
-                    if (opening.length) {
-                        this.events.change?.();
-                        for (const batch of opening) this.events.message?.(batch);
-                    }
-                    for (const listener of this.pairListeners) listener();
-                    if (newScope) {
-                        this.recordingGap = this.hasWriteFailure(this.scope(pair.room.game_id, pair.self.private_stream_id))
-                            || this.hasWriteFailure(this.scope(pair.room.game_id, ''));
-                        this.recoveryError = undefined;
-                    }
-                    if (!previous || pair.room.window_id !== previous.room.window_id || pair.room.game_id !== previous.room.game_id
-                        || pair.room.running !== previous.room.running || pair.self.private_stream_id !== previous.self.private_stream_id
-                        || JSON.stringify(previous.self.actions) !== JSON.stringify(pair.self.actions)
-                        || JSON.stringify(previous.room.current_game?.candidates) !== JSON.stringify(pair.room.current_game?.candidates)
-                        || previous.room.current_game?.bear_roared !== pair.room.current_game?.bear_roared
-                        || JSON.stringify(previous.self.current_game?.wolf_attack_votes) !== JSON.stringify(pair.self.current_game?.wolf_attack_votes)) {
-                        this.write(feed, pair.room.game_id, pair.self.private_stream_id, () => storage.snapshot(pair));
-                    }
-                    if (pair.room.game_id !== null && (this.initialSync || newScope)) {
-                        this.initialSync = false;
-                        const continuousOpening = previous?.self.private_stream_id === pair.self.private_stream_id &&
-                            previous.room.game_id !== pair.room.game_id;
-                        void this.recover(continuousOpening);
-                    }
-                    break;
-                }
-                case 'calibration':
-                    if (m.private_stream_id === feed.pair?.self.private_stream_id) this.observeWindow(m);
-                    feed.calibrate(m);
-                    break;
+                case 'private_snapshot': this.receiveSnapshot(feed,storage,m); break;
+                case 'calibration': feed.calibrate(m); break;
                 case 'sync_batch':
-                case 'event_batch': {
-                    if (!isId(m.game_id) || !isId(m.version) || !isId(m.water) || !Array.isArray(m.events)
-                        || !m.events.every(e => object(e) && isId(e.seq) && typeof e.event === 'string')
-                        || !(m.stream === 'public' || (m.stream === 'private' && isId(m.private_stream_id)))) throw new GameError('incomplete_feed');
-                    const batch = m as Batch;
-                    feed.receiveBatch(batch);
-                    const visible = () => this.feed === feed && feed.pair?.room.game_id === batch.game_id
-                        && (batch.stream === 'public' || feed.pair.self.private_stream_id === batch.private_stream_id);
-                    this.write(feed, batch.game_id, batch.private_stream_id ?? '', async () => {
-                        const state = await storage.append(batch);
-                        if (!visible()) return;
-                        if (state.gap) this.recordingGap = true;
-                        if (state.needsSync) void this.recover();
-                        this.events.change?.();
-                    });
-                    if (batch.stream === 'public' || batch.private_stream_id === feed.pair?.self.private_stream_id) this.observeWindow(batch);
-                    if (visible()) {
-                        if (this.replay && batch.event === 'sync_batch') {
-                            if (batch.stream === 'public') this.replay.publicVersion = batch.version;
-                            else if (batch.version === this.replay.publicVersion) {
-                                this.replay.bothStreams = BigInt(batch.version);
-                                this.expectBoard(batch.version);
-                                for (const listener of this.pairListeners) listener();
-                            }
-                        }
-                        if (batch.events.some(e => e.event === 'game_ended')) this.expectBoard(batch.version);
-                        this.events.message?.(m);
-                    }
-                    break;
-                }
+                case 'event_batch': this.receiveBatch(feed,storage,m); break;
                 case 'room_closed':
                 case 'member_kicked':
                 case 'member_left':

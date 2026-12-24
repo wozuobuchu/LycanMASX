@@ -1,7 +1,12 @@
-import { compareSeq, type GameEvent, type Pair } from './messages.ts';
+import { compareSeq, UINT64_MAX, type GameEvent, type Pair } from './messages.ts';
 
 export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; live?: boolean };
 export const LIVE_EVENTS_PER_STREAM = 750;
+
+/** Events use separate uint64 serial numbers for the public and each private stream. */
+export function follows(seq:string, previous:string) {
+    return BigInt(seq) === ((BigInt(previous) + 1n) & UINT64_MAX);
+}
 
 export type Waters = {public?: string; private?: string};
 export function evidenceWaters(rows: HistoryEntry[]): Waters {

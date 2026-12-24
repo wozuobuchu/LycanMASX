@@ -1,11 +1,8 @@
 export const MAX_WINDOW_REQUESTS = 10;
 const MAX_CONSECUTIVE_FAILURES = 3;
-export const RETRY_CUTOFF_MS = 8000;
-// Reserve time to dispatch a follow-up and carry out its answer.
-export const WAIT_ACTION_RESERVE_MS = 2 * RETRY_CUTOFF_MS;
-// Public speech only. Adjust the interval here and rebuild the frontend.
+export const RETRY_CUTOFF_MS = 10_000;
+// Public listening and both private discussion channels use the same per-seat interval.
 export const LISTEN_COOLDOWN_MS = 20_000;
-const LISTEN_CUTOFF_MS = 8_000;
 
 type Purpose = 'first'|'reserved'|'followup'|'correction'|'replacement';
 export type RequestBudget = {count:number; failures:number; purpose:Purpose; listening?:boolean};
@@ -26,7 +23,7 @@ export function exhausted({count,failures}:Pick<RequestBudget,'count'|'failures'
 }
 
 export function dispatchMargin({purpose,listening}:RequestBudget) {
-    if (listening) return LISTEN_CUTOFF_MS;
+    if (listening) return RETRY_CUTOFF_MS;
     return purpose === 'first' || purpose === 'reserved' ? 0 : RETRY_CUTOFF_MS;
 }
 

@@ -7,7 +7,7 @@ import {button} from '../room-browser.mjs';
 import {addSeat,botRow,hostedRoom,mockDecisions,mockMove,tab} from '../hosted-room.mjs';
 import {forwardWithReceipts,waitForDecision,delay,raw,skipNight} from '../fixtures/ai-dialogue.mjs';
 
-test('a listening candidate can recall immediately but stops at seven seconds while a speaker retries a Worker startup timeout',{timeout:90000},async t=>{
+test('a listening candidate can recall immediately but stops at nine seconds while a speaker retries a Worker startup timeout',{timeout:90000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     await host.clock.install();
@@ -31,7 +31,7 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
         if(['room_snapshot','calibration'].includes(m.event) &&
             (!latestClock.has(route) || BigInt(m.version)>BigInt(latestClock.get(route).version)))latestClock.set(route,m);
         if(route===shortRoute && m.window_id===firstWindow && ['room_snapshot','calibration'].includes(m.event)){
-            route.send(JSON.stringify({...m,remaining_ms:7000}));return false;
+            route.send(JSON.stringify({...m,remaining_ms:9000}));return false;
         }
     });
     await mockDecisions(context,async v=>{
@@ -56,7 +56,7 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
                 assert.equal(hand.window_id,firstWindow);
                 const version=latest?.window_id===firstWindow && BigInt(latest.version)>BigInt(hand.version) ? latest.version : hand.version;
                 route.send(JSON.stringify({event:'calibration',room_id:hand.room_id,game_id:hand.game_id,
-                    window_id:firstWindow,private_stream_id:hand.private_stream_id,version,remaining_ms:7000}));
+                    window_id:firstWindow,private_stream_id:hand.private_stream_id,version,remaining_ms:9000}));
                 await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
                 return {tool:'recall',args:{query:'窗口'+firstWindow}};
             }
@@ -71,7 +71,7 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
     for(let i=0;i<200 && listenerViews.length<2;i++)await delay(40);
     assert.equal(listenerViews.length,2);
     const followUp=listenerViews[1];
-    assert.ok(followUp.recallPage && followUp.clock.remainingMs>8000);
+    assert.ok(followUp.recallPage && followUp.clock.remainingMs>10000);
     assert.ok(followUp.options.some(a=>a.tool==='wait'));
     await host.waitForFunction(({win,id})=>Object.entries(sessionStorage).some(([key,value])=>{
         if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==id)return false;
@@ -80,7 +80,7 @@ test('a listening candidate can recall immediately but stops at seven seconds wh
     }),{win:firstWindow,id:sockets.get(listener).hand.user_id});
     await host.clock.fastForward(61000);
     for(let i=0;i<200 && !accepted.some(a=>a.window_id===firstWindow && a.action==='end_speech');i++)await delay(40);
-    assert.equal(listenerViews.length,2,'a reserved third request must not start below eight seconds');
+    assert.equal(listenerViews.length,2,'a reserved third request must not start below ten seconds');
     assert.equal(speakerViews.length,2,'only the first speech and the replacement Worker reached the provider');
     assert.equal(speakerViews[1].feedback.detail,'请求超时');
     assert.ok(accepted.some(a=>a.window_id===firstWindow && a.action==='end_speech'));
@@ -98,7 +98,7 @@ test('a handoff preserves the listening charge when fetch beats its acknowledgem
     await forwardWithReceipts(host,server.url,(m,route,seat)=>{
         if(m.event==='private_snapshot' && m.current_game)sockets.set(seat,{route,hand:m});
         if(shortened?.route===route && m.window_id===shortened.hand.window_id && ['room_snapshot','calibration'].includes(m.event)){
-            route.send(JSON.stringify({...m,remaining_ms:7000}));return false;
+            route.send(JSON.stringify({...m,remaining_ms:9000}));return false;
         }
     });
     await host.evaluate(()=>{
@@ -151,7 +151,7 @@ test('a handoff preserves the listening charge when fetch beats its acknowledgem
     // The grant is still in transit. The Worker must reject it and refund the pending line.
     shortened=sockets.get(paid[0].public.speech.order[4]);
     const {route,hand}=shortened;
-    route.send(JSON.stringify({...hand,event:'calibration',remaining_ms:7000}));
+    route.send(JSON.stringify({...hand,event:'calibration',remaining_ms:9000}));
     await host.waitForFunction(id=>Object.entries(sessionStorage).some(([key,value])=>{
         if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==id)return false;
         const state=JSON.parse(value);
@@ -296,7 +296,7 @@ test('a rehosted listener keeps its cooldown and merges evidence across speakers
     const waitSaved=count=>host.waitForFunction(({user,windowId,count})=>Object.keys(sessionStorage).some(key=>{
         if(!key.startsWith('lycan:host:requests:') || JSON.parse(key.slice('lycan:host:requests:'.length))[2]!==user)return false;
         const saved=JSON.parse(sessionStorage[key]);
-        return saved.window===windowId && saved.count===count && saved.waitBasis && !saved.pendingBatch && !('wait' in saved.toolBatches);
+        return saved.window===windowId && saved.count===count && saved.waitingFor && !saved.pendingBatch && !('wait' in saved.toolBatches);
     }),{user,windowId:views[1].clock.window,count});
     await waitSaved(1);
     nextSpeech.resolve();

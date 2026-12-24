@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {LISTEN_COOLDOWN_MS} from '../../src/ai/budget.ts';
 import {gameServer,readGameWindow} from '../game-server.mjs';
 import {openReleaseBrowser} from '../release-browser.mjs';
 import {button,forwardSocket,openChat} from '../room-browser.mjs';
@@ -7,29 +8,29 @@ import {verifyCampaign} from '../election-evidence.mjs';
 import {addSeat,botRow,finishBoard,hostedRoom,mockDecisions,mockMove,selectDeal,tab,watchRoom} from '../hosted-room.mjs';
 import {forwardWithReceipts,holdNoteReceipt,waitForDecision,delay,move,raw,lastRecall,skipNight} from '../fixtures/ai-dialogue.mjs';
 
-test('a confirmed pass hides the declined wolf attack while the board lags',{timeout:45000},async t=>{
+test('a confirmed pass cannot repeat a wolf attack or start a silent discussion while the board lags',{timeout:45000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
-    const followUp=Promise.withResolvers();
+    const views=[];
     let actor,windowId,passSocket;
     const accepted=await forwardWithReceipts(host,server.url,(m,route)=>{
         if(route===passSocket && m.event)return false;
     },(m,route)=>{if(m.data?.action==='pass' && m.data.window_id===windowId)passSocket=route;});
     await mockDecisions(context,v=>{
         const attack=v.options.find(a=>a.skill==='wolf_attack');
-        if(actor===undefined && attack){
-            actor=v.private.seat;windowId=v.clock.window;
-            return {tool:'pass',args:{}};
-        }
+        if(actor===undefined && attack){actor=v.private.seat;windowId=v.clock.window;}
         if(v.clock.window!==windowId)return skipNight(v) ?? mockMove(v);
         if(v.private.seat!==actor)return;
-        followUp.resolve(v.options.map(a=>a.tool));
-        return {tool:'wait',args:{}};
+        views.push(v);
+        return views.length===1 ? {tool:'pass',args:{}} : {tool:'wait',args:{}};
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-pass-lag-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
-    const tools=await followUp.promise;
-    assert.ok(tools.includes('faction_chat') && !tools.includes('pass') && !tools.some(name=>name.startsWith('use_skill_')));
+    await host.locator('.live-phase').waitFor();
+    for(let n=0;n<120 && !passSocket;n++)await delay(40);
+    await waitForDecision(host,{window:windowId,seat:actor,tool:'pass',state:'success'});
+    await delay(200);
+    assert.equal(views.length,1);
     assert.deepEqual(accepted.filter(a=>a.seat===actor && a.window_id===windowId).map(a=>a.action),['pass']);
 });
 
@@ -45,8 +46,7 @@ test('a wolf can correct the second private message after passing without a new 
         if(v.private.seat!==actor)return; // Keep the packmate silent and the window open.
         windowId=v.clock.window;
         prompts.push(v);
-        if(prompts.length===1)return {tool:'pass',args:{}};
-        if(prompts.length===2)return [chat('今晚我放弃。'),chat('   ')];
+        if(prompts.length===1)return [chat('今晚我放弃。'),chat('   '),{tool:'pass',args:{}}];
         return chat('补充我的理由。');
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-chat-correction-'+n);
@@ -54,10 +54,10 @@ test('a wolf can correct the second private message after passing without a new 
     await host.locator('.live-phase').waitFor();
     const writes=()=>trace.accepted.filter(a=>a.seat===actor && a.window_id===windowId);
     for(let i=0;i<150 && writes().length<3;i++)await delay(40);
-    assert.equal(prompts.length,3);
-    assert.deepEqual(prompts[2].feedback.steps.map(s=>s.state),['success','failed']);
-    assert.equal(prompts[2].batchesRemaining.faction_chat,1);
-    assert.deepEqual(writes().map(a=>a.text ?? a.action),['pass','今晚我放弃。','补充我的理由。']);
+    assert.equal(prompts.length,2);
+    assert.deepEqual(prompts[1].feedback.steps.map(s=>s.state),['success','failed','success']);
+    assert.equal(prompts[1].batchesRemaining.faction_chat,1);
+    assert.deepEqual(writes().map(a=>a.text ?? a.action),['今晚我放弃。','pass','补充我的理由。']);
 });
 
 function discuss(v){
@@ -115,6 +115,7 @@ test('two wolves negotiate a different attack, and a campaigning AI withdraws af
         return discuss(v);
     });
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
+    await host.clock.install();
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-team-'+n%2);
     // Both rejected writes leave the original server opportunity open for the same seat.
     await host.evaluate(()=>{
@@ -136,6 +137,10 @@ test('two wolves negotiate a different attack, and a campaigning AI withdraws af
         };
     });
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();await host.locator('.live-phase').waitFor();
+    for(let i=0;i<160 && !trace.accepted.some(a=>a.text?.startsWith('提议'));i++)await delay(40);
+    await host.clock.fastForward(LISTEN_COOLDOWN_MS);
+    for(let i=0;i<160 && !trace.accepted.some(a=>a.text?.startsWith('改刀'));i++)await delay(40);
+    if(!trace.accepted.some(a=>a.text?.startsWith('接受')))await host.clock.fastForward(LISTEN_COOLDOWN_MS);
     assert.equal(await finishBoard(host,server,trace,()=>trace.step==='wolves' && trace.night===1 &&
         Date.now()-trace.lastWindow<14500 && trace.accepted.filter(a=>a.window_id===trace.window && a.skill==='wolf_attack').length<2),'victory');
     const log=trace.accepted;
@@ -221,9 +226,11 @@ test('a human wolf receives the AI response and the AI casts its own attack with
         if(view)await server.advance(view);
         await delay(100);
     }
+    await host.clock.install();
     await openChat(host);
     await host.locator('[data-chat-tab="faction"]').click();
     await host.getByLabel('发言内容').fill(message);await button(host,'发送发言').click();
+    await host.clock.fastForward(LISTEN_COOLDOWN_MS);
     try {await host.locator('.chat-history').getByText('收到你对 2 号的提议，我会独立投刀。',{exact:true}).waitFor();}
     catch {throw new Error('Human/AI transcript '+JSON.stringify({sampled,accepted:trace.accepted}));}
     for(let i=0;i<100 && !trace.accepted.some(a=>a.skill==='wolf_attack');i++)await delay(80);
@@ -233,7 +240,7 @@ test('a human wolf receives the AI response and the AI casts its own attack with
     await host.locator('.chat-history').getByText(followUp,{exact:true}).waitFor();
 });
 
-for(const invalid of [false,true]) test('wolves in the final eight seconds can attack after a standalone message and '+
+for(const invalid of [false,true]) test('wolves in the final ten seconds can attack after a standalone message and '+
     (invalid?'stop after a rejected attack in the same batch':'include a valid attack with chat'),{timeout:90000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const views=[], accepted=[], seats=new Map(), sent=new Map();
@@ -256,7 +263,7 @@ for(const invalid of [false,true]) test('wolves in the final eight seconds can a
         if(m.ok && write)accepted.push(write);
         if(m.event==='room_snapshot' && m.current_game?.night_step==='wolves')window=m.window_id;
         if(window && m.window_id===window && ['room_snapshot','calibration'].includes(m.event)){
-            route.send(JSON.stringify({...m,remaining_ms:8000}));return false;
+            route.send(JSON.stringify({...m,remaining_ms:10000}));return false;
         }
     });
     await mockDecisions(context,v=>{
@@ -282,7 +289,7 @@ for(const invalid of [false,true]) test('wolves in the final eight seconds can a
     assert.equal(views.length,3);
     assert.equal(new Set(views.map(v=>v.private.seat)).size,2);
     for(const v of views){
-        assert.ok(v.clock.remainingMs<=8000);
+        assert.ok(v.clock.remainingMs<=10000);
         assert.equal(v.noteStatus,'加载中');
         assert.ok(['recall','wait'].every(tool=>v.options.some(a=>a.tool===tool)));
         assert.ok(!v.options.some(a=>['append_note','update_note','delete_note'].includes(a.tool)));
@@ -292,17 +299,18 @@ for(const invalid of [false,true]) test('wolves in the final eight seconds can a
 });
 
 for(const slow of [false,true]) test(slow
-    ? 'a waiting wolf wakes at sixteen seconds while the first notebook receipt is still pending'
-    : 'a second late wait with a failed private message falls back without repeating inference',{timeout:60000},async t=>{
+    ? 'a pending notebook receipt does not wake a silent wolf at sixteen seconds'
+    : 'a silent wait crosses cooldown and the last sixteen seconds without a decision or a pass',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    await host.clock.install();
     if(slow)await holdNoteReceipt(host);
     const views=[];
     let actor,win;
     const accepted=await forwardWithReceipts(host,server.url,(m,route)=>{
         if(m.event==='room_snapshot' && m.current_game?.night_step==='wolves')win=m.window_id;
         if(win && m.window_id===win && ['room_snapshot','calibration'].includes(m.event)){
-            route.send(JSON.stringify({...m,remaining_ms:slow?16000:7000}));return false;
+            route.send(JSON.stringify({...m,remaining_ms:slow?16000:40000}));return false;
         }
     });
     await mockDecisions(context,v=>{
@@ -313,36 +321,44 @@ for(const slow of [false,true]) test(slow
         const wait={tool:'wait',args:{}};
         const note={tool:'append_note',args:{text:'队友没有发言'}};
         if(slow && views.length===1)return [wait,note];
-        if(!slow && views.length===2)return [wait,{tool:'faction_chat',args:{text:''}},note];
+        if(!slow && views.length===1)return [wait,{tool:'faction_chat',args:{text:''}},note];
         return wait;
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-repeat-wait-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
-    for(let i=0;i<120 && !accepted.some(a=>a.seat===actor && a.window_id===win && a.action==='pass');i++)await delay(40);
-    assert.equal(views.length,2);
-    assert.ok(views.every(v=>v.clock.remainingMs<=(slow?16000:7000) && v.options.some(a=>a.tool==='wait')));
+    await host.locator('.live-phase').waitFor();
+    for(let i=0;i<120 && !views.length;i++)await delay(40);
     if(slow){
-        assert.equal(views[1].noteStatus,'保存中');
-        assert.ok(views[1].clock.remainingMs>8000);
         await host.waitForFunction(()=>!!window.releaseHeldNote);
+        await host.clock.fastForward(6500);
+    }
+    await waitForDecision(host,{window:win,seat:actor,tool:'wait',state:'success'});
+    if(slow){
         await host.evaluate(()=>window.releaseHeldNote());
     }
     const saved=await waitForDecision(host,{window:win,seat:actor,tool:'append_note',state:'success'});
     if(!slow){
-        assert.ok(views[1].options.some(a=>a.tool==='faction_chat'));
         assert.deepEqual(saved.steps.map(s=>[s.tool,s.state]),[
             ['append_note','success'],['faction_chat','failed'],['wait','success']]);
         assert.equal(saved.failures,0);
+        await host.clock.fastForward(LISTEN_COOLDOWN_MS);
+        assert.equal(views.length,1);
+        await host.clock.fastForward(6000);
     }
-    const fallback=await waitForDecision(host,{window:win,seat:actor,kind:'automatic',tool:'pass',state:'success'});
-    assert.match(fallback.reason,/等待/);
+    await delay(250);
+    assert.equal(views.length,1);
+    assert.ok(slow ? views[0].clock.remainingMs<=16000 : views[0].clock.remainingMs>36000);
+    assert.ok(!accepted.some(a=>a.seat===actor && a.window_id===win && a.action==='pass'));
 });
 
 for(const writing of [false,true]) test(writing
-    ? 'a teammate ballot wakes a waiting wolf before its notebook receipt arrives'
-    : 'waiting wolves act on a silent deadline and a ballot delivered during inference',{timeout:60000},async t=>{
+    ? 'a teammate ballot wakes a waiting wolf after cooldown before its notebook receipt arrives'
+    : 'a ballot delivered during inference uses the reserved slot only after cooldown',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    await host.clock.install();
+    const sendBallot=Promise.withResolvers();
+    t.after(()=>sendBallot.resolve());
     if(writing)await holdNoteReceipt(host);
     const held=Promise.withResolvers(), started=Promise.withResolvers(), sockets=new Map(), views=new Map();
     const writes=[], pending=new Map();
@@ -378,10 +394,11 @@ for(const writing of [false,true]) test(writing
             const wait=move(v.options.find(a=>a.tool==='wait'));
             if(seat===leader){
                 started.resolve();
-                if(writing)return [wait,{tool:'append_note',args:{text:'等队友投票'}}];
                 await held.promise;
+                if(writing)return [wait,{tool:'append_note',args:{text:'等队友投票'}}];
+                return wait;
             }
-            return wait;
+            await sendBallot.promise;
         }
         return move(attack,{targets:[v.private.wolf_attack_votes[0]?.target ??
             attack.candidates.find(n=>n!==seat && !v.private.mutual_wolves.includes(n))]});
@@ -389,15 +406,18 @@ for(const writing of [false,true]) test(writing
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-wait-'+n);
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     await started.promise;
-    if(writing)await host.waitForFunction(()=>!!window.releaseHeldNote);
-    await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
-    await botRow(host,peer).getByRole('status').filter({hasText:'等待新事件'}).waitFor();
+    if(writing){
+        // Start the write near cooldown expiry so the independent storage timeout stays in the future.
+        await host.clock.fastForward(16000);
+        held.resolve();
+        await host.waitForFunction(()=>!!window.releaseHeldNote);
+    }
+    sendBallot.resolve();
     function calibrate(seat,remaining_ms){
         const {route,hand}=sockets.get(seat);
         deadlines.set(route,Date.now()+remaining_ms);
         route.send(JSON.stringify({...hand,event:'calibration',remaining_ms}));
     }
-    calibrate(peer,17000);
     // Confirm that the leader received the snapshot while the first reply or note receipt is held.
     let votes;
     for(let i=0;i<100 && !votes;i++){
@@ -412,12 +432,16 @@ for(const writing of [false,true]) test(writing
         if(!votes)await delay(50);
     }
     assert.equal(votes?.[0].seat,peer,JSON.stringify({writes,prompts:views.get(peer).map(v=>[v.clock.remainingMs,v.options.map(a=>a.tool)])}));
-    assert.ok(views.get(peer)[1].options.some(a=>a.tool==='wait'));
+    assert.equal(views.get(peer).length,1);
+    held.resolve();
+    await waitForDecision(host,{window,seat:leader,tool:'wait',state:'success'});
+    if(!writing)await host.clock.fastForward(12000);
+    assert.equal(views.get(leader).length,1);
     if(!writing){
-        calibrate(leader,7000);
+        calibrate(leader,13000);
         await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-        held.resolve();
     }
+    await host.clock.fastForward(writing?4000:8000);
     const attacks=()=>writes.filter(a=>a.action==='use_skill');
     for(let i=0;i<100 && attacks().length<2;i++)await delay(50);
     assert.deepEqual(views.get(leader).map(v=>v.private.wolf_attack_votes),[[],votes]);
@@ -429,11 +453,12 @@ for(const writing of [false,true]) test(writing
         await host.evaluate(()=>window.releaseHeldNote());
         await waitForDecision(host,{window,seat:leader,tool:'append_note',state:'success'});
     }else{
-        assert.ok(followUp.clock.remainingMs>0 && followUp.clock.remainingMs<=7000);
+        assert.ok(followUp.clock.remainingMs>0 && followUp.clock.remainingMs<=13000);
         assert.ok(followUp.options.some(a=>a.tool==='append_note'));
     }
     assert.ok(['wait','recall'].every(tool=>followUp.options.some(a=>a.tool===tool)));
     assert.ok(!writes.some(a=>a.action==='game_chat'));
+    assert.match(followUp.options.find(a=>a.skill==='wolf_attack').task,/本次回复.*投刀.*不要.*wait/);
     assert.deepEqual(attacks().map(a=>a.targets),[[votes[0].target],[votes[0].target]]);
     await host.waitForFunction(id=>{
         const next=document.querySelector('.live-phase')?.dataset.window;
@@ -444,6 +469,7 @@ for(const writing of [false,true]) test(writing
 test('a rehosted discussion sees a peer reply received during its pending chat',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    await host.clock.install();
     const proposal='先听队友的刀口。', answer='我建议另一位。', confirm='收到，我同意。';
     let oldSocket,wolf,windowId,rehoused=false;
     const views=[];
@@ -467,19 +493,21 @@ test('a rehosted discussion sees a peer reply received during its pending chat',
     });
     for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-pending-chat-'+n,{remember:true});
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
+    for(let i=0;i<160 && !accepted.some(a=>a.text===proposal);i++)await delay(40);
+    await host.clock.fastForward(LISTEN_COOLDOWN_MS);
     for(let i=0;i<200 && !accepted.some(a=>a.text===answer);i++)await delay(50);
     assert.ok(accepted.some(a=>a.text===answer));
     const evidence=await host.evaluate(()=>{
         for(const key of Object.keys(sessionStorage).filter(k=>k.startsWith('lycan:host:requests:'))){
             const s=JSON.parse(sessionStorage[key]);
             if(s.pendingBatch?.remaining?.[0].tool!=='faction_chat')continue;
-            const evidence=s.pendingBatch.evidence;
+            const discussion=s.discussion;
             for(const tool of ['wait','end_speak','pass'])s.toolBatches[tool]=['old-1','old-2'];
             sessionStorage.setItem(key,JSON.stringify(s));
-            return {privateSeq:evidence.privateSeq,waitBasis:evidence.waitBasis,requests:s.count};
+            return discussion;
         }
     });
-    assert.ok(evidence?.privateSeq && evidence.waitBasis);
+    assert.ok(Array.isArray(evidence?.chats) && evidence.sentAt);
     rehoused=true;await host.reload();await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,wolf).getByRole('checkbox').check();await button(host,'拉入当前房间').click();
@@ -504,6 +532,9 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
     (urgent?'with a late notebook read':'with its previous notebook'),{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
+    await host.clock.install();
+    const sendPeer=Promise.withResolvers();
+    t.after(()=>sendPeer.resolve());
     const marker='重连后核对这条刀口笔记', restored=[], waiting=new Set();
     let rehosting=false, windowId, wolf;
     const accepted=await forwardWithReceipts(host,server.url,(m,route)=>{
@@ -511,12 +542,16 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
             route.send(JSON.stringify({...m,remaining_ms:urgent?7000:15000}));return false;
         }
     });
-    await mockDecisions(context,v=>{
+    await mockDecisions(context,async v=>{
         const attack=v.options.find(a=>a.skill==='wolf_attack');
         if(!attack)return skipNight(v) ?? mockMove(v);
         windowId=v.clock.window;
         if(!rehosting){
             wolf??=v.private.seat;waiting.add(v.private.seat);
+            if(v.private.seat!==wolf){
+                await sendPeer.promise;
+                return {tool:'pass',args:{}};
+            }
             return [{tool:'append_note',args:{text:marker}},{tool:'wait',args:{}}];
         }
         restored.push(v);
@@ -527,7 +562,10 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     for(let i=0;i<200 && waiting.size<2;i++)await delay(40);
     assert.equal(waiting.size,2);
-    for(const seat of waiting)await botRow(host,seat).getByRole('status').filter({hasText:'等待新事件'}).waitFor();
+    await botRow(host,wolf).getByRole('status').filter({hasText:'等待新事件'}).waitFor();
+    sendPeer.resolve();
+    for(let i=0;i<160 && !accepted.some(a=>a.action==='pass' && a.seat!==wolf);i++)await delay(40);
+    assert.ok(accepted.some(a=>a.action==='pass' && a.seat!==wolf));
     await button(host,'关闭侧栏').click();
     await host.addInitScript(()=>{
         const get=IDBObjectStore.prototype.get;
@@ -541,6 +579,7 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
         };
     });
     rehosting=true;await host.reload();
+    await host.clock.fastForward(LISTEN_COOLDOWN_MS);
     await host.locator('.live-phase[data-window="'+windowId+'"]').waitFor();
     await host.locator('#tool-handle').click();await host.locator('#tool-ai').click();await tab(host,'房间调度').click();
     await botRow(host,wolf).getByRole('checkbox').check();await button(host,'拉入当前房间').click();
@@ -553,6 +592,8 @@ for(const urgent of [false,true]) test('rehosting a waiting wolf restores its re
     const attacks=()=>accepted.filter(a=>a.window_id===windowId && a.seat===wolf && a.action==='use_skill');
     for(let i=0;i<125 && !attacks().length;i++)await delay(40);
     assert.equal(attacks().length,1);
+    assert.equal(restored[0].private.wolf_attack_votes[0].target,null);
+    assert.match(restored[0].options.find(a=>a.skill==='wolf_attack').task,/本次回复.*投刀.*不要.*wait/);
     assert.deepEqual(restored[0].feedback.steps.map(s=>[s.tool,s.state]),[['append_note','success'],['wait','success']]);
     if(urgent){
         assert.equal(restored.length,1);

@@ -103,6 +103,17 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             const saved = await fresh.checkpoint(game, stream);
             await fresh.append({...artificial, version:String(BigInt(artificial.version)+1n), events:[], water:'5'});
             const corrected = await fresh.checkpoint(game, stream);
+            const lag = new Recordings(url,'partial-delivery',credentials.user_id,roomId);
+            const live = {...artificial,event:'event_batch',truncated:false,water:'2',events:[{event:'chat',seq:'1'}]};
+            const partial = await lag.append(live);
+            if (!partial.needsSync || (await lag.checkpoint(game,stream)).cursor.private_seq !== '1')
+                throw new Error('An incomplete live batch advanced past its last stored event');
+            const replay = {...live,event:'sync_batch',events:[...live.events,{event:'chat',seq:'2'}]};
+            await lag.append(replay);
+            await lag.append(replay);
+            const checkpoint = await lag.checkpoint(game,stream);
+            if (checkpoint.gap || checkpoint.cursor.private_seq !== '2' || checkpoint.cursor.public_seq !== '0' ||
+                (await lag.history(game,stream)).length !== 2) throw new Error('A replay did not repair just the missing private suffix');
             const archive = new Recordings(url, 'long-game', credentials.user_id, roomId);
             const events = Array.from({length: LIVE_EVENTS_PER_STREAM + 20}, (_, index) => ({
                 event:'chat', seq:BigInt.asUintN(64, BigInt(index) - 40n).toString(),

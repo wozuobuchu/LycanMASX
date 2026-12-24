@@ -4,6 +4,7 @@ import { canUseBatch, chargeBatch, type BatchIds } from '../storage/batches.ts';
 import { requestPurpose, type RequestBudget } from './budget.ts';
 import type { PendingBatch } from './batch.ts';
 import { FailureHistory, type Feedback } from './decision-feedback.ts';
+import type { Discussion } from './discussion.ts';
 import type { Listening } from './listening.ts';
 import { SeatNotebook } from './notebook.ts';
 import { toolPolicy } from './tool-policy.ts';
@@ -23,6 +24,7 @@ export class GameMemory {
     reviewed:Waters = {};
     feedback?:Feedback;
     listening?:Listening;
+    discussion?:Discussion;
     constructor(key:string) { this.key = key; }
 }
 
@@ -36,13 +38,12 @@ export class WindowState {
     attempts = 0;
     speechEnded = false;
     expired = false;
-    finishAutomatically:'notes'|'wait'|false = false;
+    finishAfterNotes = false;
     recalled?:Recall;
     toolBatches:Record<string,BatchIds> = {};
     followUpReserved = false;
     replacement = false;
-    waitBasis = '';
-    seenPrivateSeq?:string;
+    waitingFor?:string[];
     signupConfirmed = false;
     passSequence?:string;
     skipStatus?:SeatResult;

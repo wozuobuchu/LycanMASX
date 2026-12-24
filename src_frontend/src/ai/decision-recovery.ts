@@ -3,6 +3,7 @@ import { isId, object } from '../protocol/messages.ts';
 import { restoreBatchIds } from '../storage/batches.ts';
 import type { ConfirmedAction, PendingBatch, StepResult } from './batch.ts';
 import { actionResult } from './action-result.ts';
+import { restoreDiscussion } from './discussion.ts';
 import { restoreListening } from './listening.ts';
 import type { ToolCall } from './providers.ts';
 import { GameMemory, WindowState, type Recall } from './seat-state.ts';
@@ -26,7 +27,7 @@ function isPendingBatch(value: unknown): value is PendingBatch {
         (value.priorFailures === undefined || Number.isSafeInteger(value.priorFailures) && Number(value.priorFailures) >= 0) &&
         (value.decisionKey === undefined || Array.isArray(value.decisionKey) && value.decisionKey.length === 2 &&
             Number.isSafeInteger(value.decisionKey[0]) && typeof value.decisionKey[1] === 'string') &&
-        (value.evidence === undefined || object(value.evidence) && isId(value.evidence.privateSeq) && typeof value.evidence.waitBasis === 'string' &&
+        (value.evidence === undefined || object(value.evidence) &&
             (value.evidence.version === undefined || isId(value.evidence.version))) &&
         value.remaining.every(call) && (value.confirmed === undefined || object(value.confirmed) &&
             object(value.confirmed.action) && typeof value.confirmed.action.action === 'string' && object(value.confirmed.args) &&
@@ -44,10 +45,10 @@ export function checkpoint(memory:GameMemory, state:WindowState) {
         window:state.id,count:state.attempts,failures:state.failures,signupConfirmed:state.signupConfirmed,
         failureHistory:pending.some(tail => tail.window === state.id) ?
             {base:state.history.base,rounds:[...state.history.rounds]} : undefined,
-        toolBatches:state.toolBatches,listening:memory.listening,pendingNotes:pending,
-        expiredWindow:state.expired,finishAutomatically:state.finishAutomatically,
+        toolBatches:state.toolBatches,listening:memory.listening,discussion:memory.discussion,pendingNotes:pending,
+        expiredWindow:state.expired,finishAfterNotes:state.finishAfterNotes,
         continuation:state.followUpReserved,replacement:state.replacement,recalled:state.recalled,
-        waitBasis:state.waitBasis,seenPrivateSeq:state.seenPrivateSeq,
+        waitingFor:state.waitingFor,
         pendingBatch:state.pendingBatch,
         passSequence:state.passSequence,
     };
@@ -59,6 +60,7 @@ export function restoreMemory(key:string, saved:unknown, feedback:unknown) {
     if (object(feedback) && isId(feedback.window)) memory.feedback = { ...feedback, window:feedback.window };
     if (object(saved)) {
         memory.listening = restoreListening(saved.listening);
+        memory.discussion = restoreDiscussion(saved.discussion);
         if (Array.isArray(saved.pendingNotes)) memory.notebook.pending.push(...saved.pendingNotes.filter(isDetached));
     }
     return memory;
@@ -74,8 +76,7 @@ export function restoreWindow(window:string, saved:unknown, pending:PendingBatch
     if (saved.window !== window || !Number.isSafeInteger(saved.count) || Number(saved.count) < 0) return state;
     state.attempts = Number(saved.count);
     state.expired = saved.expiredWindow === true;
-    state.finishAutomatically = saved.finishAutomatically === 'notes' || saved.finishAutomatically === 'wait' ?
-        saved.finishAutomatically : false;
+    state.finishAfterNotes = saved.finishAfterNotes === true;
     if (object(saved.toolBatches)) state.toolBatches = Object.fromEntries(Object.entries(saved.toolBatches)
         .filter(([group]) => toolPolicy(group).batchGroup === group).map(([group,ids]) => [group,restoreBatchIds(ids)]));
     state.replacement = saved.replacement === true;
@@ -90,8 +91,7 @@ export function restoreWindow(window:string, saved:unknown, pending:PendingBatch
     }
     state.signupConfirmed = saved.signupConfirmed === true;
     if (isId(saved.passSequence)) { state.passSequence = saved.passSequence; state.consumed.set('pass',undefined); }
-    if (typeof saved.waitBasis === 'string') state.waitBasis = saved.waitBasis;
-    if (isId(saved.seenPrivateSeq)) state.seenPrivateSeq = saved.seenPrivateSeq;
+    if (Array.isArray(saved.waitingFor) && saved.waitingFor.every(key => typeof key === 'string')) state.waitingFor = saved.waitingFor;
     state.followUpReserved = saved.continuation === true;
     if (isRecall(saved.recalled)) state.recalled = saved.recalled;
     return state;

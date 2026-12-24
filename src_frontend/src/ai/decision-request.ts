@@ -1,7 +1,8 @@
 import { localId, type Action } from '../protocol/messages.ts';
 import { TOOL_BATCH_LIMIT } from '../storage/batches.ts';
-import { sameOptions } from './action-menu.ts';
-import { decisionBasis, waitEvidence } from './context/basis.ts';
+import { isPrivateChat, sameOptions } from './action-menu.ts';
+import { discussionAt } from './discussion.ts';
+import { decisionBasis } from './context/basis.ts';
 import { startBatch } from './batch.ts';
 import { canDispatch, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, type RequestBudget } from './budget.ts';
 import { mergeFeedback } from './decision-feedback.ts';
@@ -17,14 +18,14 @@ import { observation } from './turn.ts';
 
 export type RequestOptions = {
     config:ModelConfig; menu:Action[]; permit:RequestBudget; passive:boolean;
-    deadlineWake:boolean; cooldown?:number; dispatchReserve:number;
+    dispatchReserve:number;
     count:(delta:number) => void;
 };
 
 /** Freeze this seat's evidence, recheck it at dispatch and checkpoint any received batch before yielding. */
 export async function requestDecision(runner:DecisionRunner, options:RequestOptions) {
     const {session:s, window:state, memory, pair, offered, controller, deadline, active, currentTurn} = runner;
-    const {config, menu, permit, passive, deadlineWake, cooldown, dispatchReserve, count} = options;
+    const {config, menu, permit, passive, dispatchReserve, count} = options;
     const window = state.id, client = s.client!, rows = s.history, listening = memory.listening;
     const privateDiscussion = offered.some(a => a.channel === 'faction' || a.channel === 'collaboration');
     const basis = decisionBasis(pair,rows), includedCorrections = memory.feedback?.corrections;
@@ -74,6 +75,9 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
     },() => {
         if (!dispatchable()) return false;
         const previousWater = memory.reviewed;
+        const previousDiscussion = memory.discussion;
+        const waitingFor = state.waitingFor;
+        state.waitingFor = undefined;
         const reserved = state.followUpReserved;
         const replacing = state.replacement;
         state.replacement = false;
@@ -81,8 +85,9 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         state.attempts++; count(1); memory.reviewed = delivered; runner.status('thinking');
         // A handoff may cancel the Worker after fetch but before its acknowledgement.
         // Reserve the evidence with the request slot and refund both on confirmed expiry.
-        if (listening) memory.listening = {...listening,pending:false,
-            lastSent:cooldown === 0 ? performance.timeOrigin+performance.now() : listening.lastSent};
+        const now = performance.timeOrigin + performance.now();
+        if (listening) memory.listening = {...listening,pending:false,lastSent:now};
+        if (privateDiscussion) memory.discussion = discussionAt(pair,history,now,previousDiscussion,menu.filter(isPrivateChat).map(toolName));
         save(false);
         queuedMs = performance.now()-started;
         return () => {
@@ -90,12 +95,16 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
             if (controller.signal.aborted) return;
             state.replacement = replacing;
             memory.listening = listening;
+            memory.discussion = previousDiscussion;
+            state.waitingFor = waitingFor;
             state.attempts--; memory.reviewed = previousWater; runner.requestStarted = false;
             save(reserved);
         };
     },permit,() => {
-        if (cooldown === 0 && !controller.signal.aborted && memory.listening) {
-            memory.listening.lastSent = performance.timeOrigin+performance.now();
+        if (!controller.signal.aborted && (listening || privateDiscussion)) {
+            const now = performance.timeOrigin + performance.now();
+            if (listening && memory.listening) memory.listening.lastSent = now;
+            if (privateDiscussion && memory.discussion) memory.discussion.sentAt = now;
             save();
         }
         // A queued or cancelled request never delivered its prompt. A newer correction needs its own delivery.
@@ -114,8 +123,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
     if (!result.ok) return {entry,error:result,beforeDispatch:queuedMs === undefined};
     // A received reply belongs to this seat even if the next paired snapshot changes the window.
-    const evidence = {version:pair.room.version,privateSeq:delivered.private ?? '0',waitBasis:waitEvidence(pair,history),
-        deadlineWake:deadlineWake || undefined,lateReply:deadline()-performance.now() <= RETRY_CUTOFF_MS};
+    const evidence = {version:pair.room.version,lateReply:deadline()-performance.now() <= RETRY_CUTOFF_MS};
     const batch = startBatch(window,result.calls.map(call => ({...call,batchId})),menu,evidence);
     // A rehost and the original writer must settle the same recording even if both finish.
     batch.decisionKey = [Date.now(),batchId];

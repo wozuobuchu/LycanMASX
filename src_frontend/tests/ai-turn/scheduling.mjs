@@ -4,10 +4,16 @@ import { canDispatch, LISTEN_COOLDOWN_MS, requestPurpose } from '../../src/ai/bu
 import { listeningDelay, observeListening, restoreListening } from '../../src/ai/listening.ts';
 import { refreshMoveDeadlines, requestMove } from '../../src/ai/scheduler.ts';
 import { mergeHistory } from '../../src/session/history.ts';
+import { editNotebook, emptyNotebook } from '../../src/storage/notebook.ts';
+import { startBatch } from '../../src/ai/batch.ts';
 import { DecisionRunner } from '../../src/ai/decision-runner.ts';
 import { requestDecision } from '../../src/ai/decision-request.ts';
 import { GameMemory, WindowState } from '../../src/ai/seat-state.ts';
-import { player, decision, ballotCall } from './fixtures.mjs';
+import { checkpoint, restoreMemory, restoreWindow } from '../../src/ai/decision-recovery.ts';
+import { actionMenu } from '../../src/ai/action-menu.ts';
+import { discussionAt } from '../../src/ai/discussion.ts';
+import { waitingFor, wakeDelay } from '../../src/ai/wake.ts';
+import { player, decision, chat, ballotCall } from './fixtures.mjs';
 
 test('each key has 64 slots and a queued ballot sees its remaining request budget when a slot expires',async t=>{
     t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});
@@ -154,20 +160,20 @@ test('each dispatch purpose uses the same clock, failure and per-window limits',
     assert.equal(requestPurpose(1,0,true,true),'replacement');
     for(const purpose of ['first','followup','reserved','correction','replacement']){
         const at=(count,failures,time)=>canDispatch({purpose,count,failures},time);
-        assert.equal(at(9,2,8001),true);
-        assert.equal(at(9,2,8000),['first','reserved'].includes(purpose));
+        assert.equal(at(9,2,10001),true);
+        assert.equal(at(9,2,10000),['first','reserved'].includes(purpose));
         assert.equal(at(9,2,0),false);
         assert.equal(at(10,0,60000),false);
         assert.equal(at(0,3,60000),false);
         const listener={purpose,count:1,failures:0,listening:true};
-        assert.equal(canDispatch(listener,7999),false);
-        assert.equal(canDispatch(listener,8000),true);
-        assert.equal(canDispatch(listener,8001),true);
-        assert.equal(canDispatch({...listener,count:10},8000),false);
+        assert.equal(canDispatch(listener,9999),false);
+        assert.equal(canDispatch(listener,10000),true);
+        assert.equal(canDispatch(listener,10001),true);
+        assert.equal(canDispatch({...listener,count:10},10000),false);
     }
 });
 
-test('the eight-second cutoff cancels unpaid retries and preserves an already dispatched reply',async t=>{
+test('the ten-second cutoff cancels unpaid retries and preserves an already dispatched reply',async t=>{
     t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});
     t.mock.method(performance,'now',()=>Date.now());
     const original=Object.getOwnPropertyDescriptor(globalThis,'Worker'), workers=[];
@@ -190,9 +196,9 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
         return requestMove({kind:'decision',provider:'deepseek',model:'mock',apiKey:'clock',reasoningEffort:'off'},
             ()=>end,controller.signal,()=>'retry',onStart,budget);
     };
-    assert.equal(await start(8000),null);
+    assert.equal(await start(10000),null);
     assert.equal(workers.length,0);
-    const paid=start(8001), unpaid=Array.from({length:64},()=>start(8001));
+    const paid=start(10001), unpaid=Array.from({length:64},()=>start(10001));
     assert.equal(workers.length,64);
     workers[0].onmessage({data:{ready:true}});
     workers[0].onmessage({data:{dispatched:true}});
@@ -205,7 +211,7 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
     workers[0].onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await paid).ok,true);
     let count=9;
-    const held=start(8001,()=>{count++;return ()=>count--;});
+    const held=start(10001,()=>{count++;return ()=>count--;});
     const worker=workers.at(-1);
     worker.hold=true;
     worker.onmessage({data:{ready:true}});
@@ -215,15 +221,15 @@ test('the eight-second cutoff cancels unpaid retries and preserves an already di
     assert.equal(count,9);
     assert.equal(worker.sent,undefined);
     const listening={count:0,failures:0,purpose:'first',listening:true};
-    assert.equal(await start(7999,undefined,listening),null);
-    const onTime=start(8000,undefined,listening);
+    assert.equal(await start(9999,undefined,listening),null);
+    const onTime=start(10000,undefined,listening);
     const exact=workers.at(-1);
     exact.onmessage({data:{ready:true}});
     assert.equal(exact.sent,true);
     exact.onmessage({data:{dispatched:true}});
     exact.onmessage({data:{ok:true,calls:[ballotCall]}});
     assert.equal((await onTime).ok,true);
-    const late=start(8001,undefined,{...listening,purpose:'reserved'});
+    const late=start(10001,undefined,{...listening,purpose:'reserved'});
     const delayed=workers.at(-1);
     t.mock.timers.tick(2);
     assert.equal(await late,null);
@@ -312,7 +318,7 @@ test('a queued request yields its uncharged slot when missing evidence arrives b
             const runner=new DecisionRunner(session,memory,state,pair,[],()=>true,()=>{});
             const work=requestDecision(runner,{
                 config:{provider:'deepseek',model:'mock',apiKey:'offline',reasoningEffort:'off'},
-                menu:[...pair.self.actions],permit:state.budget(false),passive:false,deadlineWake:false,
+                menu:[...pair.self.actions],permit:state.budget(false),passive:false,
                 dispatchReserve:200,count:n=>{charged+=n;},
             });
             t.after(()=>runner.cancel());
@@ -340,4 +346,169 @@ test('a queued request yields its uncharged slot when missing evidence arrives b
         await fresh;
         assert.deepEqual([charged,state.attempts],[0,0]);
     }
+});
+
+test('a replayed collaboration cannot invite a second reply but a missed peer line reopens its own group',()=>{
+    const p=player([chat('1'),chat('2'),decision('3')]), memory=new GameMemory('one'), state=new WindowState('8');
+    const line=(seq,id)=>({stream:'private',live:false,event:{
+        event:'chat',channel:'collaboration',sender:'33',window_id:'8',decision_id:id,seq,
+    }});
+    const history=[line('1','1'),line('3','2')];
+    const menu=()=>actionMenu(p,{history},memory,state);
+    assert.deepEqual(menu(),[decision('3')]);
+    const pack=player([{action:'game_chat',channel:'faction'}]);
+    pack.room.window_id='7';
+    memory.discussion=discussionAt(pack,[],900);
+    assert.deepEqual(menu(),[decision('3')],'earlier wolf chat cannot reopen an unrelated recovered invitation');
+    assert.equal(wakeDelay(p,history,[chat('1'),chat('2')],memory,state,24000),undefined);
+    assert.equal(wakeDelay(p,[{...history[0],live:true}],[chat('1')],memory,state,1000),19900);
+    memory.discussion=discussionAt(p,history,1000);
+    assert.deepEqual(menu(),[decision('3')]);
+    history.splice(1,0,line('2','2'));
+    assert.deepEqual(menu(),[chat('2'),decision('3')]);
+    memory.discussion=discussionAt(p,history,21000,memory.discussion,['collaboration_chat_2']);
+    state.history.rounds.set('request','failed');
+    memory.feedback={window:'8',requestFailed:true};
+    assert.deepEqual(menu(),[chat('2'),decision('3')]);
+    state.history.rounds.set('request','success');
+    state.followUpReserved=true;
+    memory.feedback={window:'8',steps:[{tool:'recall',state:'success'}]};
+    assert.deepEqual(menu(),[chat('2'),decision('3')]);
+    state.waitingFor=['decision/3'];
+    assert.deepEqual(menu(),[decision('3')]);
+    state.waitingFor=undefined;
+    memory.feedback={window:'8',steps:[{tool:'collaboration_chat_2',state:'success'}]};
+    assert.deepEqual(menu(),[decision('3')]);
+    state.followUpReserved=false;
+    memory.discussion=discussionAt(p,history,41000,memory.discussion,['collaboration_chat_1']);
+    memory.feedback={window:'8',steps:[{tool:'collaboration_chat_1',state:'failed'}]};
+    assert.deepEqual(menu(),[chat('1'),decision('3')]);
+});
+
+test('both private channels share a clock, and a reservation alone cannot wake a waiting seat',()=>{
+    const faction={action:'game_chat',channel:'faction'}, menu=[decision('1'),chat('1'),faction], p=player(menu);
+    p.self.chat.faction='write';
+    const memory=new GameMemory('one'), state=new WindowState('8');
+    const rows=[], wait={tool:'wait',state:'success'};
+    const add=(seq,fields)=>rows.push({stream:'private',event:{event:'chat',channel:'faction',sender:'33',window_id:'8',seq,...fields}});
+    const delay=now=>wakeDelay(p,rows,menu,memory,state,now);
+    assert.equal(delay(1000),0);
+    add('4',{});
+    memory.discussion=discussionAt(p,rows,1000);
+    state.followUpReserved=true;
+    const steps=[{tool:'recall',state:'failed'},wait];
+    memory.feedback={window:'8',steps};
+    state.waitingFor=waitingFor(menu,steps);
+    assert.deepEqual(state.waitingFor,['decision/1']);
+    add('5',{sender:'22'});add('6',{window_id:'7'});
+    add('7',{channel:'collaboration',decision_id:'2'});
+    assert.equal(delay(90000),undefined);
+    add('8',{channel:'collaboration',decision_id:'1'});
+    assert.equal(delay(9000),12000);
+    add('9',{});
+    assert.equal(delay(20999),1);
+    assert.equal(delay(21000),0);
+    const saved=JSON.parse(JSON.stringify(checkpoint(memory,state)));
+    const restored=restoreMemory('one',saved,memory.feedback), window=restoreWindow('8',saved,[]);
+    assert.equal(wakeDelay(p,rows,menu,restored,window,13000),8000);
+    assert.equal(wakeDelay(p,rows,menu,restored,window,23000),0);
+    restored.discussion=discussionAt(p,rows,23000);
+    assert.equal(wakeDelay(p,rows,menu,restored,window,50000),undefined);
+    assert.equal(wakeDelay(p,rows,[...menu,decision('2')],restored,window,23001),0);
+    assert.equal(wakeDelay(p,rows,menu,new GameMemory('second'),new WindowState('8'),1001),0);
+    assert.equal(wakeDelay(p,rows,[faction],new GameMemory('first'),new WindowState('8'),1001),undefined);
+});
+
+test('only a reopened attack can bypass a successful wait without peer news',()=>{
+    const attack={action:'use_skill',skill:'wolf_attack',skill_instance_id:'51'};
+    const faction={action:'game_chat',channel:'faction'}, menu=[attack,faction,{action:'pass'}];
+    const p=player(menu), memory=new GameMemory('wolf'), state=new WindowState('8');
+    const wait={tool:'wait',state:'success'};
+    memory.discussion=discussionAt(p,[],100);
+    state.waitingFor=waitingFor(menu,[wait]);
+    state.followUpReserved=true;
+    assert.equal(wakeDelay(p,[],menu,memory,state,40000),undefined);
+    p.self.current_game.wolf_attack_votes=[{seat:3,target:null}];
+    assert.equal(wakeDelay(p,[],menu,memory,state,5000),15100);
+    memory.discussion=discussionAt(p,[],20100);
+    state.waitingFor=waitingFor(menu,[{tool:'use_skill_51',state:'success'},wait]);
+    assert.equal(wakeDelay(p,[],[faction],memory,state,20101),undefined);
+    assert.equal(wakeDelay(p,[],menu,memory,state,20101),0);
+    state.waitingFor=waitingFor(menu,[{tool:'faction_chat',state:'success'}]);
+    assert.equal(wakeDelay(p,[],menu,memory,state,20101),0);
+    state.followUpReserved=false;
+    assert.equal(wakeDelay(p,[],[faction],memory,state,50101),undefined);
+});
+
+for(const pairing of [true,false]) test('a frozen recall '+(pairing?'survives a same-window public half':'stops during a real history replay'),async t=>{
+    const pair=player([chat('1')]), memory=new GameMemory(''), state=new WindowState('8');
+    pair.room.version='10';pair.room.public_seq='0';pair.self.private_seq='0';
+    const held=Promise.withResolvers(), started=Promise.withResolvers();
+    const client={async history(){started.resolve();await held.promise;return [];}};
+    const session={online:true,pair,history:[],client,deadline:performance.now()+60000,historyPending:false};
+    const runner=new DecisionRunner(session,memory,state,pair,[],()=>true,()=>{});
+    t.after(()=>{held.resolve();runner.cancel();});
+    const calls=['recall','wait'].map((tool,index)=>({tool,id:String(index),index,batchId:'read',args:{query:'发言'}}));
+    const work=runner.execute(startBatch('8',calls,[{action:'recall'},{action:'wait'}]),undefined,false);
+    await started.promise;
+    session.historyPending=true;
+    session.awaitingPermissionsOnly=pairing;
+    runner.notify();
+    held.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(state.pendingBatch?.remaining[0]?.tool,'wait','the next tool must await the paired hand');
+    session.historyPending=session.awaitingPermissionsOnly=false;
+    runner.notify();
+    const result=await work;
+    assert.deepEqual(result.steps.map(s=>s.state),[pairing?'success':'failed','success']);
+    assert.equal(state.toolBatches.recall?.length??0,pairing?1:0);
+});
+
+for(const alreadyBusy of [false,true]) test('a new invitation releases a pending note during wait with '+
+    (alreadyBusy?'an earlier invitation':'only private chat'),async t=>{
+    const menu=alreadyBusy?[chat('1'),decision('1')]:[chat('1')];
+    const pair=player(menu), memory=new GameMemory(''), state=new WindowState('8');
+    const held=Promise.withResolvers(), started=Promise.withResolvers();
+    const recordings={async writeNote(_game,_stream,window,step,edit){
+        started.resolve();
+        await held.promise;
+        return editNotebook(emptyNotebook(),window,step,edit);
+    }};
+    const session={online:true,pair,history:[],client:{recordings},deadline:performance.now()+60000};
+    const runner=new DecisionRunner(session,memory,state,pair,[],()=>true,()=>{});
+    t.after(()=>{held.resolve();runner.cancel();});
+    memory.discussion=discussionAt(pair,[],1000);
+    const offered=[...menu,{action:'append_note'},{action:'wait'}];
+    const calls=['append_note','wait'].map((tool,index)=>({tool,id:String(index),index,batchId:'notes',args:{text:'先听意见'}}));
+    const work=runner.execute(startBatch('8',calls,offered),undefined,false);
+    await started.promise;
+    session.pair=player([...menu,decision('2')]);
+    runner.notify();
+    const result=await Promise.race([work,new Promise(resolve=>setImmediate(resolve))]);
+    assert.deepEqual(result?.steps.map(s=>s.state),['note_pending','success']);
+    state.waitingFor=waitingFor(offered,result.steps);
+    assert.equal(wakeDelay(session.pair,[],session.pair.self.actions,memory,state,1001),0);
+    held.resolve();
+    assert.equal((await result.pending.work)[0].state,'success');
+});
+
+test('rehosting preserves unread pack chat across night windows and below the last delivered sequence',()=>{
+    const menu=[{action:'game_chat',channel:'faction'}], p=player(menu);
+    p.self.chat.faction='write';
+    const memory=new GameMemory('pack'), state=new WindowState('8');
+    const line=seq=>({stream:'private',live:false,event:{event:'chat',channel:'faction',seq,window_id:'8',sender:'33'}});
+    memory.discussion=discussionAt(p,[line('4'),line('6')],1000);
+    const rows=[line('4'),line('5'),line('6')];
+    const restore=()=>restoreMemory('pack',JSON.parse(JSON.stringify(checkpoint(memory,state))));
+    assert.equal(wakeDelay(p,rows,menu,restore(),state,9000),12000);
+    memory.discussion=discussionAt(p,rows,21000,memory.discussion);
+    assert.equal(wakeDelay(p,rows,menu,restore(),state,50000),undefined);
+    p.room.window_id=p.room.current_game.window_id='9';
+    const next=new WindowState('9');
+    assert.equal(wakeDelay(p,rows,menu,restore(),next,29000),undefined);
+    const arrived=line('7');arrived.event.window_id='9';
+    rows.push(arrived);
+    assert.equal(wakeDelay(p,rows,menu,restore(),next,29000),12000);
+    assert.equal(wakeDelay(p,rows,menu,restore(),next,41000),0);
+    assert.equal(wakeDelay(p,rows,menu,new GameMemory('first'),next,41000),undefined);
 });

@@ -245,14 +245,22 @@ test('hosted decisions wait for missing opening history and each announced windo
     Object.assign(stamp,{version:'9',window_id:'6'});
     room();
     assert.equal(client.historyPending,true,'a newer public half cannot grant its predecessor permission');
+    assert.equal(client.feed.pairingSameWindow,false);
     hand();
     assert.equal(client.historyPending,false);
-    Object.assign(stamp,{version:'10',window_id:'7'});
+    stamp.version='10';
+    room();
+    assert.equal(client.historyPending,true);
+    assert.equal(client.feed.pairingSameWindow,true);
+    hand();
+    assert.equal(client.feed.pairingSameWindow,false);
+    assert.equal(client.historyPending,false);
+    Object.assign(stamp,{version:'11',window_id:'7'});
     deliver({...stamp,event:'calibration',private_stream_id:'3'});
     assert.equal(client.historyPending,true,'a calibration can be the first notice of a new window');
     publish();
     assert.equal(client.historyPending,false);
-    stamp.version='11';
+    stamp.version='12';
     batch('event_batch','public',{events:[{event:'game_ended',seq:'4'}]});
     assert.equal(client.historyPending,true,'settlement can reuse the last window ID');
     publish();
@@ -261,7 +269,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     const exhausted = client.recover();
     await snapshotRequested.promise;
     assert.equal(client.historyPending,true,'a missing whole delivery still requires fresh permissions');
-    stamp.version='12';
+    stamp.version='13';
     publish();
     await exhausted;
     assert.equal(syncCount,4,'zero extra retries permits one sync read');
@@ -345,4 +353,124 @@ test('a replay fills holes before and across serial rollover while exact duplica
     assert.deepEqual(merged.map(r=>[r.stream,r.event.seq,r.live]),[
         ['public',max,true],['public','0',false],['public','1',true],['private','4',false],['private','6',true],
     ]);
+});
+
+async function replayFixture(t) {
+    const original=globalThis.WebSocket;
+    const requests=[];
+    let socket,hold;
+    const deliver=data=>socket.onmessage({data:JSON.stringify(data)});
+    globalThis.WebSocket=class {
+        constructor(){socket=this;queueMicrotask(()=>deliver({event:'hello',connection_id:'1',max_message_bytes:8192,max_chat_bytes:2048,max_chat_codepoints:500}));}
+        send(text){
+            const m=JSON.parse(text);
+            if(m.op==='sync_events')requests.push(m.data);
+            const reply=()=>deliver({op:m.op,request_id:m.request_id,ok:true,user_id:'1',token:'a'.repeat(64),room_id:'0',after_version:'2'});
+            if(hold && m.op==='sync_events')hold.then(reply);
+            else queueMicrotask(reply);
+        }
+        close(){}
+    };
+    let cursor;
+    const client=new GameClient('ws://fixture',{timeout:1000,retries:0},{
+        message:batch=>{
+            if (!cursor || !batch.events) return;
+            if (advanceCursor(cursor,batch)==='recover') client.recoverGap(batch);
+        },
+        memoryCursor:()=>cursor,
+    });
+    t.after(()=>{client.disconnect();globalThis.WebSocket=original;});
+    await client.connect('重连席');
+    const zero=stream=>({game_id:'2',private_stream_id:stream,public_seq:'0',private_seq:'0'});
+    const stamp={room_id:'0',game_id:'2',window_id:'8',public_seq:'0',remaining_ms:50000};
+    const publish=(version,stream)=>{
+        deliver({...stamp,version,event:'room_snapshot',running:stamp.game_id!==null,members:[],configuration:{}});
+        deliver({...stamp,version,event:'private_snapshot',user_id:'1',private_stream_id:stream,private_seq:'0',actions:[],chat:{}});
+    };
+    return {client,requests,deliver,stamp,publish,zero,setCursor:c=>{cursor=c;},holdReplies:p=>{hold=p;}};
+}
+
+test('a blocked checkpoint cannot hold or complete recovery for a replacement private stream',async t=>{
+    const {client,requests,deliver,stamp,publish,zero,setCursor}=await replayFixture(t);
+    const old=Promise.withResolvers(), reading=Promise.withResolvers();
+    t.after(()=>old.resolve());
+    client.recordings={snapshot:async()=>{},append:async()=>({}),checkpoint:async(game,stream)=>{
+        if(stream==='3'){reading.resolve();await old.promise;}
+        return {cursor:zero(stream),gap:stream==='3'};
+    }};
+    publish('1','3');await reading.promise;
+    publish('2','4');await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(requests,[zero('4')]);
+    old.resolve();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(client.historyPending,true);
+    assert.equal(client.recordingGap,false);
+    publish('3','4');
+    assert.equal(client.historyPending,true);
+    for(const stream of ['public','private'])deliver({...stamp,event:'sync_batch',stream,version:'3',
+        ...(stream==='private'?{private_stream_id:'4'}:{}),water:'0',events:[],truncated:false});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(client.historyPending,false);
+    assert.equal(client.recoveryError,undefined);
+    assert.deepEqual(requests,[zero('4')]);
+
+    // A new window and a missing event can arrive together, even with no usable archive.
+    const cursor=zero('4');setCursor(cursor);
+    client.recordings.append=client.recordings.checkpoint=async()=>{throw new Error('storage offline');};
+    stamp.window_id='9';stamp.public_seq='2';
+    deliver({...stamp,event:'event_batch',stream:'public',water:'2',version:'4',
+        events:[{event:'window_opened',window_id:'9',seq:'2'}]});
+    assert.equal(client.windowChanging,true);
+    publish('4','4');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(client.windowChanging,false);
+    assert.equal(client.historyPending,true,'the new board still lacks replayed events');
+    assert.deepEqual(requests,[zero('4'),zero('4')]);
+    deliver({...stamp,event:'sync_batch',stream:'public',version:'5',water:'2',events:[{event:'chat',seq:'1'},{event:'window_opened',seq:'2'}]});
+    deliver({...stamp,event:'sync_batch',stream:'private',version:'5',private_stream_id:'4',water:'0',events:[]});
+    publish('5','4');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(cursor.public_seq,'2');
+    assert.equal(client.historyPending,false);
+    assert.equal(client.recordingGap,true);
+    assert.equal(requests.length,2);
+});
+
+for (const opening of [true,false])
+test('a new live gap during '+(opening?'opening checkpoint':'an older replay receipt')+' still requires replay',async t=>{
+    const {client,requests,deliver,stamp,publish,zero,setCursor,holdReplies}=await replayFixture(t);
+    const gate=Promise.withResolvers(), tick=()=>new Promise(resolve=>setImmediate(resolve));
+    t.after(()=>gate.resolve());
+    const cursor={...zero('3'),public_seq:'1'};
+    setCursor(cursor);
+    client.recordings={
+        snapshot:async()=>{if(opening)await gate.promise;},
+        checkpoint:async()=>({cursor:{...cursor},gap:false}),
+        append:async batch=>({needsSync:batch.event==='event_batch'}),
+    };
+    const replay=(version,events)=>{
+        deliver({...stamp,event:'sync_batch',stream:'public',version,water:stamp.public_seq,events});
+        deliver({...stamp,event:'sync_batch',stream:'private',version,private_stream_id:'3',water:'0',events:[]});
+        publish(version,'3');
+    };
+    if(opening){
+        stamp.game_id=null;publish('1','3');
+        stamp.game_id='2';
+    }else holdReplies(gate.promise);
+    stamp.public_seq='1';publish('2','3');
+    await tick();
+    assert.equal(requests.length,opening?0:1);
+    if(!opening)replay('3',[]);
+    stamp.public_seq='3';
+    deliver({...stamp,event:'event_batch',stream:'public',water:'3',version:'4',events:[{event:'chat',seq:'3'}]});
+    publish('4','3');
+    await tick();
+    gate.resolve();await tick();
+    assert.equal(client.historyPending,true);
+    assert.equal(requests.length,opening?1:2);
+    assert.deepEqual(requests.at(-1),{...zero('3'),public_seq:'1'});
+    replay('5',[{event:'chat',seq:'2'},{event:'chat',seq:'3'}]);
+    await tick();
+    assert.equal(client.historyPending,false);
+    assert.equal(cursor.public_seq,'3');
+    assert.equal(requests.length,opening?1:2);
 });

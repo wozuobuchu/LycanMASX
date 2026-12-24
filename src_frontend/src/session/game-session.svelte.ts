@@ -49,6 +49,7 @@ export class GameSession {
     private readingHistory = $state(false);
     private waitingForBoard = $state(false);
     historyPending = $derived(this.readingHistory || this.waitingForBoard);
+    get awaitingPermissionsOnly() { return !this.readingHistory && this.client?.feed?.pairingSameWindow === true; }
     queue?: ActionQueue;
     actionStatus = $state.raw<{key:string; state:State; code?:string; sequence?:string; lateReceipt?:LateReceipt} | null>(null);
     private logScope = '';
@@ -88,6 +89,17 @@ export class GameSession {
         this.events.history?.();
     }
 
+    private restoreHistory(client:GameClient, pair:Pair) {
+        const feed = client.feed, scope = this.logScope;
+        this.readingHistory = true;
+        const current = () => this.client === client && this.logScope === scope && client.feed === feed;
+        void client.history(pair,true).then(rows => {
+            if (current()) this.merge(rows);
+        }).catch(() => {}).finally(() => {
+            if (current()) this.readingHistory = false;
+        });
+    }
+
     private applyFeed(client:GameClient, firstPair:boolean) {
         const room = client.feed?.roomId ?? null;
         if (room === null && client.connection && !client.recoveringRoom) this.events.lobby?.();
@@ -122,16 +134,7 @@ export class GameSession {
             }
             if (previousPair !== pair || scopeChanged) this.events.snapshot?.(pair,previousPair,scopeChanged);
             // Each new feed restores its own history even when reconnecting to the same game and stream.
-            if (scopeChanged || firstPair) {
-                this.readingHistory = true;
-                const feed = client.feed;
-                const stillReadingThisSeat = () => this.client === client && this.logScope === scope && client.feed === feed;
-                void client.history(pair, true).then(rows => {
-                    if (stillReadingThisSeat()) this.merge(rows);
-                }).catch(() => {}).finally(() => {
-                    if (stillReadingThisSeat()) this.readingHistory = false;
-                });
-            }
+            if (scopeChanged || firstPair) this.restoreHistory(client,pair);
         }
         this.pendingRoom = client.recoveringRoom; this.deadline = client.feed?.deadline ?? null;
         this.waitingForBoard = client.historyPending;
@@ -145,7 +148,7 @@ export class GameSession {
             this.merge(batch.events.map(event => ({stream:batch.stream,event,live:batch.event==='event_batch'})));
             const status = advanceCursor(this.memoryCursor,batch);
             if (status === 'gap') client.recordingGap = true;
-            if (status === 'recover' && !client.historyPending) void client.recover();
+            if (status === 'recover') client.recoverGap(batch);
             return;
         }
         if (m.event === 'room_closed' || m.event === 'member_kicked' && m.user_id === client.credentials?.user_id)

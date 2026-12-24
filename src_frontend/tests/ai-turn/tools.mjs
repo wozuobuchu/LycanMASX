@@ -39,7 +39,7 @@ test('serialized and online batches consume the same receipts before moving to t
     const calls=['end_speak','sheriff_candidacy','speak','append_note'].map((tool,index)=>({tool,index,id:'call_'+index,batchId:'reply',args:{}}));
     const offered=calls.map(c=>({action:c.tool}));
     const permissions={live:offered,passCompleted:false};
-    const start=startBatch('11',calls,offered,{privateSeq:'31',waitBasis:'31'});
+    const start=startBatch('11',calls,offered,{version:'31'});
     const run=(reload,cross)=>{
         let progress=start, receipt, next;
         const executed=[];

@@ -39,7 +39,7 @@ export function windowExpired(step: StepResult) {
 }
 
 export type ConfirmedAction = WireEvidence & {action:Action; args:Fields};
-type BatchEvidence = {version?:string; privateSeq:string; waitBasis:string; deadlineWake?:boolean; lateReply?:boolean};
+type BatchEvidence = {version?:string; lateReply?:boolean};
 export type PendingBatch = {
     completed:BatchStep[]; remaining:ToolCall[]; confirmed?:ConfirmedAction; evidence?:BatchEvidence; priorFailures?:number;
     window:string; offered:Action[]; phase:'ready'|'wire'; decisionKey?:[number,string];

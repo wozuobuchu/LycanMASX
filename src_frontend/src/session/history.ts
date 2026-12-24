@@ -1,5 +1,5 @@
 import { compareSeq, type Cursor, type Batch } from '../protocol/messages.ts';
-import { LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
+import { follows, LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
 
 export function mergeHistory(history:HistoryEntry[], items:HistoryEntry[], memberName:(id:unknown)=>string|undefined) {
     const streams = {public: new Map<string,HistoryEntry>(), private: new Map<string,HistoryEntry>()};
@@ -41,7 +41,8 @@ export function advanceCursor(cursor:Cursor | undefined, batch:Batch) {
         return batch.truncated ? 'gap' : undefined;
     }
     for (const event of batch.events) {
-        if (BigInt(event.seq) === BigInt.asUintN(64,BigInt(cursor[key])+1n)) cursor[key] = event.seq;
+        if (follows(event.seq,cursor[key])) cursor[key] = event.seq;
+        else if (compareSeq(event.seq,cursor[key]) > 0) return 'recover';
     }
     if (compareSeq(batch.water,cursor[key]) > 0) return 'recover';
 }

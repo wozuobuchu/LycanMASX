@@ -1,5 +1,5 @@
 import { compareSeq, type Board, type Fields } from '../../protocol/messages.ts';
-import type { HistoryEntry, Waters } from '../../protocol/history.ts';
+import { follows, type HistoryEntry, type Waters } from '../../protocol/history.ts';
 import { fields, anonymousGift, eventFields } from './visibility.ts';
 
 const RECENT_EVENTS = 16;
@@ -11,13 +11,13 @@ export type Memory = {source: HistoryEntry['stream']; event: Fields};
 /** Keep tracking windows across the omitted prefix so deaths and reveals retain their provenance. */
 export function visibleHistory(rows: HistoryEntry[], participants: Board['participants'], skip = {public:0,private:0}) {
     const remaining = {...skip};
-    let publicSeq: bigint | undefined;
+    let publicSeq: string | undefined;
     let observedWindow: unknown = null;
     const memory:Memory[] = [];
     for (const {stream,event} of rows) {
         if (stream === 'public') {
-            const seq = BigInt(event.seq);
-            if (publicSeq === undefined || BigInt.asUintN(64,publicSeq+1n) !== seq) observedWindow = null;
+            const seq = event.seq;
+            if (publicSeq === undefined || !follows(seq,publicSeq)) observedWindow = null;
             if (event.event === 'window_opened') observedWindow = event.window_id;
             publicSeq = seq;
         }

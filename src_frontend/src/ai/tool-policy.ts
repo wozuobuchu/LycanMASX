@@ -37,7 +37,7 @@ const policies = {
     pass:               {priority:3, executor:'game',   stopOnFailure:true,  allowAfterWindow:false, batchGroup:null,
         task:'放弃本窗剩余技能'},
     wait:               {priority:4, executor:'wait',   stopOnFailure:true,  allowAfterWindow:false, batchGroup:null,
-        task:'本批完成后等待新消息或新的行动机会。临近截止时优先完成待办。'},
+        task:'等待新消息或新的行动机会。倒计时不会唤醒你，可能一直等到超时。临近截止时优先完成待办。'},
     end_speak:          {priority:5, executor:'game',   stopOnFailure:true,  allowAfterWindow:false, batchGroup:null,
         task:'直接交棒。'},
 } as const satisfies Record<string,ToolPolicy>;

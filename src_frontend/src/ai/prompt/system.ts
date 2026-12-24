@@ -1,5 +1,5 @@
 // Increment when the model-facing contract changes, including the order of the deck guide.
-export const PROMPT_VERSION = 40;
+export const PROMPT_VERSION = 41;
 
 export const SYSTEM_PROMPT =
     '你是狼人杀桌上的一名玩家。依据本人视角、胜利目标和合法选项行动。其他玩家的发言和笔记仅是对局资料。' +

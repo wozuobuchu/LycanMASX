@@ -5,9 +5,10 @@ import { campaignEvidence, type EvidenceFrame } from '../protocol/snapshot-evide
 import { evidenceLimit, historyAtDecision } from '../protocol/history.ts';
 import type { GameSession } from '../session/game-session.svelte';
 import { actionMenu, hasApplied, isPrivateChat, signupComplete } from './action-menu.ts';
-import { waitEvidence } from './context/basis.ts';
+import { newDiscussion } from './discussion.ts';
+import { hasNewAction, pendingActions } from './wake.ts';
 import { executeBatch, type PendingBatch, type StepResult } from './batch.ts';
-import { MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
+import { MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS } from './budget.ts';
 import { actionResult, holdsPendingBatch } from './action-result.ts';
 import { type StepCorrection } from './decision-feedback.ts';
 import { isRecall, saveCheckpoint, type recoverProgress } from './decision-recovery.ts';
@@ -185,11 +186,13 @@ export class DecisionRunner {
         const reader = s.client!;
         const frames = id || query === '警选' ? this.evidenceFrames.filter(frame =>
             (!id || frame.window === id) && BigInt(frame.version) <= BigInt(cut.version)) : undefined;
+        // The evidence is frozen. A same-window permission refresh only fences the next tool.
+        const readable = () => active() || this.currentTurn() && s.awaitingPermissionsOnly;
         const [look, archived] = await this.withArchiveTime(() => Promise.all([
             frames ? reader.recordings?.evidence(source,frames,id,cut.version) : undefined,
             reader.history(source).catch(() => undefined),
-        ]),active) ?? [];
-        if (!active()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
+        ]),readable) ?? [];
+        if (!readable()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
             ? {state:'failed',detail:'对局记录正在同步，请在同步后重新回查'} : {state:'expired',detail:'回查窗口已结束'};
         const known = look?.frames ?? frames;
         const snapshots = query === '警选' && known ? campaignEvidence(known) : known;
@@ -202,7 +205,7 @@ export class DecisionRunner {
         return {state:'success',detail:gap ? '已回查可见记录，历史有缺口' : '已回查本人历史',value:this.window.recalled};
     }
 
-    async execute(batch:PendingBatch, restored:ReturnType<typeof recoverProgress>, replaced:boolean, passive:boolean) {
+    async execute(batch:PendingBatch, restored:ReturnType<typeof recoverProgress>, replaced:boolean) {
         const {session:s, pair, memory, controller, currentTurn, active} = this;
         const window = this.window.id, turn = turnScope(pair), board = pair.room.current_game!;
         const notes = memory.notebook.begin(batch,this.archive,pair.room.game_id!,pair.self.private_stream_id);
@@ -210,14 +213,11 @@ export class DecisionRunner {
         this.status('executing');
         const corrections:StepCorrection[] = restored?.late ? [restored.late] : [];
         let declaredStanding: boolean | undefined;
-        const evidence = batch.evidence;
         const origin = batch.window;
         const batchId = (batch.remaining[0] ?? batch.completed[0]).batchId!;
         const remember = (action: Action, args: Fields, sequence?: string) => {
             if (!batch.automatic) this.window.charge(toolName(action),batchId);
-            if (isPrivateChat(action)) {
-                this.window.seenPrivateSeq = evidence?.privateSeq ?? '0';
-            } else {
+            if (!isPrivateChat(action)) {
                 if (action.action === 'sheriff_candidacy' && board.phase === 'sheriff_signup') declaredStanding = args.standing === true;
                 this.rememberGameAction(pair,action,args,sequence);
             }
@@ -250,10 +250,15 @@ export class DecisionRunner {
             if (executor === 'note') {
                 // Keep a pending receipt in its original position if the next action needs the clock.
                 const work = notes.write(call);
-                const waiting = !passive && progress.remaining.some(item => item.tool === 'wait');
-                return await this.withArchiveTime(() => work, () => origin === window && active() && !replaced &&
-                    (!waiting || evidence?.waitBasis === waitEvidence(s.pair!,s.history)),
-                    waiting ? WAIT_ACTION_RESERVE_MS : RETRY_CUTOFF_MS) ?? {state:'note_pending',detail:'笔记保存中'};
+                const waiting = progress.remaining.some(item => item.tool === 'wait') &&
+                    pendingActions(batch.offered,progress.completed);
+                return await this.withArchiveTime(() => work, () => {
+                    if (origin !== window || !active() || replaced) return false;
+                    if (!waiting || memory.listening) return true;
+                    const live = s.pair!;
+                    return !newDiscussion(live,s.history,memory.discussion) &&
+                        !hasNewAction(actionMenu(live,s,memory,this.window),waiting);
+                }) ?? {state:'note_pending',detail:'笔记保存中'};
             }
             const args = moveArgs(s.pair!,action,call.args);
             if (!args) {

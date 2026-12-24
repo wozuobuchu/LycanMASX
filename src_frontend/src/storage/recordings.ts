@@ -2,7 +2,7 @@ import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type 
 import type { StepRef } from '../protocol/actions.ts';
 import { editNotebook, emptyNotebook, type NoteEdit, type Notebook } from './notebook.ts';
 import { mergeEvidence, type EvidenceFrame } from '../protocol/snapshot-evidence.ts';
-import { LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
+import { follows, LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
@@ -128,9 +128,8 @@ export class Recordings {
             const events = tx.objectStore('events');
             for (const event of batch.events) {
                 const eventKey = [...key, event.seq.padStart(20, '0')];
-                const next = ((BigInt(seq) + 1n) & UINT64_MAX).toString();
-                if (event.seq !== next && await result(events.getKey(eventKey)) !== undefined) continue;
-                if (event.seq !== next) {
+                if (!follows(event.seq,seq)) {
+                    if (await result(events.getKey(eventKey)) !== undefined) continue;
                     if (batch.event === 'sync_batch' && batch.truncated) gap = true;
                     else { needsSync = true; break; }
                 }
@@ -142,7 +141,7 @@ export class Recordings {
                 gap = true;
                 seq = batch.water;
             }
-            if (seq !== batch.water && !batch.events.length && batch.event === 'event_batch') needsSync = true;
+            if (batch.event === 'event_batch' && compareSeq(batch.water,seq) > 0) needsSync = true;
             waters.put({seq, gap, version: batch.version}, key);
             return {gap, needsSync};
         });

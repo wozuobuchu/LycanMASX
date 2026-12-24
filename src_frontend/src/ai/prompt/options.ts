@@ -24,7 +24,7 @@ export function wolfTactics({deck, rules}: Board['configuration']) {
     return tactics;
 }
 
-export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[], gap:boolean) {
+export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[], gap:boolean, packActed:boolean) {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
     const isWolf = hand.faction === 2;
@@ -51,7 +51,9 @@ export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[]
                 '即使你已自爆、翻牌或出局，遗言仍要帮狼队取胜。可以承认自己已公开的身份，队友身份、未公开的刀口、夜聊和分工仍须保密。' +
                 '可以用公开发言和票型为某席辩护、质疑或反踩，也可以诈唬。可以引用或质疑别人公开说过的话，别用狼队私下的信息替它作证。';
         if (isWolf && a.action === 'use_skill') {
-            if (a.skill === 'wolf_attack') task += '。结合队友实际发言和已投目标选择刀口。';
+            if (a.skill === 'wolf_attack') task += packActed
+                ? '。本次狼刀窗口已有队友在狼聊发言、投刀或明确弃刀。结合队友意见和票型，从合法候选中选择目标，在本次回复中投刀，不要调用 wait。可以同时发狼聊。'
+                : '。结合队友实际发言和已投目标选择刀口。';
             if (a.skill === 'self_destruct')
                 task = '默认保留普通自爆。首日还没人公开发言、也没有具体威胁时，旁听就选 wait，轮到自己就正常发言并交棒。' +
                     '刚写的笔记、自己的猜想和工具再次出现都不算新证据。若刚决定保留自爆且没有新证据，维持原决定。' +

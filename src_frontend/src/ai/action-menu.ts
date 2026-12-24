@@ -1,9 +1,10 @@
 import { actionKey, allowed, sequenceConsumed } from '../protocol/actions.ts';
-import { compareSeq, type Action, type Pair } from '../protocol/messages.ts';
+import type { Action, Pair } from '../protocol/messages.ts';
 import type { GameSession } from '../session/game-session.svelte';
 import type { BatchStep } from './batch.ts';
 import type { GameMemory, WindowState } from './seat-state.ts';
-import { toolPolicy } from './tool-policy.ts';
+import { isNote } from './tool-policy.ts';
+import { unreadChat } from './discussion.ts';
 import { actionsFor, toolName } from './action-adapter.ts';
 import { relevantChat } from './context/basis.ts';
 
@@ -31,14 +32,21 @@ export function signupComplete(pair: Pair, session: SeatView, state: WindowState
         pair.self.current_game!.submitted.some(row => row.action === 'sheriff_candidacy');
 }
 
+export function continuesDecision(memory:GameMemory, state:WindowState) {
+    const prior = memory.feedback;
+    const steps = prior?.window === state.id ? prior.steps : undefined;
+    const correction = prior?.corrections?.some(s => s.window === state.id && s.state === 'failed' && !isNote(s.tool));
+    // A reservation only relaxes the time budget. After wait it cannot initiate a follow-up.
+    return state.replacement || correction ||
+        !state.waitingFor && (state.followUpReserved || state.failures > 0 || steps?.some(s => s.state === 'failed'));
+}
+
 /** Select live actions before applying the quota for this batch. */
 export function actionMenu(pair: Pair, session: SeatView, memory: GameMemory, state: WindowState, batchId?: string): Action[] {
     // The handoff receipt can precede the snapshot which removes every old speaking option.
     if (state.speechEnded) return [];
-    const rows = session.history;
     const board = pair.room.current_game!;
     if (board.phase === 'sheriff_signup' && signupComplete(pair,session,state)) return [];
-    const received = rows.filter(row => relevantChat(pair,row.event));
     const available = actionsFor(pair);
     const passAwaitingBoard = state.passSequence !== undefined && !hasApplied(pair,state.passSequence);
     const skillPending = (a: Action) => {
@@ -56,20 +64,24 @@ export function actionMenu(pair: Pair, session: SeatView, memory: GameMemory, st
         if (a.action === 'pass' && skills.length && !pending.size) return false;
         return true;
     });
-    // A reserved follow-up can be rescheduled when the confirmed action changes the board.
-    const onlyChat = playable.every(isPrivateChat);
+    if (batchId) return playable;
     return playable.filter(a => {
-        if (!isPrivateChat(a) || batchId) return true;
-        const peers = received.filter(r => r.event.channel === a.channel && r.event.decision_id === a.decision_id);
-        const last = peers.at(-1);
-        if (last && (state.seenPrivateSeq === undefined ? last.live : compareSeq(last.event.seq,state.seenPrivateSeq)>0)) return true;
-        // A successful line in a mixed batch must not silence a correction on this same channel.
+        if (!isPrivateChat(a) || a.channel === 'faction' && board.night_step === 'wolves') return true;
         const tool = toolName(a);
         const failed = (step: BatchStep) => step.tool === tool && step.state === 'failed';
-        if (memory.feedback?.window === pair.room.window_id && memory.feedback?.steps?.some(failed) ||
-            memory.feedback?.corrections?.some(step => step.window === pair.room.window_id && failed(step))) return true;
-        const group = toolPolicy(tool).batchGroup;
-        if (onlyChat && !state.followUpReserved && !state.replacement && group && state.toolBatches[group]?.length) return false;
-        return !peers.some(r => !r.live) && (a.channel !== 'faction' || board.night_step === 'wolves');
+        const prior = memory.feedback;
+        if (prior?.window === state.id && prior.steps?.some(failed) ||
+            prior?.corrections?.some(step => step.window === pair.room.window_id && failed(step))) return true;
+        // Replayed chat is context. Only a new peer message can reopen a recovered conversation.
+        const peers = session.history.filter(({stream,event}) => stream === 'private' && event.channel === a.channel &&
+            event.decision_id === a.decision_id && relevantChat(pair,event));
+        if (peers.some(row => !row.live)) {
+            const previous = memory.discussion;
+            if (unreadChat(pair,peers,previous)) return true;
+            // A failed request or a lookup may need the original reply tool after its input was marked read.
+            return previous?.window === state.id && previous.offered.includes(tool) && continuesDecision(memory,state) &&
+                !prior?.steps?.some(step => step.tool === tool && step.state === 'success');
+        }
+        return a.channel !== 'faction' || peers.length > 0;
     });
 }

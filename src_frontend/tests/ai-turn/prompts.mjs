@@ -400,3 +400,33 @@ test('deck, native skills, skill instances and choices follow the enum without m
     assert.ok(!JSON.stringify(view).includes('enumId'));
     assert.deepEqual(p,original);
 });
+
+test('wolf attack guidance uses only the current pack discussion, even on a follow-up',async t=>{
+    const attack={action:'use_skill',skill:'wolf_attack',skill_instance_id:'7',candidates:[1,2,3],min_targets:1,max_targets:1};
+    const p=player([attack,{action:'game_chat',channel:'faction'}]);
+    Object.assign(p.room.current_game,{phase:'night_actions',night_step:'wolves'});
+    Object.assign(p.self.current_game,{faction:2,role:'werewolf',mutual_wolves:[3]});
+    p.self.chat.faction='write';
+    const peer={event:'chat',sender:'33',seat:3,window_id:'8',channel:'faction',seq:'1',text:'今晚先看一号。'};
+    const row=overrides=>({stream:'private',event:{...peer,...overrides}});
+    let wire;
+    const request=mockDecisionRequest(t,body=>wire=body);
+    const check=async (rows,votes,urgent)=>{
+        p.self.current_game.wolf_attack_votes=votes;
+        const view=await request(p,rows,false,'',{localActions:[{action:'wait'}]});
+        const tool=wire.tools.find(t=>t.function.name==='use_skill_7').function;
+        const task=view.options.find(a=>a.skill==='wolf_attack').task;
+        assert.ok(tool.description.includes(task));
+        assert.equal(/本次回复.*投刀.*不要.*wait/.test(task),urgent);
+        assert.ok(view.options.some(a=>a.tool==='wait'));
+    };
+    await check([],[],false);
+    await check([row({window_id:'7'}),row({sender:'22',seat:2,seq:'2'}),row({channel:'collaboration',seq:'3'})],[],false);
+    await check([row({})],[],true);
+    await check([], [{seat:3,target:1}],true);
+    await check([], [{seat:3,target:null}],true);
+    const history=[row({}),...Array.from({length:50},(_,i)=>row({sender:'22',seat:2,seq:String(i+2)}))];
+    await check(history,[],true);
+    p.self.actions.shift();
+    assert.doesNotMatch(JSON.stringify(inspect(p,history).options),/本次回复.*投刀/);
+});

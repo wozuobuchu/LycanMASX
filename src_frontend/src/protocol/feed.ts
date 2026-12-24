@@ -1,4 +1,5 @@
 import { compareSeq, GameError, isId, object, type Batch, type Fields, type Pair, type Private, type Room } from './messages.ts';
+import { RoomSync } from './sync.ts';
 
 export type RoomEventObserver = {
     snapshot(pair: Pair, opening: readonly Batch[], historical?: WeakSet<Batch>): void;
@@ -10,6 +11,7 @@ const groupFields = ['room_id', 'game_id', 'version', 'stream', 'water', 'privat
 
 /** One feed belongs to one authenticated membership on one connection. */
 export class RoomFeed {
+    readonly sync = new RoomSync();
     readonly roomId: string;
     readonly userId: string;
     pair: Pair | null = null;
@@ -28,6 +30,12 @@ export class RoomFeed {
         this.userId = userId;
     }
 
+    /** A frozen local read may continue while only the private half of this same window is missing. */
+    get pairingSameWindow() {
+        return !!this.half?.running && this.half.game_id === this.pair?.room.game_id &&
+            this.half.window_id === this.pair?.room.window_id && !this.sync.waiting && !this.sync.windowChanging;
+    }
+
     observeEvents(observer: RoomEventObserver) {
         // Subscribing on return to the table starts at its current water, even mid-deal.
         const alreadyReceived = new WeakSet(this.opening);
@@ -41,6 +49,11 @@ export class RoomFeed {
             for (const checkpoint of Object.values(this.ahead)) observer.batch(checkpoint);
         }
         return () => { this.observers.delete(subscription); };
+    }
+
+    accepts(batch: Batch) {
+        return this.pair?.room.game_id === batch.game_id && batch.room_id === this.roomId &&
+            (batch.stream === 'public' || this.pair.self.private_stream_id === batch.private_stream_id);
     }
 
     receiveBatch(batch: Batch) {
@@ -123,6 +136,8 @@ export class RoomFeed {
         if (message.event === 'room_snapshot') {
             if (!Array.isArray(message.members) || !object(message.configuration)) this.damaged();
             this.half = message as Room;
+            if (this.pair?.room.running) this.sync.expect(BigInt(message.version));
+            this.sync.announce(this.pair,message);
             return null;
         }
         if (message.user_id !== this.userId || !isId(message.private_stream_id) || !isId(message.private_seq)
@@ -148,6 +163,7 @@ export class RoomFeed {
             }
         }
         if (this.nextClock && this.nextClock.version <= version) this.nextClock = undefined;
+        this.sync.publish(this.pair);
         return this.pair;
     }
 
@@ -163,6 +179,7 @@ export class RoomFeed {
             typeof remaining_ms !== 'number' || !Number.isFinite(remaining_ms) || remaining_ms < 0) return;
         const pair = this.pair, revision = BigInt(version), deadline = performance.now() + remaining_ms;
         if (pair && (private_stream_id !== pair.self.private_stream_id || revision < BigInt(pair.room.version))) return;
+        this.sync.announce(pair,message);
         if (pair && game_id === pair.room.game_id && window_id === pair.room.window_id) {
             if (pair.room.remaining_ms !== null) this.setDeadline(revision,deadline);
         } else if (!this.nextClock || revision > this.nextClock.version) {

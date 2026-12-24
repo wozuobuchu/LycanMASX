@@ -186,7 +186,7 @@ test('late voters submit their ballot even when notes are ready or a notebook re
     await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
     await host.waitForFunction(()=>!!window.releaseNoteReceipt && !!window.releaseFallbackNote && Object.keys(window.heldBallots).length===2);
     await Promise.all([shorten(2),shorten(3),shorten(5)]);
-    // Crossing eight seconds must keep the original Worker and its full menu, including recall.
+    // Crossing ten seconds must keep the original Worker and its full menu, including recall.
     await host.waitForFunction(()=>{
         const now=performance.timeOrigin+performance.now();
         return window.ballotDeadlines[2]-now<=7200 && window.ballotDeadlines[5]-now<=4400;
@@ -210,7 +210,7 @@ test('late voters submit their ballot even when notes are ready or a notebook re
     assert.equal(views.get(5).length,2);
     for(const v of [views.get(2)[0],views.get(5)[1]]){
         assert.equal(v.noteStatus,'就绪');
-        assert.ok(v.clock.remainingMs>8000);
+        assert.ok(v.clock.remainingMs>10000);
         assert.deepEqual(v.options.map(a=>a.tool),v.private.seat===5?['vote','append_note','update_note','delete_note','recall']:['vote','append_note','recall']);
     }
     const failed=await waitForDecision(host,{window:voteWindow,seat:2,tool:'append_note',state:'failed'});
@@ -292,7 +292,7 @@ test('a voter retries with delivered history before a slow archive read can cons
     for(let i=0;i<100 && !votes().length;i++)await delay(40);
     assert.deepEqual(votes().map(a=>a.target),[0]);
     assert.equal(views.length,3);
-    assert.ok(views[2].clock.remainingMs>8000 && views[2].clock.remainingMs<=12000);
+    assert.ok(views[2].clock.remainingMs>10000 && views[2].clock.remainingMs<=12000);
     assert.ok(views[2].historyGap && raw(views[2]).length);
     await host.evaluate(()=>window.releaseHistory());
 });

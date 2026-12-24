@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {RETRY_CUTOFF_MS} from '../../src/ai/budget.ts';
 import {gameServer} from '../game-server.mjs';
 import {openReleaseBrowser} from '../release-browser.mjs';
 import {button} from '../room-browser.mjs';
@@ -116,7 +117,8 @@ for(const {timing,lateChange,pendingVote,onTime,slowDispatch} of [
     release.resolve();
     if(!lateChange){
         await host.waitForFunction(()=>!!window.releaseReplacement,undefined,{timeout:5000});
-        if(!onTime)await shorten(slowDispatch?10000:7000);
+        // Delay only the final grant, leaving the Worker two seconds to prepare it before cutoff.
+        if(!onTime)await shorten(slowDispatch?RETRY_CUTOFF_MS+2000:9000);
         await host.evaluate(()=>window.releaseReplacement());
         if(slowDispatch){
             await host.waitForFunction(()=>window.releaseLateDispatch && performance.timeOrigin+performance.now()>=window.dispatchBy);
@@ -130,7 +132,7 @@ for(const {timing,lateChange,pendingVote,onTime,slowDispatch} of [
     if(onTime){
         for(let i=0;i<100 && !votes().length;i++)await delay(40);
         assert.deepEqual(votes().map(a=>a.target),[0]);
-        assert.ok(!prompts[1].public.vote.candidates.includes(2) && prompts[1].clock.remainingMs>8000);
+        assert.ok(!prompts[1].public.vote.candidates.includes(2) && prompts[1].clock.remainingMs>10000);
         const recorded=await waitForDecision(host,{window:windowId,seat:3,tool:'vote',state:'success'});
         assert.equal(recorded.requestPurpose,'replacement');
         assert.equal(prompts[1].noteStatus,'保存中');
@@ -149,7 +151,7 @@ for(const {timing,lateChange,pendingVote,onTime,slowDispatch} of [
     assert.ok(prompts[0].public.vote.candidates.includes(2));
 });
 
-for(const purpose of ['first','reserved']) test('a voter retains its '+purpose+' unpaid request when candidates change in the final eight seconds',{timeout:60000},async t=>{
+for(const purpose of ['first','reserved']) test('a voter retains its '+purpose+' unpaid request when candidates change in the final ten seconds',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     let windowId, socket, shorten=false;
@@ -209,7 +211,7 @@ for(const purpose of ['first','reserved']) test('a voter retains its '+purpose+'
     }
 });
 
-test('a slow notebook crossing eight seconds preserves the vote reserved when the answer arrived',{timeout:60000},async t=>{
+test('a slow notebook crossing ten seconds preserves the vote reserved when the answer arrived',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
     const prompts=[];
@@ -244,7 +246,7 @@ test('a slow notebook crossing eight seconds preserves the vote reserved when th
     for(let i=0;i<100 && !votes().length;i++)await delay(40);
     assert.deepEqual(votes().map(a=>a.target),[0]);
     assert.equal(prompts.length,2);
-    assert.ok(prompts[0].clock.remainingMs>8000 && prompts[1].clock.remainingMs<=7000);
+    assert.ok(prompts[0].clock.remainingMs>10000 && prompts[1].clock.remainingMs<=7000);
     assert.equal(prompts[1].noteStatus,'保存中');
     const entry=await waitForDecision(host,{window:windowId,seat:3,tool:'vote',state:'success'});
     assert.equal(entry.requestPurpose,'reserved');
