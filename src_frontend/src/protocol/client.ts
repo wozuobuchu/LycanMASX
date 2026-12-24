@@ -34,7 +34,7 @@ export class GameClient {
     recordings: Recordings | null = null;
     recoveringRoom = false;
     recordingGap = false;
-    notice = '';
+    recoveryError?: GameError;
     private writes: Promise<unknown> = Promise.resolve();
     private repair?: object;
     private repairQueued = false;
@@ -77,7 +77,7 @@ export class GameClient {
 
     async connect(login: string | Registration | Credentials, progress?: Progress) {
         this.disconnect();
-        this.notice = '';
+        this.recoveryError = undefined;
         const form = typeof login === 'string' ? {display_name:login} : login;
         const registering = !('user_id' in form);
         if (registering && (bytes(form.display_name) < 1 || bytes(form.display_name) > 16)) throw new GameError('invalid_name');
@@ -135,6 +135,7 @@ export class GameClient {
         this.expectedBoardVersion = 0n;
         this.announcedWindow = undefined;
         this.recordingGap = false;
+        this.recoveryError = undefined;
         this.feed = room !== null && this.credentials ? new RoomFeed(room, this.credentials.user_id) : null;
         this.recordings = this.feed && this.credentials
             ? new Recordings(this.endpoint, this.credentials.recordingKey, this.credentials.user_id, this.feed.roomId) : null;
@@ -283,7 +284,7 @@ export class GameClient {
                     if (sameScope()) this.waitingForSync = false;
                 }, this.settings.retries);
             } else await this.request('room_snapshot');
-            if (sameScope()) this.notice = '';
+            if (sameScope()) this.recoveryError = undefined;
         } catch (error) {
             // A failed replay must not strand the seat on the preceding window's permissions.
             if (sameScope() && this.replay && feed.pair && (this.announcedWindow || BigInt(feed.pair.room.version) < this.expectedBoardVersion)) {
@@ -291,7 +292,7 @@ export class GameClient {
             }
             if (sameScope()) {
                 this.waitingForSync = false;
-                this.notice = error instanceof Error ? error.message : 'recovery_failed';
+                this.recoveryError = error instanceof GameError ? error : new GameError('recovery_failed');
             }
         } finally {
             if (this.repair === token) {
@@ -346,7 +347,7 @@ export class GameClient {
                     if (newScope) {
                         this.recordingGap = this.hasWriteFailure(this.scope(pair.room.game_id, pair.self.private_stream_id))
                             || this.hasWriteFailure(this.scope(pair.room.game_id, ''));
-                        this.notice = '';
+                        this.recoveryError = undefined;
                     }
                     if (!previous || pair.room.window_id !== previous.room.window_id || pair.room.game_id !== previous.room.game_id
                         || pair.room.running !== previous.room.running || pair.self.private_stream_id !== previous.self.private_stream_id

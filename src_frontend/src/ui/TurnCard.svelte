@@ -4,17 +4,17 @@
     import { actionKey } from '../protocol/actions';
     import { choices, seatList, skillName, sourceName } from './game-labels';
     import { TableTurn } from './table-turn.svelte';
-    import type { Session } from './session.svelte';
+    import type { HumanSession } from './session.svelte';
     import ActionReceipt from './ActionReceipt.svelte';
     import GameGlyph from './GameGlyph.svelte';
-    let {turn,session,expired,openChat}:{turn:TableTurn;session:Session;expired:boolean;openChat:()=>void}=$props();
+    let {turn,session,expired,openChat}:{turn:TableTurn;session:HumanSession;expired:boolean;openChat:()=>void}=$props();
     const a=$derived(turn.active), skip=$derived(turn.skip), args=$derived(turn.accept);
     const signup=$derived(a?.action==='sheriff_candidacy' && a.standing?.includes(true));
-    const standing=$derived(signup ? session.pair?.self.current_game?.submitted.find(row=>row.action==='sheriff_candidacy')?.standing : undefined);
+    const standing=$derived(signup ? session.game.pair?.self.current_game?.submitted.find(row=>row.action==='sheriff_candidacy')?.standing : undefined);
     const status=$derived(session.turnFeedback);
     const busy=$derived(!!status && ['queued','sending','checking'].includes(status.state) &&
         ((!!a && status.key===actionKey(a)) || (!!skip && status.key===actionKey(skip.action))));
-    const blocked=$derived(expired || !session.online || busy);
+    const blocked=$derived(expired || !session.game.online || busy);
     const confirmLabel=$derived(a?.action === 'end_speech' ? '前往发言' : a?.action === 'vote' ? '确认投票' :
         a?.action === 'decision' ? '确认答复' : signup ? '上警' : a?.action === 'sheriff_candidacy' ? '退水' : '确认使用');
     let sendingSide=$state<'skip'|'accept'>();
@@ -54,12 +54,12 @@
     });
     function decline() {
         if (!skip || blocked || standing===false || !turn.valid(skip.action,skip.args)) return;
-        sendingSide='skip'; void session.act(skip.action,skip.args);
+        sendingSide='skip'; void session.game.act(skip.action,skip.args);
     }
     function accept() {
         if (!a || blocked || standing===true) return;
         if (a.action === 'end_speech') return openChat();
-        if (args && turn.valid(a,args)) {sendingSide='accept'; void session.act(a,args);}
+        if (args && turn.valid(a,args)) {sendingSide='accept'; void session.game.act(a,args);}
     }
 </script>
 {#if a}
@@ -81,7 +81,7 @@
     {#key actionKey(a)}
     <div class="turn-description" bind:this={description}>
     {#if status}
-        <ActionReceipt {session} label={busy && a.action==='sheriff_candidacy' && sendingSide ? (sendingSide==='skip' ? '不上警' : confirmLabel) : undefined}/>
+        <ActionReceipt session={session.game} label={busy && a.action==='sheriff_candidacy' && sendingSide ? (sendingSide==='skip' ? '不上警' : confirmLabel) : undefined}/>
     {/if}
     {#if !busy}
         {#if a.action === 'end_speech'}<p>在公开聊天中发言，讲完后点「结束发言」。</p>
@@ -106,13 +106,13 @@
     <div class={['turn-controls', { signup }]}>
         {#if a.action!=='sheriff_candidacy' || signup}
             <button data-skip aria-pressed={signup ? standing===false : undefined}
-                disabled={blocked || standing===false || !skip || !turn.valid(skip.action,skip.args) || !!session.sending[actionKey(skip.action)]}
+                disabled={blocked || standing===false || !skip || !turn.valid(skip.action,skip.args) || !!session.game.sending[actionKey(skip.action)]}
                 aria-busy={busy && sendingSide==='skip'} onclick={decline}>
                 <GameGlyph name={standing===false ? 'confirm' : 'skip'}/>{skip?.label ?? '跳过'}
             </button>
         {/if}
         <button class="accept" data-accept aria-pressed={signup ? standing===true : undefined}
-            disabled={blocked || standing===true || (a.action!=='end_speech' && (!args || !turn.valid(a,args))) || !!session.sending[actionKey(a)]}
+            disabled={blocked || standing===true || (a.action!=='end_speech' && (!args || !turn.valid(a,args))) || !!session.game.sending[actionKey(a)]}
             aria-busy={busy && sendingSide==='accept'} onclick={accept}>
             <GameGlyph name={signup && standing!==true ? 'signup' : 'confirm'}/>{confirmLabel}
         </button>

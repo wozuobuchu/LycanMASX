@@ -1,21 +1,23 @@
 import { untrack } from 'svelte';
-import { Session } from '../ui/session.svelte';
+import { GameSession } from '../session/game-session.svelte';
 import { actionKey, sameStep } from '../protocol/actions.ts';
 import { storedIdentity } from '../protocol/servers.ts';
 import { localId, type Action, type Pair } from '../protocol/messages.ts';
 import { providers } from './providers.ts';
 import { modelConfig, type Profile } from './profiles.ts';
-import type { Recordings } from '../storage/recordings.ts';
+import { appendEvidence, snapshotEvidence, type EvidenceFrame, type Recordings } from '../storage/recordings.ts';
 import { refundBatch } from '../storage/batches.ts';
 import { actionMenu, isPrivateChat, onlyFinishingActions, sameOptions, signupComplete, waitEvidence } from './action-menu.ts';
-import { batchOutcome, startBatch, stopsBatch, windowExpired, type BatchStep, type PendingBatch } from './batch.ts';
+import { holdsPendingBatch } from './action-result.ts';
+import { batchExpired, batchOutcome, startBatch, stopsBatch, windowExpired, type BatchStep, type PendingBatch } from './batch.ts';
 import { isNote, toolPolicy } from './tool-policy.ts';
-import { actionsFor, automaticMove, toolName, turnScope } from './turn.ts';
+import { actionsFor, toolName, turnScope } from './action-adapter.ts';
+import { automaticMove } from './automatic-move.ts';
 import { canDispatch, dispatchMargin, exhausted, MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
 import { refreshMoveDeadlines } from './scheduler.ts';
 import { listeningDelay, observeListening } from './listening.ts';
-import { GameMemory, WindowState } from './seat-state.ts';
-import { afterRound, correctDecision, holdsPendingBatch, mergeFeedback, noteFeedback, roundOutcome,
+import { GameMemory, WindowState, type SeatActivity } from './seat-state.ts';
+import { afterRound, correctDecision, mergeFeedback, noteFeedback, roundOutcome,
     type DecisionEntry, type Feedback, type Receipts, type StepCorrection } from './decision-feedback.ts';
 import { ownsSavedWrite, readCheckpoint, readFeedback, recoverProgress, restoreMemory, restoreWindow, saveCheckpoint, saveFeedback } from './decision-recovery.ts';
 import { DecisionRunner, reconcileWrite } from './decision-runner.ts';
@@ -27,6 +29,12 @@ function choseWait(steps: BatchStep[]) {
         !steps.some(step => stopsBatch(step));
 }
 
+function recordedEntry(entry:DecisionEntry) {
+    if (!entry.steps) return entry;
+    const steps = entry.steps.map(({expiry,invalidated,invalid,...step}) => step);
+    return {...entry,steps,expired:batchExpired(entry.steps)};
+}
+
 type RecordingOptions = {
     corrections?:StepCorrection[];
     automaticLabel?:string;
@@ -35,12 +43,13 @@ type RecordingOptions = {
 };
 
 export class HostedSeat {
-    readonly session: Session;
+    readonly session: GameSession;
     profile: Profile;
     blocked = $state<'room'|'model'|null>(null);
     busy = $state(false);
-    status = $state('待机');
+    activity = $state.raw<SeatActivity>({phase:'idle'});
     calls = $state(0);
+    private evidenceFrames:EvidenceFrame[] = [];
     private targetRoom: string | null = null;
     private scope = '';
     private runner?: DecisionRunner;
@@ -48,21 +57,32 @@ export class HostedSeat {
     private window = new WindowState('');
     private waitTimer?: ReturnType<typeof setTimeout>;
     private configurationFailures = 0;
-    private modelError = '';
+    private modelError?:{detail:string};
     private disposeEffect: () => void;
 
-    constructor(profile: Profile, onLeft: () => void) {
+    constructor(profile: Profile, onLeft: (issue?:Error) => void) {
         this.profile = $state.raw(profile);
-        try { this.modelError = sessionStorage.getItem('lycan:model-error:'+profile.id) ?? ''; } catch { /* Storage is optional. */ }
+        try {
+            const detail = sessionStorage.getItem('lycan:model-error:'+profile.id);
+            if (detail !== null) this.modelError = {detail}; // Key presence disables the model, even for an empty message.
+        } catch { /* Storage is optional. */ }
         if (this.modelError) this.blocked = 'model';
-        this.session = new Session(() => {}, profile.id);
+        this.session = new GameSession({
+            // Receive every paired snapshot synchronously. A single reactive flush can span multiple changes.
+            snapshot:(pair,_,changedScope) => {
+                if (changedScope) this.evidenceFrames = [];
+                appendEvidence(this.evidenceFrames,snapshotEvidence(pair));
+            },
+            reset:() => { this.evidenceFrames = []; },
+        }, profile.id);
         this.disposeEffect = $effect.root(() => {
             let entered = false;
             $effect(() => {
                 const s = this.session;
-                if (s.bound !== null) entered = true;
-                // A disconnect also clears bound. Only an online, confirmed lobby ends the seat.
-                else if (entered && s.online && !s.pendingRoom && !this.busy) untrack(onLeft);
+                if (s.bound !== null || s.management.joining) entered = true;
+                // A temporary disconnect also clears bound. Wait for the lobby or definitive loss of the identity.
+                else if (entered && !this.busy && !s.pendingRoom && (s.online || s.identityExpired))
+                    untrack(() => onLeft(s.identityExpired ? s.issue : undefined));
             });
             $effect(() => {
                 // Only input changes reschedule the seat; status rendering is independent.
@@ -72,11 +92,20 @@ export class HostedSeat {
             });
         });
     }
+    get managing() { return this.busy || this.session.connecting || this.session.retryScheduled; }
+
     async join(endpoint: string, room: string, current: () => boolean) {
         await this.manage(async () => {
             const profile = this.profile;
             const s = this.session;
-            if (s.online && s.endpoint !== endpoint) throw new Error('请先退出原服务器的房间');
+            if ((s.online || s.management.joining) && s.endpoint !== endpoint) throw new Error('请先退出原服务器的房间');
+            // A manual retry after the reconnect budget runs out can only verify the outstanding join.
+            if (s.management.joining) {
+                await s.login(endpoint,undefined,true);
+                if (!s.online) throw s.issue ?? new Error('登录失败');
+                if (s.bound !== null && s.bound !== this.targetRoom) this.blockWrongRoom();
+                return;
+            }
             this.targetRoom = room;
             if (!s.online) {
                 const existing = storedIdentity(endpoint, profile.id);
@@ -84,10 +113,10 @@ export class HostedSeat {
                     avatar:providers[profile.provider].avatar};
                 await s.login(endpoint, existing ? undefined : register);
                 if (s.online && s.bound === null && existing && s.displayName !== profile.nickname) {
-                    if (!await s.op('logout')) throw new Error(s.notice || '旧身份注销结果未确认');
+                    if (!await s.op('logout')) throw s.issue ?? new Error('旧身份注销结果未确认');
                     await s.login(endpoint,register);
                 }
-                if (!s.online) throw new Error(s.notice || '登录失败');
+                if (!s.online) throw s.issue ?? new Error('登录失败');
             }
             if (s.bound !== null && s.bound !== room) {
                 this.blockWrongRoom();
@@ -102,8 +131,8 @@ export class HostedSeat {
                 if (!current()) throw new Error('已离开原房间');
                 await s.join(room,current);
             }
-            if (s.bound !== room) throw new Error(s.notice || s.managementStatus || '入房结果未确认');
-            this.status = '已入房';
+            if (s.bound !== room) throw s.issue ?? new Error('入房结果未确认');
+            this.activity = {phase:'joined'};
         });
     }
     async manage(work: () => Promise<void>) {
@@ -122,27 +151,27 @@ export class HostedSeat {
         clearTimeout(this.waitTimer);
         this.runner?.cancel();
         if (!this.runner?.executing) this.runner = undefined;
-        if (['思考','排队','等待对局记录同步'].includes(this.status)) this.status = '待机';
+        if (['thinking','queued','syncing'].includes(this.activity.phase)) this.activity = {phase:'idle'};
     }
     private blockWrongRoom() {
         this.blocked = 'room';
         this.cancel();
-        this.status = '恢复到其他房间，等待核对';
+        this.activity = {phase:'wrong_room'};
     }
     retry(endpoint: string, room: string | null) {
         const s = this.session;
         if (!this.blocked || !s.online || !s.pair || room === null || s.bound !== room || s.endpoint !== endpoint) return;
         this.targetRoom = room;
         this.configurationFailures = 0;
-        this.status = '待机';
+        this.activity = {phase:'idle'};
         if (this.blocked === 'model') {
-            this.modelError = '';
+            this.modelError = undefined;
             try { sessionStorage.removeItem('lycan:model-error:'+this.profile.id); } catch { /* Use the in-memory setting. */ }
             this.window.history.rounds.clear();
             this.window.history.base = 0;
             this.saveBudget();
         }
-        this.window.skipStatus = '';
+        this.window.skipStatus = undefined;
         this.blocked = this.modelError ? 'model' : null;
     }
     private async loadNotes(archive: Recordings | null | undefined, game:string, stream:string, memory:GameMemory) {
@@ -174,7 +203,7 @@ export class HostedSeat {
         const onError = () => { if (this.memory === memory) this.session.gap = true; };
         const key: [number,string] = batch?.decisionKey ?? [Date.now(),localId()];
         // Local writes and server receipts can finish in either order. Both revise this same entry.
-        const persist = () => { void archive?.decision(game,stream,entry,key).catch(onError); };
+        const persist = () => { void archive?.decision(game,stream,recordedEntry(entry),key).catch(onError); };
         persist();
         const correct = async (late:StepCorrection) => {
             const receipt = await late.receipt;
@@ -186,9 +215,10 @@ export class HostedSeat {
             const {decision,feedback,resolved,steps} = result;
             entry = decision;
             if (batch && notes) batch.completed = steps;
-            if (sameWindow && feedback.detail && feedback.detail !== prior.detail) {
-                if (this.window.skipStatus === prior.detail) this.window.skipStatus = feedback.detail;
-                if (this.status === prior.detail) this.status = feedback.detail;
+            if (sameWindow && entry.kind === 'automatic' && sameStep(this.window.skipStatus?.step,late.step)) {
+                const updated = {...this.window.skipStatus!,detail:entry.reason+'，'+entry.outcome};
+                if (this.activity === this.window.skipStatus) this.activity = updated;
+                this.window.skipStatus = updated;
             }
             this.setFeedback(memory,feedback,feedback.corrections);
             if (sameWindow) {
@@ -248,7 +278,7 @@ export class HostedSeat {
             return false;
         }));
         if (!move && next < (s.deadline ?? 0)) this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(next-now));
-        if (!move && this.window.skipStatus) { this.status = this.window.skipStatus; return; }
+        if (!move && this.window.skipStatus) { this.activity = this.window.skipStatus; return; }
         if (!move) {
             const detail = menu.length ? '本席保持沉默' : '本席无待办';
             this.recordAutomatic(pair,reason,detail,[]);
@@ -269,8 +299,11 @@ export class HostedSeat {
         const modelBeforeAutomatic = prior?.window === window ?
             prior.automatic ? prior.modelBeforeAutomatic : {window,steps:prior.steps,detail:prior.detail} : undefined;
         if (window === currentWindow) {
-            this.status = this.window.skipStatus = reason+'，'+outcome;
-            this.setFeedback(memory,{window,automatic:true,detail:this.status,steps:steps.length ? steps : undefined,modelBeforeAutomatic});
+            const first = steps[0];
+            const detail = reason+'，'+outcome;
+            this.activity = this.window.skipStatus = {phase:'result',detail,
+                step:first?.batchId ? {batchId:first.batchId,index:first.index} : undefined};
+            this.setFeedback(memory,{window,automatic:true,detail,steps:steps.length ? steps : undefined,modelBeforeAutomatic});
         } else this.setBatchFeedback(memory,{window,steps,automatic:true,detail:reason+'，'+outcome,modelBeforeAutomatic},currentWindow);
         void this.recordDecision(this.session.client?.recordings,memory,pair,{
             kind:'automatic',seat:pair.self.current_game!.seat,version,window,reason,outcome,steps,
@@ -375,12 +408,14 @@ export class HostedSeat {
         if (s.queue?.takeReopenedAction(pair)) replace();
         const permit = requestBudget();
         if (!restored && this.window.expired) return;
-        const skipReason = this.blocked === 'model' ? '模型停用（'+this.modelError+'）' :
-            this.window.finishAutomatically === 'wait' ? '临近截止且无新消息，再次选择等待' :
-            this.window.finishAutomatically === 'notes' ? '最后 8 秒仅收到笔记' : exhausted(permit);
-        if (!restored && skipReason) {
+        const limit = exhausted(permit);
+        if (!restored && (this.blocked === 'model' || this.window.finishAutomatically || limit)) {
             clearTimeout(this.waitTimer);
-            if (performance.now() < s.deadline) void this.skipRemaining(pair,skipReason);
+            const reason = this.blocked === 'model' ? '模型停用（'+this.modelError?.detail+'）' :
+                this.window.finishAutomatically === 'wait' ? '临近截止且无新消息，再次选择等待' :
+                this.window.finishAutomatically === 'notes' ? '最后 8 秒仅收到笔记' :
+                limit === 'failures' ? '连续失败 '+permit.failures+' 轮' : '已用完本窗 '+MAX_WINDOW_REQUESTS+' 次调用';
+            if (performance.now() < s.deadline) void this.skipRemaining(pair,reason);
             return;
         }
         clearTimeout(this.waitTimer);
@@ -392,7 +427,7 @@ export class HostedSeat {
             return;
         }
         if (!restored && !menu.length) {
-            this.status = '待机';
+            this.activity = {phase:'idle'};
             return;
         }
         const passive = (board.speaker != null && board.speaker !== pair.self.current_game.seat) ||
@@ -410,7 +445,7 @@ export class HostedSeat {
         const newRejection = this.memory.feedback?.corrections?.some(step => step.window === window && step.state === 'failed' && !isNote(step.tool));
         const prior = memory.feedback;
         const lastSteps = prior?.window === window ? prior.steps ?? [] : [];
-        const waited = !prior?.detail && choseWait(lastSteps);
+        const waited = !prior?.requestFailed && !prior?.automatic && choseWait(lastSteps);
         // A partial failure can need a correction without increasing the failure streak.
         const retry = !waited && (this.window.failures > 0 || lastSteps.some(step => step.state === 'failed'));
         // A discarded answer still needs a decision on the current options, even without another public line.
@@ -423,17 +458,17 @@ export class HostedSeat {
         if (!restored) {
             if (listening && !continuation) {
                 if (cooldown !== 0) {
-                    this.status = '等待新事件';
+                    this.activity = {phase:'waiting'};
                     if (cooldown !== undefined && canDispatch(permit,deadline()-performance.now()-cooldown))
                         this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(cooldown));
                     return;
                 }
             }
             if (!listening && this.window.waitBasis && this.window.waitBasis === waitEvidence(pair,rows) && !newRejection) {
-                if (passive) { this.status = '等待新事件'; return; }
+                if (passive) { this.activity = {phase:'waiting'}; return; }
                 const delay = deadline() - performance.now() - WAIT_ACTION_RESERVE_MS;
                 if (delay > 0) {
-                    this.status = '等待新事件';
+                    this.activity = {phase:'waiting'};
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
                     return;
                 }
@@ -442,28 +477,31 @@ export class HostedSeat {
             if (!memory.notebook.busy && memory.notebook.loading) {
                 const delay = deadline() - performance.now() - dispatchReserve;
                 if (delay > 0) {
-                    this.status = '等待读取笔记';
+                    this.activity = {phase:'loading_notes'};
                     this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(delay));
                     return;
                 }
             }
         }
         this.window.waitBasis = '';
-        const runner = this.runner = new DecisionRunner(s,memory,this.window,pair,
-            () => !this.blocked || !!restored?.batch.automatic, text => { this.status = text; });
+        const runner = this.runner = new DecisionRunner(s,memory,this.window,pair,this.evidenceFrames,
+            () => !this.blocked || !!restored?.batch.automatic, phase => { this.activity = {phase}; });
         void this.decide(runner,restored,{config:modelConfig(this.profile),menu,permit,passive,deadlineWake,
             cooldown,dispatchReserve,count:delta => { this.calls += delta; }}).catch(() => {
             if (!runner.controller.signal.aborted) {
                 this.window.pendingBatch = undefined;
-                this.status = '无法处理本席决策';
-                this.setFeedback(memory,{window,detail:this.status});
+                const detail = '无法处理本席决策';
+                this.activity = {phase:'result',detail};
+                this.setFeedback(memory,{window,requestFailed:true,detail});
                 if (runner.currentTurn()) { this.window.history.rounds.set(localId(),'failed'); this.saveBudget(); }
             }
         }).finally(() => {
             if (this.runner === runner) {
                 this.runner = undefined;
-                if (this.status === '排队' || this.status === '思考')
-                    this.status = (this.memory.feedback?.window === window ? this.memory.feedback.detail : undefined) ?? '待机';
+                if (this.activity.phase === 'queued' || this.activity.phase === 'thinking') {
+                    const detail = this.memory.feedback?.window === window ? this.memory.feedback.detail : undefined;
+                    this.activity = detail === undefined ? {phase:'idle'} : {phase:'result',detail};
+                }
                 if (s.online) this.update(s.pair);
             }
         });
@@ -476,22 +514,22 @@ export class HostedSeat {
         if (decision?.error) {
             const {entry,error:result} = decision;
             const {batchId,input} = entry;
-            const record = (outcome: string) => this.recordDecision(archive,memory,pair,{...entry,outcome});
+            const record = (outcome:string, expired=false) => this.recordDecision(archive,memory,pair,{...entry,outcome,expired});
             if (!currentTurn()) {
                 const detail = result.detail;
                 if (this.runner === runner && !runner.controller.signal.aborted) {
-                    this.status = detail;
-                    this.setFeedback(memory,{window,detail});
+                    this.activity = {phase:'result',detail};
+                    this.setFeedback(memory,{window,requestFailed:true,detail});
                 }
-                void record(input === null ? detail : '已过期'); return;
+                void record(input === null ? detail : '已过期',input !== null); return;
             }
-            this.setFeedback(memory,{window,detail:result.detail});
-            this.status = result.detail;
+            this.setFeedback(memory,{window,requestFailed:true,detail:result.detail});
+            this.activity = {phase:'result',detail:result.detail};
             this.window.history.rounds.set(batchId,'failed');
             this.saveBudget(false);
             this.configurationFailures = result.status === 400 || result.status === 422 ? this.configurationFailures+1 : 0;
             if ((decision.beforeDispatch && result.reason !== 'timeout') || this.configurationFailures >= 2 || [401,402,403,404].includes(result.status ?? 0)) {
-                this.modelError = result.detail;
+                this.modelError = {detail:result.detail};
                 try { sessionStorage.setItem('lycan:model-error:'+this.profile.id,result.detail); } catch { /* Keep the in-memory fault. */ }
                 this.blocked = 'model';
             }
@@ -541,7 +579,7 @@ export class HostedSeat {
                 this.saveBudget(false);
             } else if (roundOutcome(steps) !== 'failed') this.saveBudget(true);
         }
-        this.status = outcome;
+        this.activity = {phase:'result',detail:outcome};
         const entry = decision?.entry ?? {kind:'restored',seat:pair.self.current_game!.seat,version:evidence?.version,window:origin};
         this.recordDecision(archive,memory,pair,{...entry,outcome,steps,priorFailures:batch.priorFailures,
             failures:afterRound(batch.priorFailures ?? 0,roundOutcome(steps))},{corrections,batch:pending?.batch ?? batch,notes:pending?.work});

@@ -1,18 +1,20 @@
 import { actionKey, canInterruptSpeech, type StepRef } from '../protocol/actions.ts';
 import { compareSeq, type Action, type Fields, type Pair } from '../protocol/messages.ts';
-import { campaignEvidence, RecordingTimeout } from '../storage/recordings.ts';
-import type { Session } from '../ui/session.svelte';
+import { campaignEvidence, RecordingTimeout, type EvidenceFrame } from '../storage/recordings.ts';
+import type { GameSession } from '../session/game-session.svelte';
 import { actionMenu, hasApplied, isPrivateChat, signupComplete, waitEvidence } from './action-menu.ts';
 import { executeBatch, type PendingBatch, type StepResult } from './batch.ts';
 import { MAX_WINDOW_REQUESTS, RETRY_CUTOFF_MS, WAIT_ACTION_RESERVE_MS } from './budget.ts';
-import { holdsPendingBatch, interruptedStep, type StepCorrection } from './decision-feedback.ts';
+import { actionResult, holdsPendingBatch } from './action-result.ts';
+import { type StepCorrection } from './decision-feedback.ts';
 import { isRecall, saveCheckpoint, type recoverProgress } from './decision-recovery.ts';
 import type { ToolCall } from './providers.ts';
-import type { GameMemory, WindowState } from './seat-state.ts';
+import type { GameMemory, WindowState, RunnerPhase } from './seat-state.ts';
 import { toolPolicy } from './tool-policy.ts';
-import { actionsFor, evidenceWaters, historyAtDecision, moveArgs, recallPage, toolName, turnScope } from './turn.ts';
+import { actionsFor, moveArgs, toolName, turnScope } from './action-adapter.ts';
+import { evidenceWaters, historyAtDecision, recallPage } from './turn.ts';
 
-export function reconcileWrite(session:Session, state:WindowState, pair:Pair) {
+export function reconcileWrite(session:GameSession, state:WindowState, pair:Pair) {
     const batch = state.pendingBatch;
     const canHandOff = state.attempts >= MAX_WINDOW_REQUESTS && batch &&
         batch.remaining[0]?.tool === 'speak' && (session.queue?.pendingState === 'unknown' ||
@@ -23,24 +25,26 @@ export function reconcileWrite(session:Session, state:WindowState, pair:Pair) {
 /** One seat owns at most one live runner. A new window may cancel inference but cannot race a wire submission. */
 export class DecisionRunner {
     readonly controller = new AbortController();
-    readonly session:Session;
+    readonly session:GameSession;
     readonly memory:GameMemory;
     readonly window:WindowState;
     readonly pair:Pair;
     readonly offered:Action[];
     readonly currentTurn:() => boolean;
-    readonly status:(text:string) => void;
+    readonly status:(phase:RunnerPhase) => void;
     readonly archive;
+    readonly evidenceFrames:EvidenceFrame[];
     requestStarted = false;
     executing = false;
     private changed?: () => void;
 
-    constructor(session:Session, memory:GameMemory, state:WindowState, pair:Pair,
-        enabled:() => boolean, status:(text:string) => void) {
+    constructor(session:GameSession, memory:GameMemory, state:WindowState, pair:Pair, evidenceFrames:EvidenceFrame[],
+        enabled:() => boolean, status:(phase:RunnerPhase) => void) {
         this.session = session;
         this.memory = memory;
         this.window = state;
         this.pair = pair;
+        this.evidenceFrames = evidenceFrames;
         this.offered = actionsFor(pair);
         this.archive = session.client!.recordings;
         this.status = status;
@@ -62,7 +66,7 @@ export class DecisionRunner {
 
     async waitForReplay() {
         while (this.currentTurn() && this.session.historyPending) {
-            this.status('等待对局记录同步');
+            this.status('syncing');
             await this.waitForChange(this.deadline());
         }
     }
@@ -119,17 +123,17 @@ export class DecisionRunner {
             await this.waitForChange();
         }
         const receipt = s.queue?.receiptFor(step) ?? submission.receipt();
-        const wire = {commandId:receipt.id,sequence:receipt.sequence,protocolCheck:receipt.protocolCheck};
+        const result = actionResult(receipt,args);
         if (receipt.lateReceipt) corrections.push({step,receipt:receipt.lateReceipt});
         if (receipt.state !== 'accepted') {
             if (!receipt.state || receipt.state === 'unknown' || receipt.state === 'checking') this.window.consumed.set(key,step);
-            return {...wire,...interruptedStep(receipt.state,receipt.code,args)};
+            return result;
         }
         const sequence = receipt.sequence;
-        batch.confirmed = {action,args,...wire};
+        batch.confirmed = {action,args,sequence,commandId:receipt.id,protocolCheck:receipt.protocolCheck};
         this.checkpoint(batch);
         await this.waitForInterruptBoard(action,sequence,turn,signal);
-        return {...wire,state:'success',detail:'已受理'};
+        return result;
     }
 
     private async waitForInterruptBoard(action: Action, sequence: string | undefined, turn: string, signal: AbortSignal) {
@@ -178,7 +182,7 @@ export class DecisionRunner {
         // A lookup runs after inference. Freeze this seat's current evidence cut at the start of the step.
         const visible = s.history.filter(row => compareSeq(row.event.seq,cut[row.stream])<=0);
         const reader = s.client!;
-        const frames = id || query === '警选' ? s.evidenceFrames.filter(frame =>
+        const frames = id || query === '警选' ? this.evidenceFrames.filter(frame =>
             (!id || frame.window === id) && BigInt(frame.version) <= BigInt(cut.version)) : undefined;
         const [look, archived] = await this.withArchiveTime(() => Promise.all([
             frames ? reader.recordings?.evidence(source,frames,id) : undefined,
@@ -202,7 +206,7 @@ export class DecisionRunner {
         const window = this.window.id, turn = turnScope(pair), board = pair.room.current_game!;
         const notes = memory.notebook.begin(batch,this.archive,pair.room.game_id!,pair.self.private_stream_id);
         this.executing = true;
-        this.status('执行行动');
+        this.status('executing');
         const corrections:StepCorrection[] = restored?.late ? [restored.late] : [];
         let declaredStanding: boolean | undefined;
         const evidence = batch.evidence;

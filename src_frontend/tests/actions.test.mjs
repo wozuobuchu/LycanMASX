@@ -777,3 +777,132 @@ for (const failedRefresh of [false,true]) test('a hosted queue releases an old b
     assert.equal(q.acceptedInWindow({...pair,room:{...pair.room,window_id:'1'}},'vote'),false);
     assert.deepEqual(writes.map(d=>[d.window_id,d.sequence,d.target]),[['1','0',1],['2','1',0]]);
 });
+
+test('one board gives consistent evidence to live observation, active checks and restored commands',async t=>{
+    const saved=new Map();
+    const previous=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+        setItem:(key,value)=>saved.set(key,value),getItem:key=>saved.get(key)??null,removeItem:key=>saved.delete(key),
+    }});
+    t.after(()=>{if(previous)Object.defineProperty(globalThis,'sessionStorage',previous);else delete globalThis.sessionStorage;});
+    for(const scenario of ['accepted','vote_reopened','unused','consumed','speech_ended']){
+        for(const mode of ['live','check','restore']){
+            saved.clear();
+            const speech=scenario==='speech_ended';
+            const action=speech?{action:'end_speech'}:{action:'vote',candidates:[0,1,2]};
+            const start={room:{room_id:'1',game_id:'2',window_id:'3',running:true,version:'8',current_game:{phase:speech?'day_speech':'exile_vote'}},
+                self:{user_id:'1',private_stream_id:'4',actions:[action],current_game:{last_sequence:'5',submitted:[]}}};
+            const next=structuredClone(start);
+            next.room.version='9';
+            next.self.actions=[];
+            if(scenario!=='unused' && scenario!=='vote_reopened')next.self.current_game.last_sequence='6';
+            if(scenario==='accepted')next.self.current_game.submitted=[{action:'vote',target:1}];
+            else if(scenario==='vote_reopened')next.self.actions=[{action:'vote',candidates:[0,2]}];
+            else next.room.window_id='4';
+
+            const sent=Promise.withResolvers(), reply=Promise.withResolvers(), writes=[];
+            const client={endpoint:'ws://local',credentials:{user_id:'1',recordingKey:'compare'},settings:{retries:1},
+                feed:{pair:start},request:(_,{data})=>{writes.push(data.sequence);sent.resolve();return reply.promise;},refreshPair:async()=>next};
+            const make=()=>new ActionQueue(client,()=>{},()=>[],true);
+            const step={batchId:'first',index:0};
+            let queue=make();
+            const submission=queue.submitTracked(action,speech?{}:{target:1},step);
+            await sent.promise;
+            client.feed.pair=next;
+            if(mode==='restore'){
+                queue=make();
+                queue.restore(next,true,()=>true);
+                await new Promise(setImmediate);
+            } else {
+                if(mode==='live')queue.reconcileObserved(next);
+                else reply.reject(Object.assign(new GameError('timeout'),{message:''}));
+                await submission.finished;
+            }
+            const label=scenario+'/'+mode;
+            assert.equal(queue.hasPending,scenario==='consumed' && mode!=='live',label);
+            queue.releaseExpired(next);
+            assert.equal(queue.hasPending,false,label);
+            const {state,code}=queue.receiptFor(step);
+            const expected=scenario==='unused' && mode!=='live'?['failed','stale_window']:
+                ['consumed','unused'].includes(scenario)?['unknown','verification_closed']:[scenario,undefined];
+            assert.deepEqual([state,code],expected,label);
+            assert.deepEqual(writes,['6'],label);
+            reply.resolve({ok:true});
+            await submission.finished;
+        }
+    }
+});
+
+test('an unresolved spectator chat cannot block a new room, game or private stream',async()=>{
+    for(const change of ['room','game','stream'])for(const timing of ['in-flight','unknown']){
+        const action={action:'spectator_chat'}, args={text:'同一条消息'};
+        const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true},
+            self:{user_id:'9',private_stream_id:'4',actions:[action],chat:{spectator:'write'}}};
+        const next=structuredClone(pair);
+        if(change==='room')next.room.room_id='5';
+        if(change==='game')next.room.game_id='6';
+        if(change==='stream')next.self.private_stream_id='7';
+        const sent=Promise.withResolvers(), reply=Promise.withResolvers(), states=[];
+        let writes=0;
+        const client={endpoint:'ws://local',credentials:{recordingKey:'human',user_id:'9'},feed:{pair},
+            request:async()=>{if(++writes===1){sent.resolve();return reply.promise;}return {ok:true};},
+            refreshPair:async()=>pair};
+        const queue=new ActionQueue(client,(_key,state)=>states.push(state));
+        const original=queue.submit(action,args);
+        await sent.promise;
+        if(timing==='unknown'){
+            reply.reject(new GameError('timeout'));
+            await original;
+        }
+        queue.restore(pair);
+        assert.ok(queue.hasPending,'keep manual verification in the original scope');
+        client.feed.pair=next;
+        queue.restore(next);
+        assert.equal(queue.hasPending,false);
+        assert.equal(await queue.submit(action,args),true);
+        assert.equal(await original,false);
+        const count=states.length;
+        reply.resolve({ok:true});
+        await new Promise(setImmediate);
+        assert.equal(states.length,count,'a retired receipt must not publish over the new game');
+        assert.equal(states.at(-1),'accepted');
+        assert.equal(writes,2);
+    }
+});
+
+test('an old history read cannot replace the pending step on a newer connection',async t=>{
+    const saved=new Map(), previous=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+        setItem:(key,value)=>saved.set(key,value),getItem:key=>saved.get(key)??null,removeItem:key=>saved.delete(key),
+    }});
+    t.after(()=>{if(previous)Object.defineProperty(globalThis,'sessionStorage',previous);else delete globalThis.sessionStorage;});
+    const chat={action:'game_chat',channel:'game'}, end={action:'end_speech'};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'3',running:true,public_seq:'12'},
+        self:{user_id:'9',private_stream_id:'4',actions:[chat,end],chat:{game:'write'},current_game:{last_sequence:null,submitted:[]}}};
+    const next=structuredClone(pair);
+    next.room.public_seq='13';
+    next.self.current_game.last_sequence='0';
+    const rows=[{stream:'public',event:{event:'chat',channel:'game',seq:'13',sender:'9',text:'原文',window_id:'3'}}];
+    const reading=Promise.withResolvers(), history=Promise.withResolvers(), sent=Promise.withResolvers(), reply=Promise.withResolvers();
+    const old={endpoint:'ws://local',credentials:{recordingKey:'R',user_id:'9'},feed:{pair},settings:{retries:0},
+        request:async()=>{throw new GameError('timeout');},refreshPair:async()=>next,recover:async()=>{},
+        history:()=>{reading.resolve();return history.promise;}};
+    const first=new ActionQueue(old,()=>{},()=>[],true);
+    const original=first.submitTracked(chat,{text:'原文'},{batchId:'A',index:0});
+    await reading.promise;
+    old.feed=null;
+    const client={...old,feed:{pair:next},request:()=>{sent.resolve();return reply.promise;}};
+    const second=new ActionQueue(client,()=>{},()=>rows,true);
+    second.restore(next,true,()=>true);
+    await new Promise(setImmediate);
+    const handoff=second.submitTracked(end,{},{batchId:'A',index:1});
+    await sent.promise;
+    const key=[...saved.keys()].find(k=>k.startsWith('["lycan:pending",'));
+    const current=saved.get(key);
+    assert.equal(JSON.parse(current).step.index,1);
+    history.resolve(rows);
+    await original.finished;
+    assert.equal(saved.get(key),current);
+    reply.resolve({ok:true});
+    assert.ok(await handoff.finished);
+});

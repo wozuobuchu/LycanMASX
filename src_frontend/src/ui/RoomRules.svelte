@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { GameTemplate } from '../data/catalog';
-    import { badgeExplosion } from '../data/sheriff-badge';
+    import { badgeExplosion } from './catalog.ts';
     import { ruleValueName } from './game-labels';
     import InfoCells from './InfoCells.svelte';
 

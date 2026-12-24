@@ -1,13 +1,14 @@
 import type { ToolCall } from './providers.ts';
 import { isId, type Action, type Fields } from '../protocol/messages.ts';
 import type { ProtocolCheck } from '../protocol/actions.ts';
-import { toolName, type RecallCursor } from './turn.ts';
+import { toolName } from './action-adapter.ts';
+import { type RecallCursor } from './turn.ts';
 import { toolPolicy } from './tool-policy.ts';
 
 type WireEvidence = {commandId?:string; sequence?:string; protocolCheck?:ProtocolCheck & {replays:number}};
 export type StepResult = WireEvidence & {state:'success'|'expired'|'failed'|'unconfirmed'|'speech_ended'|'skipped'|'note_pending';
-    detail:string; nextAction?:string; value?:unknown; lateReceipt?:{previous:string; state:'accepted'|'failed'; code?:string}};
-export type BatchStep = Pick<ToolCall,'id'|'index'|'batchId'|'tool'|'args'> & StepResult;
+    detail:string; nextAction?:string; invalidated?:true; expiry?:'stale_window'|'deadline_passed'; value?:unknown; lateReceipt?:{previous:string; state:'accepted'|'failed'; code?:string}};
+export type BatchStep = Pick<ToolCall,'id'|'index'|'batchId'|'tool'|'args'|'invalid'> & StepResult;
 
 /** An unresolved command still owns its sequence, regardless of the tool's failure policy. */
 export function stopsBatch(step: BatchStep) {
@@ -15,9 +16,18 @@ export function stopsBatch(step: BatchStep) {
     return !['success','expired','note_pending'].includes(step.state);
 }
 
-export function batchOutcome(steps:BatchStep[]) {
+function mainSteps(steps:BatchStep[]) {
     const actions = steps.filter(step => toolPolicy(step.tool).executor === 'game');
-    const main = actions.some(step => step.state !== 'skipped') ? actions : steps;
+    return actions.some(step => step.state !== 'skipped') ? actions : steps;
+}
+
+export function batchExpired(steps:BatchStep[]) {
+    const main = mainSteps(steps);
+    return main.length > 0 && main.every(step => step.state === 'expired');
+}
+
+export function batchOutcome(steps:BatchStep[]) {
+    const main = mainSteps(steps);
     if (main.length && main.every(step => step.state === 'expired')) return '已过期';
     return (main.find(stopsBatch) ?? main.find(step => step.state === 'failed') ??
         main.slice().reverse().find(step => step.state === 'success') ?? main.at(-1))?.detail ?? '待机';
@@ -25,7 +35,7 @@ export function batchOutcome(steps:BatchStep[]) {
 
 /** An authoritative rejection can retire the window before the next paired board arrives. */
 export function windowExpired(step: StepResult) {
-    return step.state === 'expired' && (step.detail === 'stale_window' || step.detail === 'deadline_passed');
+    return step.state === 'expired' && step.expiry !== undefined;
 }
 
 export type ConfirmedAction = WireEvidence & {action:Action; args:Fields};
@@ -38,7 +48,7 @@ export type PendingBatch = {
 };
 
 export function skippedStep(call: ToolCall, reason: string): BatchStep {
-    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.error ? reason+'。'+call.error : reason};
+    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.invalid ? reason+'。'+(call.error ?? '工具参数无效') : reason};
 }
 
 export function orderCalls(calls:ToolCall[]) {
@@ -92,7 +102,7 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
             return {effect:'apply',progress,receipt:{state:'expired',detail:'原行动窗口已结束'}};
         if (context.replayPending) return {effect:'wait',progress};
     }
-    if (next.error) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error}};
+    if (next.invalid) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error ?? '工具参数无效'}};
     const action = permitted(next,progress.offered,context.permissions);
     if ('state' in action) return {effect:'apply',progress,receipt:action};
     return {effect:'execute',call:next,progress,action};

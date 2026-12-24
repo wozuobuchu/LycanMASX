@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { roles, type RoleId, templates, type TemplateId } from '../data/catalog';
+    import { roles, type RoleId, templates, type TemplateId } from './catalog.ts';
     import { flushSync } from 'svelte';
     import CharacterGallery from './guide/CharacterGallery.svelte';
     import CatalogList from './CatalogList.svelte';

@@ -1,25 +1,25 @@
 <script lang="ts">
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
     import type { Profile } from '../ai/profiles';
     import { checked, dispatch, dispatchSeats, hosted, isReady } from '../ai/host.svelte';
     import { isBotId } from '../protocol/messages';
     import AiSeatRow from './AiSeatRow.svelte';
     import GameGlyph from './GameGlyph.svelte';
 
-    let { session, items, repair }: { session: Session; items: Profile[]; repair: (id: string) => void } = $props();
+    let { session, items, repair }: { session: GameSession; items: Profile[]; repair: (id: string) => void } = $props();
     let room = $derived(session.pair?.room);
     let emptySeats = $derived(room ? room.player_count - room.members.filter(member => member.seat !== null).length : null);
     let readyCount = $derived(room?.members.filter(member => member.online && member.ready && member.seat !== null && isBotId(member.user_id)).length ?? 0);
     let selected = $derived(items.filter(profile => checked.has(profile.id)));
     let arrivals = $derived(selected.filter(profile => {
         const bot = hosted.get(profile.id);
-        return session.online && session.bound !== null && !bot?.busy && !bot?.session.connecting &&
+        return session.online && session.bound !== null && !bot?.managing &&
             (!bot?.session.online || bot.session.bound === null && bot.session.endpoint === session.endpoint);
     }));
     let entrants = $derived(selected.filter(profile => {
         const bot = hosted.get(profile.id);
         const s = bot?.session;
-        return session.online && room && !room.running && !bot?.busy && s?.online && s.endpoint === session.endpoint &&
+        return session.online && room && !room.running && !bot?.managing && s?.online && s.endpoint === session.endpoint &&
             s.bound === session.bound && s.pair && !isReady(s.pair);
     }));
     function selectAll(select: boolean) {

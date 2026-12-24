@@ -494,7 +494,7 @@ test('a speaker recalls live evidence and hands over while the previous window i
         const put=IDBObjectStore.prototype.put, read=IDBObjectStore.prototype.getAll;
         IDBObjectStore.prototype.put=function(value,...args){
             const request=put.call(this,value,...args);
-            if(this.name==='decisions' && value.input && value.steps?.some(s=>s.tool==='sheriff_candidacy' && s.detail==='已受理')){
+            if(this.name==='decisions' && value.input && value.steps?.some(s=>s.tool==='sheriff_candidacy' && s.state==='success' && s.commandId!==undefined)){
                 const v=JSON.parse(value.input);
                 if(v.clock.phase==='sheriff_signup')request.addEventListener('success',event=>{
                     event.stopImmediatePropagation();

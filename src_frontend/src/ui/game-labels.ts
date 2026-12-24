@@ -1,5 +1,4 @@
-import { skills, roles, templates } from '../data/catalog.ts';
-import { badgeExplosion } from '../data/sheriff-badge.ts';
+import { skills, roles, templates, badgeExplosion } from './catalog.ts';
 export const phaseNames: Record<string,string> = {
     preparation:'准备',dealing:'发牌',night_actions:'夜间行动',night_resolution:'夜间结算',sheriff_signup:'上警报名',sheriff_speech:'警上发言',
     sheriff_vote:'警长投票',dawn:'黎明公告',speech_order:'选择发言方向',day_speech:'白天发言',exile_vote:'放逐投票',tie_speech:'平票 PK 发言',

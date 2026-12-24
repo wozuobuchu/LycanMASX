@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import type { Session } from '../session.svelte';
+    import type { HumanSession } from '../session.svelte';
     import type { Announcement } from '../judge-playback';
     import type { TableTurn } from '../table-turn.svelte';
     import { actionKey } from '../../protocol/actions';
@@ -10,17 +10,17 @@
     import TurnCard from '../TurnCard.svelte';
     import ActionReceipt from '../ActionReceipt.svelte';
     let { hand, turn, session, expired, openChat, notice }: {
-        hand:Snippet; turn:TableTurn; session:Session; expired:boolean; openChat:()=>void; notice:Announcement|null;
+        hand:Snippet; turn:TableTurn; session:HumanSession; expired:boolean; openChat:()=>void; notice:Announcement|null;
     }=$props();
-    const pair=$derived(session.pair);
+    const pair=$derived(session.game.pair);
     const game=$derived(pair?.room.current_game);
     const submitted=$derived(pair?.self.current_game?.submitted ?? []);
-    const status=$derived(session.actionStatus);
+    const status=$derived(session.game.actionStatus);
     // A reply can arrive after the command advanced the game to the next window.
-    const acceptedKey=$derived(pair && status?.state==='accepted' && session.queue?.acceptedInWindow(pair,status.key) ? status.key : undefined);
+    const acceptedKey=$derived(pair && status?.state==='accepted' && session.game.queue?.acceptedInWindow(pair,status.key) ? status.key : undefined);
     const result=$derived(game && turnResult(game.phase,submitted,acceptedKey));
     const feedback=$derived(session.turnFeedback);
-    const verify=$derived(status?.state==='unknown' && session.queue?.hasPending);
+    const verify=$derived(status?.state==='unknown' && session.game.queue?.hasPending);
     const canReview=$derived(submitted.length>0 && !verify);
     const taskKey=$derived(turn.active && actionKey(turn.active));
     // Track both changes even when a previous failure remains visible. Unrelated
@@ -46,7 +46,7 @@
                 <section class={['turn-rest', { 'turn-result': !!result && !feedback }]} role="status" aria-atomic="true">
                     {#if feedback}
                         <span class="turn-caption">行动状态</span>
-                        <ActionReceipt {session}/>
+                        <ActionReceipt session={session.game}/>
                     {:else if result}
                         <span class="turn-caption">已提交</span>
                         <strong class="turn-title">{result.title}</strong>
@@ -66,7 +66,7 @@
             {/if}
         </div>
     {:else if feedback}
-        <div class="dock-rest"><ActionReceipt {session}/></div>
+        <div class="dock-rest"><ActionReceipt session={session.game}/></div>
     {/if}
     {#if notice?.stream==='private'}
         <div class="personal-notice"><JudgeBanner item={notice}/></div>

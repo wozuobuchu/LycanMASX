@@ -511,14 +511,14 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
     await button(botRow(host,5),'重试模型连接').waitFor();
     assert.equal(badRequests,fault==='module'?0:fault==='authentication'?1:2);
     if(fault==='module'){
-        const timing=await host.waitForFunction(async()=>{
+        const timing=await host.waitForFunction(async windowId=>{
             const db=await new Promise(ok=>{const r=indexedDB.open('lycan-game-recordings');r.onsuccess=()=>ok(r.result);});
             try {
                 const rows=await new Promise(ok=>{const r=db.transaction('decisions').objectStore('decisions').getAll();r.onsuccess=()=>ok(r.result);});
-                const e=rows.find(e=>e.result?.detail==='模型模块加载失败');
+                const e=rows.find(e=>e.seat===5 && e.window===windowId && e.result?.ok===false);
                 return e && {queuedMs:e.queuedMs,elapsedMs:e.elapsedMs};
             } finally { db.close(); }
-        });
+        },window);
         const {queuedMs,elapsedMs}=await timing.jsonValue();await timing.dispose();
         assert.ok(Number.isFinite(queuedMs) && queuedMs===elapsedMs,'pre-dispatch failures accrue only queue time');
     }

@@ -38,7 +38,7 @@ export function effortLabel(effort: ReasoningEffort) {
 
 export type ProbeRequest = ModelConfig;
 export type ProbeResult = { passed: boolean; detail: string; status?: number };
-export type ToolCall = {id: string; index: number; batchId?: string; tool: string; args: Fields; error?: string};
+export type ToolCall = {id: string; index: number; batchId?: string; tool: string; args: Fields; invalid?: boolean; error?: string};
 export const MAX_MODEL_REQUEST_MS = 60_000;
 export type DecisionRequest = ModelConfig & { kind: 'decision'; observation: string; timeoutMs: number };
 export type DecisionResult =

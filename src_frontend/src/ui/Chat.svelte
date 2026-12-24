@@ -5,10 +5,10 @@
     import { actionKey, chatText } from '../protocol/actions';
     import { seatName } from './game-labels';
     import { judgeEvent, periodOf, type Period } from './judge-events';
-    import type { Session } from './session.svelte';
+    import type { HumanSession } from './session.svelte';
     import { ChatAttention } from './chat-attention';
     import GameGlyph from './GameGlyph.svelte';
-    let {session,pair,expired,visible,onClose,compact,choices,suggestChat,pinned=$bindable(false),unread=$bindable(0)}:{session:Session;pair:Pair;expired:boolean;visible:boolean;compact:boolean;choices:string[];suggestChat:(fold:boolean)=>boolean;onClose?:()=>void;pinned?:boolean;unread?:number}=$props();
+    let {session,pair,expired,visible,onClose,compact,choices,suggestChat,pinned=$bindable(false),unread=$bindable(0)}:{session:HumanSession;pair:Pair;expired:boolean;visible:boolean;compact:boolean;choices:string[];suggestChat:(fold:boolean)=>boolean;onClose?:()=>void;pinned?:boolean;unread?:number}=$props();
     let selected=$state('main');
     const drafts=$derived(session.chatDrafts), seen=$derived(session.chatRead);
     let box:HTMLOListElement, input:HTMLTextAreaElement, strip:HTMLElement;
@@ -25,14 +25,14 @@
     });
     const tab=$derived(tabs.find(t=>t.key===selected) ?? tabs[0]);
     const action=$derived(actions.find(a=>(a.channel ?? 'spectator')===tab.channel && a.decision_id===tab.decision));
-    const writable=$derived(!!action && self.chat[tab.channel]==='write' && !(expired && action.action==='game_chat') && session.online);
+    const writable=$derived(!!action && self.chat[tab.channel]==='write' && !(expired && action.action==='game_chat') && session.game.online);
     const audience=$derived(!room.running ? '全房可见' : tab.key==='main' ? '公开发言' : tab.key==='faction' ? '仅互认狼队友可见' : tab.key==='spectator' ? '仅观战区可见' : '仅本组协助者可见');
     const system:Record<string,string>={member_joined:'加入了房间',member_left:'离开了房间',member_kicked:'已被移出',host_changed:'成为房主'};
     type Line={id:string;live?:boolean;m:Fields;kind:'system'|'judge'|'chat';text?:string};
     const {groups,hiddenIds}=$derived.by(()=>{
         const groups:Record<string,Line[]> = Object.fromEntries(tabs.map(t=>[t.key,[]]));
         const hiddenIds:string[]=[];
-        let period:Period|undefined = session.history[0]?.stream==='public' && session.history[0].event.seq==='1' ? 'start' : undefined;
+        let period:Period|undefined = session.game.history[0]?.stream==='public' && session.game.history[0].event.seq==='1' ? 'start' : undefined;
         function append(m:Fields,id:string,isPublic:boolean,live:boolean,idle=false) {
             const event=String(m.event);
             if(event==='chat') {
@@ -48,7 +48,7 @@
                 if(event==='window_opened') period=periodOf(m) ?? period;
             }
         }
-        for(const row of session.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public',row.live===true);
+        for(const row of session.game.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public',row.live===true);
         if(!room.running) for(const m of session.messages) append(m,'room/'+m.local_index,true,true,true);
         return {groups,hiddenIds};
     });
@@ -126,13 +126,13 @@
         return participants.find(p=>p.user_id===m.sender)?.seat ?? null;
     }
     function person(m:Fields,id:unknown) {
-        return String(m.name ?? session.memberName(id) ?? room.members.find(p=>p.user_id===id)?.name ?? participants.find(p=>p.user_id===id)?.display_name ?? ('UID '+id));
+        return String(m.name ?? session.game.memberName(id) ?? room.members.find(p=>p.user_id===id)?.name ?? participants.find(p=>p.user_id===id)?.display_name ?? ('UID '+id));
     }
     function send() {
         const key=tab.key, draft=drafts[key];
         if(!action || !writable || !draft || !chatText(draft.text)) return;
         // Retyping the same words creates a new draft even when an earlier receipt is still pending.
-        const id=session.queue?.submitChat(action,draft.text);
+        const id=session.game.queue?.submitChat(action,draft.text);
         if (id) draft.intentId=id;
     }
 </script>
@@ -197,7 +197,7 @@
                     </button>
                 {/each}
             </nav>
-            <button class="send" aria-label="发送发言" disabled={!writable || !chatText(drafts[tab.key]?.text)} aria-busy={!!action && !!session.sending[actionKey(action)]}><GameGlyph name="send" size={17}/>发送</button>
+            <button class="send" aria-label="发送发言" disabled={!writable || !chatText(drafts[tab.key]?.text)} aria-busy={!!action && !!session.game.sending[actionKey(action)]}><GameGlyph name="send" size={17}/>发送</button>
         </form>
     </div>
 </section>

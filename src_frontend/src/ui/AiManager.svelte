@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, onDestroy, tick } from 'svelte';
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
     import AiDispatch from './AiDispatch.svelte';
     import ReasoningChoice from './ReasoningChoice.svelte';
     import GameGlyph from './GameGlyph.svelte';
@@ -10,7 +10,7 @@
     import { hosted, temporary, checked, reports } from '../ai/host.svelte';
     import { bytes, localId } from '../protocol/messages';
 
-    let { session }: {session: Session} = $props();
+    let { session }: {session: GameSession} = $props();
     let saved = $state<Profile[]>([]);
     let items = $derived.by(() => {
         const profilesById = new Map([...saved, ...temporary.values()].map(p => [p.id,p]));
@@ -21,10 +21,11 @@
     let selected = $state('');
     let active = $derived(items.find(p => p.id === selected));
     let seat = $derived(hosted.get(selected));
-    const tabs = ['房间调度','AI 配置'] as const;
+    const tabs = ['dispatch','profiles'] as const;
+    const tabNames = {dispatch:'房间调度',profiles:'AI 配置'};
     type Tab = typeof tabs[number];
     let chosenTab = $state<Tab>();
-    let tab = $derived(chosenTab ?? (session.bound === null ? 'AI 配置' : '房间调度'));
+    let tab = $derived(chosenTab ?? (session.bound === null ? 'profiles' : 'dispatch'));
     let detailOpen = $state(false);
     let effort = $state<ReasoningEffort>(providers.deepseek.defaultEffort);
     let nicknameInput = $state<HTMLInputElement>();
@@ -33,7 +34,7 @@
         if (tab === value) return;
         cancelProbe?.();
         edit = null; detailOpen = false;
-        apiKey = notice = '';
+        apiKey = ''; notice = undefined;
         chosenTab = value;
     }
     function tabKey(event: KeyboardEvent, index: number) {
@@ -46,13 +47,14 @@
     let edit = $state<'new'|'edit'|'copy'|null>(null);
     let nickname = $state(''), provider = $state<Provider>('deepseek'), model = $state(''), apiKey = $state('');
     let originalProvider = $state<Provider>();
-    let remember = $state(true), pending = $state(false), notice = $state('');
+    let remember = $state(true), pending = $state(false);
+    let notice = $state<{detail:string; passed?:boolean}>();
     let probeWorker: Worker | undefined;
     let cancelProbe: (() => void) | undefined;
     async function load() { saved = await profiles(); if (!items.some(p=>p.id === selected)) selected = items[0]?.id ?? ''; }
-    onMount(() => { void load().catch(() => { notice = '无法读取本地配置，仍可使用临时配置'; }); });
+    onMount(() => { void load().catch(() => { notice = {detail:'无法读取本地配置，仍可使用临时配置'}; }); });
     onDestroy(() => { cancelProbe?.(); probeWorker?.terminate(); });
-    function choose(id: string) { selected = id; edit = null; apiKey = notice = ''; }
+    function choose(id: string) { selected = id; edit = null; apiKey = ''; notice = undefined; }
     async function openProfile(id: string) {
         choose(id); detailOpen = true;
         await tick(); detailHeading?.focus();
@@ -67,7 +69,7 @@
         apiKey = ''; originalProvider = undefined;
     }
     async function startEdit(mode: 'new'|'edit'|'copy') {
-        edit = mode; detailOpen = true; notice = ''; apiKey = '';
+        edit = mode; detailOpen = true; notice = undefined; apiKey = '';
         nickname = mode === 'new' ? '' : active?.nickname ?? '';
         provider = mode === 'new' ? 'deepseek' : active?.provider ?? 'deepseek';
         model = mode === 'new' ? providers[provider].model : active?.model ?? '';
@@ -79,8 +81,8 @@
     async function perform(task: () => Promise<void>, returnToList = false) {
         if (pending) return;
         const trigger = document.activeElement;
-        pending = true; notice = '';
-        try { await task(); } catch (error) { notice = error instanceof Error ? error.message : '操作失败'; return; }
+        pending = true; notice = undefined;
+        try { await task(); } catch (error) { notice = {detail:error instanceof Error ? error.message : '操作失败'}; return; }
         finally {
             pending = false;
             await tick();
@@ -104,7 +106,7 @@
         if (remember) { updated = await saveProfile(profile); saved = [...saved.filter(p=>p.id!==profile.id),updated]; }
         else { updated = {...profile,revision:localId()}; temporary.set(profile.id,updated); }
         if (bot && bot.blocked === 'model') bot.profile = updated;
-        choose(updated.id); detailOpen = false; notice = remember ? '已保存到本机' : '已添加到本页';
+        choose(updated.id); detailOpen = false; notice = {detail:remember ? '已保存到本机' : '已添加到本页'};
     }
     async function testConnection() {
         if (!active) return;
@@ -117,7 +119,7 @@
                 worker.onerror = () => reject(new Error('验证模块加载失败'));
                 worker.postMessage(config);
             });
-            notice = result.detail + (result.status ? ' HTTP '+result.status : '');
+            notice = {passed:result.passed,detail:result.detail + (result.status ? ' HTTP '+result.status : '')};
         } finally { worker.terminate(); cancelProbe = undefined; probeWorker = undefined; }
     }
     async function removeProfile() {
@@ -133,15 +135,15 @@
 <div class="manager">
     <div class="ai-tabs framed-tabs" role="tablist" aria-label="AI 管理分类">
         {#each tabs as item,i}
-            <button role="tab" id={'ai-tab-'+i} aria-selected={tab === item} aria-controls="ai-content"
+            <button role="tab" data-tab={item} id={'ai-tab-'+i} aria-selected={tab === item} aria-controls="ai-content"
                 tabindex={tab === item ? 0 : -1} disabled={pending} onclick={() => switchTab(item)}
-                onkeydown={e => tabKey(e,i)}><GameGlyph name={i === 0 ? 'seated' : 'gear'} />{item}</button>
+                onkeydown={e => tabKey(e,i)}><GameGlyph name={i === 0 ? 'seated' : 'gear'} />{tabNames[item]}</button>
         {/each}
     </div>
     <div role="tabpanel" id="ai-content" aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
-    {#if tab === '房间调度'}
+    {#if tab === 'dispatch'}
         <AiDispatch {items} {session}
-            repair={id => { switchTab('AI 配置'); choose(id); void startEdit('edit'); }} />
+            repair={id => { switchTab('profiles'); choose(id); void startEdit('edit'); }} />
     {:else}
         <div class={['library', { 'show-detail': detailOpen }]}>
             <div class="library-list">
@@ -162,7 +164,7 @@
             </div>
             {#if edit || active}
                 <section class="profile-detail" aria-label="配置详情">
-                    <button class="back" disabled={pending} onclick={() => { notice = ''; void backToList(); }}>‹ 返回名单</button>
+                    <button class="back" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}>‹ 返回名单</button>
                     {#if edit}
                         <form class="editor" onsubmit={e => { e.preventDefault(); void perform(save,true); }}>
                             <h3>{edit === 'new' ? '新增 AI' : edit === 'copy' ? '复制配置' : '编辑配置'}</h3>
@@ -180,7 +182,7 @@
                                 <option value={true}>本机保存</option><option value={false}>仅当前页面</option>
                             </select></label>
                             <div class="ai-actions"><button class="accent-button" disabled={pending}>保存配置</button>
-                                <button type="button" disabled={pending} onclick={() => { notice = ''; void backToList(); }}>取消</button></div>
+                                <button type="button" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}>取消</button></div>
                         </form>
                     {:else if active}
                         <div class="detail-heading">
@@ -198,7 +200,7 @@
                 </section>
             {/if}
         </div>
-        {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+        {#if notice}<p class="notice" role="status" data-probe-passed={notice.passed}>{notice.detail}</p>{/if}
     {/if}
     </div>
 </div>

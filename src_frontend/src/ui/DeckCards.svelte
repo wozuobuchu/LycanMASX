@@ -1,7 +1,7 @@
 <script lang="ts">
     import { flushSync } from 'svelte';
     import type { DeckLock } from './deck-lock.svelte';
-    import { roles, type RoleId } from '../data/catalog';
+    import { roles, type RoleId } from './catalog.ts';
     import { cardBack } from '../data/game-art';
     import { roleName } from './game-labels';
     import DetailDialog from './DetailDialog.svelte';

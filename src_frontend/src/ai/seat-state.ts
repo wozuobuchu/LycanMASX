@@ -9,6 +9,10 @@ import { SeatNotebook } from './notebook.ts';
 import { toolPolicy } from './tool-policy.ts';
 import type { recallPage, Waters } from './turn.ts';
 
+export type RunnerPhase = 'queued'|'thinking'|'syncing'|'executing';
+export type SeatActivity = {phase:RunnerPhase|'idle'|'joined'|'wrong_room'|'waiting'|'loading_notes'} | SeatResult;
+export type SeatResult = {phase:'result'; detail:string; step?:StepRef};
+
 export type Recall = ReturnType<typeof recallPage> & {query:string; gap:boolean};
 
 /** Shared only across windows of one player, game and private stream. */
@@ -40,7 +44,7 @@ export class WindowState {
     seenPrivateSeq?:string;
     signupConfirmed = false;
     passSequence?:string;
-    skipStatus = '';
+    skipStatus?:SeatResult;
     pendingBatch?:PendingBatch;
     constructor(id:string) { this.id = id; }
     get failures() { return this.history.count; }

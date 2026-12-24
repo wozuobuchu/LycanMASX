@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { roles, type RoleId, skills } from '../data/catalog';
+    import { roles, type RoleId, skills } from './catalog.ts';
     let { role }: { role: RoleId } = $props();
 </script>
 

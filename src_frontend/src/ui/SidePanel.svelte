@@ -3,9 +3,9 @@
     import Icon from './Icon.svelte';
     import CatalogList from './CatalogList.svelte';
     import { panels, routeHref, type GuideSection, type Panel, type View } from './route';
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
 
-    let { session, panel, view, section, close }: { session: Session; panel: Panel; view: View; section: GuideSection; close: () => void } = $props();
+    let { session, panel, view, section, close }: { session: GameSession; panel: Panel; view: View; section: GuideSection; close: () => void } = $props();
     let closeButton: HTMLButtonElement;
     const helpKeys = ['table', 'ai', 'tools'] as const;
     const help = $derived({

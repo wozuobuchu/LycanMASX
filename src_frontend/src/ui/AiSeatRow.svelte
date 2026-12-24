@@ -1,14 +1,19 @@
 <script lang="ts">
     import { checked, dispatch, hosted, isReady, releaseSeat, reports, roomCommand } from '../ai/host.svelte';
     import type { Profile } from '../ai/profiles';
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
+    import { reason } from './session-errors';
     import ActionReceipt from './ActionReceipt.svelte';
 
     import { providers, effortLabel } from '../ai/providers';
     import { playerAvatarHref } from '../data/game-art';
     import GameGlyph from './GameGlyph.svelte';
 
-    let { profile, session, repair }: {profile: Profile; session: Session; repair: (id: string) => void} = $props();
+    const phases = {
+        idle:'待机',joined:'已入房',wrong_room:'恢复到其他房间，等待核对',waiting:'等待新事件',
+        loading_notes:'等待读取笔记',queued:'排队',thinking:'思考',syncing:'等待对局记录同步',executing:'执行行动',
+    };
+    let { profile, session, repair }: {profile: Profile; session: GameSession; repair: (id: string) => void} = $props();
     let bot = $derived(hosted.get(profile.id));
     let s = $derived(bot?.session);
     let pair = $derived(s?.pair);
@@ -23,6 +28,7 @@
 
     let roomStatus = $derived.by(() => {
         if (s?.bound == null) {
+            if (s?.retryScheduled) return '正在重连';
             if (s?.connecting) return '正在连接';
             if (s && !s.online && !bot?.busy) return '已断线';
             return '未入房';
@@ -31,7 +37,8 @@
         if (s.bound !== session.bound || s.endpoint !== session.endpoint) parts.unshift('房间 '+s.bound);
         if (pair && pair.self.seat !== null && !pair.room.running) parts.push(isReady(pair) ? '已准备' : '未准备');
         if (!s.online) parts.push(s.connecting ? '正在重连' : '已断线');
-        else if (bot && (bot.blocked || pair?.room.running)) parts.push(bot.status);
+        // Results are the original model and tool diagnostics. UI translations belong in this view.
+        else if (bot && (bot.blocked || pair?.room.running)) parts.push(bot.activity.phase === 'result' ? bot.activity.detail : phases[bot.activity.phase]);
         return parts.join(' ');
     });
 
@@ -44,18 +51,18 @@
             await seat.manage(async () => {
                 if (action === 'leave') {
                     if (!await seat.session.op('leave_room') || seat.session.bound !== null)
-                        throw new Error(seat.session.notice || '离房结果未确认');
+                        throw seat.session.issue ?? new Error('离房结果未确认');
                     releaseSeat(profile.id);
                     expanded = false;
-                    reports.set(profile.id,'已退出房间');
+                    reports.set(profile.id,'left');
                 } else await roomCommand(seat,action,args);
             });
-        } catch (error) { reports.set(profile.id,error instanceof Error ? error.message : '房间操作失败'); }
+        } catch (error) { reports.set(profile.id,error instanceof Error ? error : new Error('房间操作失败')); }
         confirming = null;
     }
 </script>
 
-<li class={{ attention: bot?.blocked || report || (s && !s.online && !s.connecting) }}>
+<li data-hosted={!!bot} data-retrying={s?.retryScheduled} data-phase={bot?.activity.phase} data-blocked={bot?.blocked} class={{ attention: bot?.blocked || report || (s && !s.online && !s.connecting) }}>
     <div class="identity">
         <label class="ai-check">
             <input type="checkbox" aria-label={'选择 '+profile.nickname} checked={checked.has(profile.id)} disabled={dispatch.running}
@@ -75,7 +82,7 @@
                 onclick={() => { expanded = !expanded; confirming = null; }}><GameGlyph name="more"/><span>席位操作</span></button>
         {/if}
     </div>
-    {#if report}<p class="result" role="status">{report}</p>{/if}
+    {#if report}<p class="result" role="status">{report instanceof Error ? reason(report) : '已退出房间'}</p>{/if}
     {#if bot?.blocked && s?.online && pair && session.online && s.bound === session.bound && s.endpoint === session.endpoint}
         <div class="ai-actions">
             {#if bot.blocked === 'model'}<button disabled={busy} onclick={() => repair(profile.id)}>编辑配置</button>{/if}
@@ -101,7 +108,7 @@
         </div>
     {/if}
     {#if s?.actionStatus?.state === 'unknown'}<ActionReceipt session={s} />{/if}
-    {#if s?.notice && s.notice !== report}<p class="result">{s.notice}</p>{/if}
+    {#if s?.issue && s.issue !== report}<p class="result">{reason(s.issue)}</p>{/if}
 </li>
 
 <style>

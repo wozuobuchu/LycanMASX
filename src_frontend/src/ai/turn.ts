@@ -1,11 +1,11 @@
-import { actionKey, allowed, chatText } from '../protocol/actions.ts';
+import { actionKey } from '../protocol/actions/rules.ts';
+import { actionsFor, toolName } from './action-adapter.ts';
 import { compareSeq, identifiesMerchantDonor, object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
 import type { campaignEvidence, HistoryEntry, Recordings } from '../storage/recordings.ts';
 import type { Note } from '../storage/notebook.ts';
-import { roles, type RoleId, victoryObjective, skills, type SkillId, randomTargetSkills } from '../data/catalog.ts';
+import { roles, type RoleId, victoryObjective, skills, type SkillId } from '../data/catalog.ts';
 import { electionExplosionRule } from '../data/sheriff-badge.ts';
 
-const playActions = new Set(['game_chat','end_speech','use_skill','pass','vote','sheriff_candidacy','decision']);
 const handFields = ['seat','role','dealt_role','observed_role','faction','known_wolves','mutual_wolves','idol','copy_source','skills','knowledge',
     'team_attack_target','rescue_targets','wolf_attack_votes','submitted'];
 const eventFields = ['extra_votes','event','seq','seat','sender','channel','text','window_id','phase','day','night','speaker','decision_id',
@@ -14,75 +14,6 @@ const eventFields = ['extra_votes','event','seq','seat','sender','channel','text
 function fields(row: Fields, keys: string[]) { return Object.fromEntries(keys.filter(key => key in row).map(key => [key,row[key]])); }
 function anonymousGift(row: Fields): Fields {
     return identifiesMerchantDonor(row) ? {...row,source:{origin:'granted'}} : row;
-}
-export function turnScope(pair: Pair) {
-    return JSON.stringify([pair.self.user_id,pair.room.room_id,pair.room.game_id,pair.self.private_stream_id,pair.room.window_id]);
-}
-export function actionsFor(pair: Pair): Action[] {
-    if (!pair.room.running || !pair.self.current_game) return [];
-    return pair.self.actions.filter(a => playActions.has(a.action) && (a.action !== 'game_chat' || pair.self.chat[a.channel ?? ''] === 'write'));
-}
-export function toolName(a: Action): string {
-    switch (a.action) {
-        case 'game_chat':
-            if (a.channel === 'game') return 'speak';
-            if (a.channel === 'faction') return 'faction_chat';
-            return 'collaboration_chat_' + a.decision_id;
-        case 'end_speech': return 'end_speak';
-        case 'use_skill': return 'use_skill_' + a.skill_instance_id;
-        case 'decision': return 'reply_' + a.decision_id;
-        default: return a.action;
-    }
-}
-
-export function moveArgs(pair: Pair, action: Action, input: Fields): Fields | null {
-    let args: Fields;
-    switch (action.action) {
-        case 'vote': args = {target:input.target}; break;
-        case 'use_skill':
-            args = {targets:input.targets ?? []};
-            if (action.selected_skills) args.selected_skill = input.selected_skill;
-            if (action.helper_count) args.helpers = input.helpers;
-            break;
-        case 'sheriff_candidacy': args = {standing:input.standing}; break;
-        case 'decision': args = {choice:input.choice, targets:input.targets ?? []}; break;
-        case 'game_chat':
-            if (!chatText(input.text)) return null;
-            args = {text:input.text}; break;
-        case 'end_speech': case 'pass': args = {}; break;
-        default: return null;
-    }
-    return allowed(pair, action, args) ? args : null;
-}
-
-/** Choose one remaining server action when this seat must finish without another inference. */
-export function automaticMove(pair: Pair, menu: Action[]) {
-    const phase = pair.room.current_game!.phase;
-    for (const action of menu) {
-        let input: Fields;
-        let label: string;
-        switch (action.action) {
-            case 'end_speech': input = {}; label = '直接交棒'; break;
-            case 'pass': input = {}; label = '放弃剩余技能'; break;
-            case 'vote': input = {target:null}; label = '弃权'; break;
-            case 'sheriff_candidacy':
-                if (phase !== 'sheriff_signup') continue;
-                input = {standing:false}; label = '不竞选'; break;
-            case 'decision':
-                input = {choice:phase === 'speech_order' ? 'clockwise' : 'reject',targets:[]};
-                label = phase === 'speech_order' ? '选择顺时针' : '拒绝决策 '+action.decision_id; break;
-            case 'use_skill': {
-                if (phase !== 'night_actions' || !action.skill || !randomTargetSkills.has(action.skill)) continue;
-                const candidates = action.candidates?.filter(seat => seat !== null);
-                if (!candidates?.length) continue;
-                const target = candidates[Math.floor(Math.random()*candidates.length)];
-                input = {targets:[target]}; label = skills[action.skill as SkillId].name+'选择 '+target+' 号'; break;
-            }
-            default: continue;
-        }
-        const args = moveArgs(pair,action,input);
-        if (args) return {action,args,label};
-    }
 }
 
 type Memory = {source: HistoryEntry['stream']; event: Fields};
@@ -332,12 +263,20 @@ function samePayload(a:unknown, b:unknown) {
 
 function promptFeedback(feedback:unknown):unknown {
     if (!object(feedback)) return feedback;
-    const {steps,modelBeforeAutomatic:prior,previousBatch} = feedback;
+    const {requestFailed,...visible} = feedback;
+    const {steps,modelBeforeAutomatic:prior,previousBatch} = visible;
+    // Internal validation and reconciliation flags must not expand the model's feedback contract.
+    const project = (rows:unknown) => Array.isArray(rows) ? rows.map(row => {
+        if (!object(row)) return row;
+        const {invalid,expiry,invalidated,...step} = row;
+        return step;
+    }) : rows;
     // An automatic turn with no work inherits the model steps. Keep the error and window
     // but send the identical batch only once, including after a retry in another window.
     const repeated = object(prior) && prior.window === feedback.window && Array.isArray(steps) &&
         Array.isArray(prior.steps) && steps.some(recallValue) && samePayload(steps,prior.steps);
-    return {...feedback,modelBeforeAutomatic:repeated ? {...prior,steps:undefined} : prior,
+    return {...visible,steps:project(steps),corrections:project(visible.corrections),
+        modelBeforeAutomatic:promptFeedback(repeated ? {...prior,steps:undefined} : prior),
         previousBatch:promptFeedback(previousBatch)};
 }
 
@@ -352,11 +291,26 @@ function feedbackHasPage(feedback:unknown, query:string, page:ReturnType<typeof 
         object(batch) && Array.isArray(batch.steps) && batch.steps.some(matches));
 }
 
-export function observation(pair: Pair, actions: Action[], rows: HistoryEntry[], gap: boolean, remaining: number,
-    recall: string, feedback: unknown, previous: Waters = {}, notes: Note[] = [],
-    recalledSnapshots?: Awaited<ReturnType<Recordings['windowEvidence']>>,
-    page = recall ? recallPage(rows,recall,undefined,recalledSnapshots,pair.room.current_game!.participants) : undefined, noteStatus = '就绪',
-    batchesRemaining?: Record<string,number | null>) {
+type Observation = {
+    pair:Pair;
+    actions:Action[];
+    rows:HistoryEntry[];
+    gap:boolean;
+    remaining:number;
+    recall:string;
+    feedback:unknown;
+    previous?:Waters;
+    notes?:Note[];
+    recalledSnapshots?:Awaited<ReturnType<Recordings['windowEvidence']>>;
+    page?:ReturnType<typeof recallPage>;
+    noteStatus?:string;
+    batchesRemaining?:Record<string,number | null>;
+};
+
+export function observation({pair, actions, rows, gap, remaining, recall, feedback, previous = {}, notes = [],
+    recalledSnapshots, noteStatus = '就绪', batchesRemaining,
+    page = recall ? recallPage(rows,recall,undefined,recalledSnapshots,pair.room.current_game!.participants) : undefined,
+}:Observation) {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
     const receipts = promptFeedback(feedback);

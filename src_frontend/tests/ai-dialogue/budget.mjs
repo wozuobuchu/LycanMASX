@@ -92,11 +92,12 @@ test('a late recall gets one action request while an ordinary retry leaves the q
     }
     // Hold only the Worker that is retrying a failed fetch. It has not spent a second request yet.
     await host.evaluate(()=>{
+        let signupAttempts=0;
         const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(message,...args){
             if(message.kind==='decision'){
                 const v=JSON.parse(message.observation);
-                if(v.private.seat===1 && v.clock.phase==='sheriff_signup' && v.feedback?.detail==='厂商请求失败'){
+                if(v.private.seat===1 && v.clock.phase==='sheriff_signup' && ++signupAttempts===2){
                     window.releaseSignupRetry=()=>send.call(this,message,...args);
                     return;
                 }

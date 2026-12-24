@@ -89,12 +89,12 @@ function received(value: unknown, known = true) {
 }
 
 /** Keep each validation issue tied to the argument and constraints of this tool offer. */
-export function parseToolInput(def: ToolInput, input: unknown, invalid = false): {args:Fields; error?:string} {
+export function parseToolInput(def: ToolInput, input: unknown, invalid = false): {args:Fields; invalid?:true; error?:string} {
     const parsed = def.schema.safeParse(input);
     const args = object(input) ? Object.fromEntries(Object.entries(input).filter(([key]) => def.fields.includes(key))) : {};
     if (parsed.success && !invalid) return {args};
     const format = def.fields.length ? '应提交 JSON 对象，字段为 '+def.fields.join('、') : '应提交空对象 {}';
-    if (!object(input) || parsed.success) return {args,error:'工具参数未能解析为有效调用，'+received(input,false)+'，'+format};
+    if (!object(input) || parsed.success) return {args,invalid:true,error:'工具参数未能解析为有效调用，'+received(input,false)+'，'+format};
     const details: string[] = [];
     const itemCounts = new Map<string,number>();
     for (const issue of parsed.error.issues) {
@@ -113,5 +113,5 @@ export function parseToolInput(def: ToolInput, input: unknown, invalid = false):
             details.push(path+' '+received(item ? value[index] : value)+'，'+issue.message);
         }
     }
-    return {args,error:details.join('。')};
+    return {args,invalid:true,error:details.join('。')};
 }

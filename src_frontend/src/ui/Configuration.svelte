@@ -1,17 +1,17 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
     import { GameError, readTemplateCatalog, type Configuration, type Pair, type TemplateCatalog } from '../protocol/messages';
-    import { reason, type Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
     import { presetName, roleName, ruleNames, ruleValueName } from './game-labels';
-    import { badgeExplosion } from '../data/sheriff-badge';
-    let {session, pair}: {session:Session; pair:Pair} = $props();
+    import { badgeExplosion } from './catalog.ts';
+    let {session, pair}: {session:GameSession; pair:Pair} = $props();
     let catalog = $state<TemplateCatalog>({roles:[], presets:[]});
     let selection = $state(''), edited = $state<Configuration>({deck:{},rules:{}});
     let version = 0;
     let loading = $state(false);
     let readingCatalog = $state(true);
     let invalidField = $state('');
-    let validationNotice = '';
+    let validationIssue:GameError | undefined;
     let countsOpen = $state(false);
     let editor: HTMLDivElement;
     const groups = [
@@ -22,7 +22,7 @@
     const MIN_PLAYERS = 4, MAX_PLAYERS = 16;
     const playerCount = $derived(Object.values(edited.deck).reduce((total, count) => total + count, 0));
     const permissions = $derived(pair.self.actions.some(a => a.action === 'set_template'));
-    const pending = new Map<string,ReturnType<Session['command']>>();
+    const pending = new Map<string,ReturnType<GameSession['command']>>();
     const choices: Record<string,string[]> = {victory:['eliminate_group','eliminate_faction'],sheriff_badge_explosion:Object.keys(badgeExplosion.modes),witch_self_save:['forbidden','first_night_only','allowed'],guard_and_save:['die','survive']};
     let applied = $derived(JSON.stringify(pair.room.configuration));
     let appliedPreset = $derived(pair.room.preset_key ?? '');
@@ -40,7 +40,7 @@
         const seq = ++version;
         invalidField = '';
         loading = true;
-        // A → B → A can revisit an in-flight key. Session ignores duplicate jobs, so reuse A's reply.
+        // A → B → A can revisit an in-flight key. GameSession ignores duplicate jobs, so reuse A's reply.
         let request = pending.get(key);
         if (!request) {
             request = session.command('get_template', key ? {preset:key} : {}, 'get_template/' + key);
@@ -59,7 +59,7 @@
         if (!invalidField || !(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
         if (field.name !== invalidField && !field.name.startsWith(invalidField + '.')) return;
         invalidField = '';
-        if (session.notice === validationNotice) session.notice = '';
+        if (session.issue === validationIssue) session.issue = undefined;
     }
     async function apply() {
         invalidField = '';
@@ -69,7 +69,7 @@
             catch (error) {
                 if (error instanceof GameError && typeof error.detail.field === 'string') {
                     invalidField = error.detail.field;
-                    validationNotice = reason(error);
+                    validationIssue = error;
                     if (invalidField.startsWith('deck')) countsOpen = true;
                     await tick();
                     const field = editor?.querySelector<HTMLElement>(invalidField === 'deck' ? 'details summary' : '[aria-invalid=true]');

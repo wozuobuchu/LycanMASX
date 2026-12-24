@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as ui from '../src/ui/catalog.ts';
+import { actionResult, holdsPendingBatch } from '../src/ai/action-result.ts';
 import { roles, skills } from '../src/data/catalog.ts';
 import {EventEmitter} from 'node:events';
 import {finishBoard,watchRoom,mockMove,summarizeModelDecisions} from './hosted-room.mjs';
 import {verifyElection} from './election-evidence.mjs';
-import {canDispatch, LISTEN_COOLDOWN_MS, requestPurpose} from '../src/ai/budget.ts';
+import {exhausted, canDispatch, LISTEN_COOLDOWN_MS, requestPurpose} from '../src/ai/budget.ts';
 import {listeningDelay, observeListening, restoreListening} from '../src/ai/listening.ts';
 import {advanceBatch, batchOutcome, executeBatch, startBatch} from '../src/ai/batch.ts';
 import {checkpoint, ownsSavedWrite, recoverProgress, restoreMemory, restoreWindow} from '../src/ai/decision-recovery.ts';
@@ -15,7 +17,9 @@ import {parseToolInput, toolInput} from '../src/ai/tool-input.ts';
 import {toolPolicy} from '../src/ai/tool-policy.ts';
 import {decide} from '../src/ai/model.ts';
 import {refreshMoveDeadlines,requestMove} from '../src/ai/scheduler.ts';
-import {actionsFor,automaticMove,decisionBasis,evidenceWaters,historyAtDecision,moveArgs,observation,recallPage,relevantChat} from '../src/ai/turn.ts';
+import { actionsFor, moveArgs } from '../src/ai/action-adapter.ts';
+import { automaticMove } from '../src/ai/automatic-move.ts';
+import { decisionBasis, evidenceWaters, historyAtDecision, observation, recallPage, relevantChat } from '../src/ai/turn.ts';
 import {campaignEvidence,Recordings} from '../src/storage/recordings.ts';
 
 function player(actions=[]){
@@ -24,15 +28,15 @@ function player(actions=[]){
         last_result:{cards:[{seat:3,role:'hidden-next'}]}},self:{user_id:'22',private_stream_id:'10',actions,chat:{collaboration:'write'},
         current_game:{seat:2,role:'seer',dealt_role:'seer',faction:1,known_wolves:[],skills:[],submitted:[],knowledge:[]}}};
 }
-const inspect=(p,rows=[],query='',previous={})=>JSON.parse(observation(p,actionsFor(p),rows,false,20000,query,'',previous));
+const inspect=(p,rows=[],query='',previous={})=>JSON.parse(observation({pair:p,actions:actionsFor(p),rows,gap:false,remaining:20000,recall:query,feedback:'',previous}));
 const decision=id=>({action:'decision',decision_id:id,choices:['accept','reject'],candidates:[3],min_targets:1,max_targets:1});
 const chat=id=>({action:'game_chat',channel:'collaboration',decision_id:id});
 const ballotCall={id:'ballot',index:0,tool:'vote',args:{target:3}};
 
 test('live report counts each failed model round once and keeps accepted steps in mixed batches',()=>{
     const entry={provider:'deepseek',model:'offline',queuedMs:1,elapsedMs:3};
-    const accepted={state:'success',detail:'已受理'};
-    const invalid={...ballotCall,error:'invalid target'};
+    const accepted={state:'success',commandId:'accepted',detail:'译文'};
+    const invalid={...ballotCall,invalid:true,error:'invalid target'};
     const models=summarizeModelDecisions([
         {...entry,result:{ok:true,calls:[ballotCall,invalid,invalid]},steps:[accepted,{state:'failed'},{state:'skipped'}]},
         {...entry,result:{ok:true,calls:[invalid]},steps:[{state:'skipped'}]},
@@ -145,7 +149,7 @@ function mockDecisionRequest(t, onRequest) {
     return async (p,rows=[],gap=false,query='',{provider='deepseek',localActions=[],notes=[],feedback,page}={})=>{
         const options=[...actionsFor(p),...localActions];
         const result=await decide({provider,model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
-            observation:observation(p,options,rows,gap,20000,query,feedback,{},notes,undefined,page)});
+            observation:observation({pair:p,actions:options,rows,gap,remaining:20000,recall:query,feedback,notes,page})});
         assert.equal(result.ok,true,result.detail);
         return delivered;
     };
@@ -1120,7 +1124,7 @@ test('serialized and online batches consume the same receipts before moving to t
 
 test('a sorted batch stops on its first blocking failure and the window budget counts model requests',async()=>{
     const calls=['end_speak','use_skill_2','speak','recall','append_note','reply_5','pass','wait'].map((tool,index)=>
-        ({tool,index,id:String(index),args:{},error:tool==='reply_5' ? 'choice 未提供，应填写 accept 或 reject' : undefined}));
+        ({tool,index,id:String(index),args:{},invalid:tool==='reply_5',error:tool==='reply_5' ? 'choice 未提供，应填写 accept 或 reject' : undefined}));
     const submitted=[];
     const run=(calls,execute)=>{
         const live=calls.map(c=>({action:c.tool}));
@@ -1137,7 +1141,7 @@ test('a sorted batch stops on its first blocking failure and the window budget c
     assert.match(steps[4].detail,/前项未成功，未执行.*choice 未提供，应填写 accept 或 reject/);
     for (const waitOffered of [true,false]) {
         const batch=['end_speak','wait','speak'].map((tool,index)=>({tool,index,id:String(index),args:{},
-            error:tool==='wait' && !waitOffered ? '未提供此工具' : undefined}));
+            invalid:tool==='wait' && !waitOffered,error:tool==='wait' && !waitOffered ? '未提供此工具' : undefined}));
         const ordered=await run(batch,async()=>({state:'success',detail:'已完成'}));
         assert.deepEqual(ordered.map(s=>[s.tool,s.state]),[
             ['speak','success'],['wait',waitOffered ? 'success' : 'failed'],['end_speak',waitOffered ? 'success' : 'skipped'],
@@ -1148,7 +1152,7 @@ test('a sorted batch stops on its first blocking failure and the window budget c
 test('a failed tool only stops the remaining sorted calls when its local policy requires it',async()=>{
     const run=async(names,{errors=[],hidden=[],closed=false,receipt}={})=>{
         const calls=names.map((tool,index)=>({tool,index,id:String(index),batchId:'K',args:{},
-            error:errors.includes(tool)?'参数错误':undefined,stopOnFailure:tool==='recall'}));
+            invalid:errors.includes(tool),error:errors.includes(tool)?'参数错误':undefined,stopOnFailure:tool==='recall'}));
         const offered=names.map(action=>({action})), live=offered.filter(a=>!hidden.includes(a.action));
         const batch=JSON.parse(JSON.stringify(startBatch('1',calls,offered)));
         const steps=await executeBatch(batch,()=>({window:closed?'2':'1',permissions:{live,passCompleted:false}}),
@@ -1203,11 +1207,11 @@ test('notes interleave with recall in source order and survive later failures, h
     for(const fault of ['none','expired','single','invalid_target','storage','length']){
         const applied=[];
         const batch=startBatch('1',structuredClone(calls),live);
-        if(fault==='length')batch.remaining[0].error='最多 200 个码点';
+        if(fault==='length')Object.assign(batch.remaining[0],{invalid:true,error:'最多 200 个码点'});
         const steps=await executeBatch(batch,()=>({window:'1',permissions:{live,passCompleted:false}}),async c=>{
             applied.push(c.index);
-            if(c.tool==='vote' && fault==='expired')return {state:'expired',detail:'deadline_passed'};
-            if(c.tool==='vote' && fault==='single')return {state:'expired',detail:'本项已过期'};
+            if(c.tool==='vote' && fault==='expired')return {state:'expired',expiry:'deadline_passed',detail:''};
+            if(c.tool==='vote' && fault==='single')return {state:'expired',detail:'deadline_passed'};
             if(c.tool==='vote' && fault==='invalid_target')return {state:'failed',detail:fault};
             if(c.index===0 && fault==='storage')return {state:'failed',detail:'笔记写入失败'};
             return {state:'success',detail:'ok'};
@@ -1241,7 +1245,7 @@ function detachedNotes(batch){
 }
 
 function noteBatch(window,batchId,...edits){
-    const calls=edits.map(([tool,args,error],index)=>({tool,args,...error && {error},id:String(index),index,batchId}));
+    const calls=edits.map(([tool,args,error],index)=>({tool,args,...error && {invalid:true,error},id:String(index),index,batchId}));
     return startBatch(window,calls,calls.map(call=>({action:call.tool})));
 }
 
@@ -1408,4 +1412,84 @@ test('a late vote corrects the original step without changing earlier notes or a
     assert.deepEqual(result.feedback.corrections.map(s=>[s.window,s.tool,s.state]),[['1','vote','success']]);
     assert.equal(result.feedback.detail,'新一窗');
     assert.equal(result.feedback.window,'2');
+});
+
+test('localized role, trigger and skill labels never enter recall, the prompt or eligibility',t=>{
+    const p=player();
+    const skill='inspect_alignment', passive='detect_neighbor_wolf';
+    p.room.current_game.configuration.rules.sheriff=true;
+    p.room.current_game.configuration.rules.sheriff_badge_explosion='single';
+    p.self.current_game.skills=[{skill,skill_instance_id:'12'}];
+    const rows=[{stream:'private',event:{seq:'1',event:'knowledge',kind:'skill_received',skill}}];
+    const query=skills[skill].name;
+    const observe=()=>observation({pair:p,actions:[],rows,gap:false,remaining:20000,recall:query,feedback:''});
+    const prompt=observe();
+    const expected=recallPage(rows,query);
+    assert.equal(expected.entries.length,1);
+    for(const item of [ui.skills[skill],ui.skills[passive],ui.roles.seer,ui.badgeExplosion.modes]){
+        const original={...item};
+        t.after(()=>Object.assign(item,original));
+    }
+    for(const label of ['Inspect','自动触发','']){
+        Object.assign(ui.skills[skill],{name:label,trigger:label});
+        Object.assign(ui.skills[passive],{name:label,trigger:label});
+        ui.roles.seer.name=label;
+        ui.badgeExplosion.modes.single=label;
+        assert.equal(ui.passiveSkills.has(skill),false);
+        assert.equal(ui.passiveSkills.has(passive),true);
+        assert.equal(observe(),prompt);
+        assert.deepEqual(recallPage(rows,query),expected);
+        assert.deepEqual(recallPage(rows,'受赠').entries,expected.entries);
+    }
+});
+
+test('display details cannot validate a malformed call or determine whether a reopened ballot keeps its slot',()=>{
+    const live=[{action:'vote',candidates:[3]}], context={window:'1',permissions:{live,passCompleted:false}};
+    for(const detail of ['','已受理','deadline_passed']){
+        const invalid={...ballotCall,invalid:true,error:detail};
+        const next=advanceBatch(startBatch('1',[invalid],live),context);
+        assert.equal(next.receipt.state,'failed');
+        const receipt={state:'vote_reopened',id:'cmd',sequence:'6',protocolCheck:{lastSequence:'5'}};
+        const reopened=actionResult(receipt,ballotCall.args);
+        const unknown=actionResult({...receipt,state:'unknown'},ballotCall.args);
+        assert.equal(holdsPendingBatch({...reopened,detail,nextAction:''}),false);
+        assert.equal(holdsPendingBatch({...unknown,detail,nextAction:'相同提示'}),true);
+        assert.equal(holdsPendingBatch({...reopened,detail,protocolCheck:{lastSequence:'6'}}),true);
+    }
+    assert.equal(exhausted({failures:0,count:10}),'requests');
+    assert.equal(exhausted({failures:3,count:1}),'failures');
+});
+
+test('late automatic corrections follow the exact step even if another result has the same empty label',()=>{
+    const step={batchId:'automatic',index:0};
+    const steps=[{...ballotCall,...step,state:'unconfirmed',detail:''}];
+    const entry={kind:'automatic',reason:'',window:'1',steps,outcome:''};
+    const newer={...steps[0],batchId:'new'};
+    const feedback={window:'2',automatic:true,detail:'',steps:[newer],
+        previousBatch:{window:'1',steps,automatic:true,detail:''}};
+    const result=correctDecision(entry,feedback,step,{state:'accepted'},'');
+    assert.equal(result.feedback.detail,'');
+    assert.deepEqual(result.feedback.steps,[newer]);
+    assert.equal(result.feedback.previousBatch.steps[0].state,'success');
+    assert.equal(result.feedback.previousBatch.detail,'，'+result.decision.outcome);
+    assert.equal(correctDecision(result.decision,result.feedback,step,{state:'accepted'},''),undefined);
+});
+
+test('internal recovery markers are excluded even from nested prompt feedback',()=>{
+    const p=player();
+    const data={pair:p,actions:[],rows:[],gap:false,remaining:15000,recall:''};
+    const step={...ballotCall,detail:'',state:'unconfirmed'};
+    const feedback=s=>({window:'8',steps:[s],corrections:[s],previousBatch:{window:'7',steps:[s]},modelBeforeAutomatic:{window:'8',steps:[s]}});
+    const clean=observation({...data,feedback:feedback(step)});
+    const flags=feedback({...step,invalid:true,expiry:'deadline_passed',invalidated:true});
+    assert.equal(observation({...data,feedback:{...flags,requestFailed:true}}),clean);
+});
+
+test('an incomplete validation checkpoint cannot turn a malformed handoff into a legal command',()=>{
+    const live=[{action:'end_speech'}];
+    const call={batchId:'B',index:0,id:'f',tool:'end_speak',args:{},error:''};
+    const restore=c=>restoreWindow('5',{window:'5',count:1,pendingBatch:startBatch('5',[c],live)},[]).pendingBatch;
+    assert.equal(restore(call),undefined);
+    const batch=restore({...call,invalid:true});
+    assert.equal(advanceBatch(batch,{window:'5',permissions:{live,passCompleted:false}}).receipt.state,'failed');
 });

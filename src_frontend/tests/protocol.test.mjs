@@ -1,3 +1,4 @@
+import { advanceCursor, mergeHistory } from '../src/session/history.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestSettings } from '../request-settings.mjs';
@@ -157,12 +158,12 @@ test('missing page requests a fresh pair and manual recovery observes the config
     const page = {event:'page',room_id:'0',game_id:null,version:'10',kind:'room_snapshot',index:0,last:false,fragment:'{'};
     emit(page); emit({...page,index:2});
     await new Promise(resolve => setTimeout(resolve, 75));
-    assert.equal(client.notice, 'timeout');
+    assert.equal(client.recoveryError?.code,'timeout');
     assert.equal(sent.filter(op => op === 'room_snapshot').length, 1);
     const retry = client.recover();
     emit({op:'room_snapshot',request_id:String(sent.length),ok:true,after_version:'10'});
     await retry;
-    assert.equal(client.notice, '');
+    assert.equal(client.recoveryError,undefined);
     client.disconnect();
 });
 
@@ -225,7 +226,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(client.historyPending,false);
     assert.equal(syncCount,3);
-    assert.equal(client.notice,'');
+    assert.equal(client.recoveryError,undefined);
     stamp.version='5';
     batch('event_batch','public',{events:[{event:'chat',seq:'2',text:'本窗发言'}]});
     assert.equal(client.historyPending,false,'ordinary same-window evidence can arrive ahead of a snapshot');
@@ -265,7 +266,7 @@ test('hosted decisions wait for missing opening history and each announced windo
     await exhausted;
     assert.equal(syncCount,4,'zero extra retries permits one sync read');
     assert.equal(client.historyPending,false);
-    assert.equal(client.notice,'timeout','the seat can proceed with a visible history gap');
+    assert.equal(client.recoveryError?.code,'timeout','the seat can proceed with a visible history gap');
 });
 
 test('request timers are per send, detached from pushes and retry budget', async t => {
@@ -316,4 +317,22 @@ test('request timers are per send, detached from pushes and retry budget', async
     await assert.rejects(interrupted,/cancelled/);
     assert.equal(await disconnected,undefined);
     assert.equal(progress.at(-1), false);
+});
+
+test('each private history keeps its own cursor and live provenance through duplicate replay',()=>{
+    const cursor={game_id:'1',private_stream_id:'2',private_seq:'0',public_seq:'0'};
+    const batch={event:'event_batch',game_id:'1',private_stream_id:'2',stream:'private',water:'3',events:[{seq:'1'},{seq:'3'}]};
+    assert.equal(advanceCursor(cursor,{...batch,private_stream_id:'3'}),undefined);
+    assert.equal(advanceCursor(cursor,{...batch,game_id:'4'}),undefined);
+    assert.equal(cursor.private_seq,'0');
+    assert.equal(advanceCursor(cursor,batch),'recover');
+    assert.equal(cursor.private_seq,'1');
+    assert.equal(advanceCursor(cursor,{...batch,event:'sync_batch',truncated:true}),'gap');
+    assert.deepEqual([cursor.public_seq,cursor.private_seq],['0','3']);
+    const row={stream:'private',event:{seq:'1',sender:'9',text:'原文'},live:true};
+    const initial=mergeHistory([], [row],()=> '同名');
+    const duplicate={...row,live:false};
+    const rows=mergeHistory(initial,[duplicate,{...duplicate,stream:'public'}],()=> '改名');
+    assert.deepEqual(rows.map(r=>[r.stream,r.live,r.event.name,r.event.text]),[
+        ['public',false,'改名','原文'],['private',true,'同名','原文']]);
 });

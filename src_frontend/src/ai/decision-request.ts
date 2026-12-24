@@ -9,7 +9,8 @@ import type { DecisionRunner } from './decision-runner.ts';
 import type { ModelConfig } from './providers.ts';
 import { requestMove } from './scheduler.ts';
 import { toolPolicy } from './tool-policy.ts';
-import { actionsFor, decisionBasis, evidenceWaters, historyAtDecision, observation, toolName } from './turn.ts';
+import { actionsFor, toolName } from './action-adapter.ts';
+import { decisionBasis, evidenceWaters, historyAtDecision, observation } from './turn.ts';
 
 export type RequestOptions = {
     config:ModelConfig; menu:Action[]; permit:RequestBudget; passive:boolean;
@@ -35,7 +36,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         if (!sameOptions(offered,actionsFor(s.pair!))) return false;
         return decisionBasis(s.pair!,s.history) === basis;
     };
-    runner.status('排队');
+    runner.status('queued');
     if (!dispatchable()) return;
     let history = rows;
     if (!state.followUpReserved && (!rows.length || client.recordingGap)) {
@@ -59,8 +60,11 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         if (passive || privateDiscussion && hasFollowUpSlot) menu.push({action:'wait'});
         if (history.length && batchesRemaining.recall && hasFollowUpSlot) menu.push({action:'recall'});
         const last = state.recalled;
-        input = observation(pair,menu,history,s.gap || !!s.recoveryError || !!last?.gap,remainingMs,last?.query ?? '',
-            memory.feedback,memory.reviewed,memory.notebook.notes,undefined,last,memory.notebook.status,batchesRemaining);
+        input = observation({
+            pair, actions:menu, rows:history, remaining:remainingMs, gap:s.gap || !!s.recoveryError || !!last?.gap,
+            recall:last?.query ?? '', page:last, feedback:memory.feedback, previous:memory.reviewed,
+            notes:memory.notebook.notes, noteStatus:memory.notebook.status, batchesRemaining,
+        });
         return input;
     },() => {
         if (!dispatchable()) return false;
@@ -69,7 +73,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         const replacing = state.replacement;
         state.replacement = false;
         runner.requestStarted = true;
-        state.attempts++; count(1); memory.reviewed = delivered; runner.status('思考');
+        state.attempts++; count(1); memory.reviewed = delivered; runner.status('thinking');
         // A handoff may cancel the Worker after fetch but before its acknowledgement.
         // Reserve the evidence with the request slot and refund both on confirmed expiry.
         if (listening) memory.listening = {...listening,pending:false,

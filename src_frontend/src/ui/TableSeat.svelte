@@ -1,8 +1,8 @@
 <script lang="ts">
     import { playerAvatarHref, vacantSeat, cardBack, seatStates } from '../data/game-art';
-    import { roles, type RoleId } from '../data/catalog';
+    import { roles, type RoleId } from './catalog.ts';
     import type { Member, Pair, Participant } from '../protocol/messages';
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
     import type { TableTurn } from './table-turn.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import IdentityStamp from './IdentityStamp.svelte';
@@ -10,16 +10,16 @@
     import RoleEmblem from './RoleEmblem.svelte';
     import type { Announcement } from './judge-playback';
     let {number,member,player,pair,session,turn,marks,expired,announcement}:{number:number|null;member?:Member;player?:Participant;
-        pair:Pair;session:Session;turn:TableTurn;marks?:SeatMarks;expired:boolean;announcement?:Announcement|null}=$props();
+        pair:Pair;session:GameSession;turn:TableTurn;marks?:SeatMarks;expired:boolean;announcement?:Announcement|null}=$props();
     const userId=$derived(player?.user_id ?? member?.user_id);
     const self=$derived(member?.user_id===pair.self.user_id), name=$derived(player?.display_name ?? member?.name ?? '空座');
     const hand=$derived(pair.self.current_game);
     const face=$derived((self ? hand?.role : undefined) ?? player?.role);
-    const wolfLabel=$derived.by(()=>{
-        if (!player || !hand || player.seat===hand.seat) return '';
-        if (Array.isArray(hand.mutual_wolves) && hand.mutual_wolves.includes(player.seat)) return '互认狼队友';
-        if (Array.isArray(hand.known_wolves) && hand.known_wolves.includes(player.seat)) return '已知狼人';
-        return '';
+    const wolfLabels = {mutual:'互认狼队友',known:'已知狼人'};
+    const wolf=$derived.by(()=>{
+        if (!player || !hand || player.seat===hand.seat) return;
+        if (Array.isArray(hand.mutual_wolves) && hand.mutual_wolves.includes(player.seat)) return 'mutual' as const;
+        if (Array.isArray(hand.known_wolves) && hand.known_wolves.includes(player.seat)) return 'known' as const;
     });
     const seatState=$derived(player && !player.alive ? 'out' : member && !member.online ? 'offline' : !member ? 'empty' :
         number===null ? 'seated' : pair.room.current_game?.speaker===number ? 'speaking' : pair.room.running ? 'alive' : member.ready ? 'ready' : 'seated');
@@ -98,7 +98,7 @@
         </span>
         <div class="seat-person"><strong>{name}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/>{number===null && member?.online ? '观战中' : seatStates[seatState]}{self ? ' 我' : ''}{member && !member.online && seatState!=='offline' ? ' 离线' : ''}</small>{/if}</div></div>
     {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/>{roles[face as RoleId].name}
-        {:else if wolfLabel}<GameGlyph name="wolf_attack" size={15}/>{wolfLabel}
+        {:else if wolf}<GameGlyph name="wolf_attack" size={15}/>{wolfLabels[wolf]}
         {:else}<img src={cardBack} alt=""/>未亮牌{/if}</div>{/if}
     {#if eligible && number!==null}<button class="seat-hit" data-target-seat={number} aria-label={'选择 '+number+' 号席 '+name} aria-pressed={selected} onclick={()=>turn.toggle(number!)}><span>{selected ? '✓' : ''}</span></button>
     {:else if sit}<button class="seat-hit sit" data-sit={number} aria-label={'入座 '+number+' 号席'} aria-busy={!!session.sending['sit/'+number]} onclick={()=>session.command('sit',{seat:number},'sit/'+number)}><span>入座</span></button>{/if}

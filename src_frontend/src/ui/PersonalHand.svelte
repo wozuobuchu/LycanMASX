@@ -1,6 +1,6 @@
 <script lang="ts">
     import { cardBack, skillGlyph } from '../data/game-art';
-    import { roles, type RoleId, skills, type SkillId } from '../data/catalog';
+    import { roles, type RoleId, passiveSkills } from './catalog.ts';
     import type { Pair, Action } from '../protocol/messages';
     import type { TableTurn } from './table-turn.svelte';
     import { turnLabel } from './table-turn.svelte';
@@ -35,7 +35,7 @@
         <section class="personal-tools"><h3>我的行动</h3>
             {#each held as s}
                 {const a = $derived(turn.tasks.find(t=>t.skill_instance_id===s.skill_instance_id && t.skill===s.skill))}
-                {#if a || skills[s.skill as SkillId]?.trigger!=='自动触发'}
+                {#if a || !passiveSkills.has(s.skill)}
                     <button class="ability" data-ability={s.skill} disabled={!a || expired} aria-pressed={a ? turn.isActive(a) : undefined} onclick={()=>a && selectAction(a)}
                         title={sourceName(s.source?.origin)+'　'+(s.remaining==null ? '不限次数' : '剩余 '+s.remaining)+'　实例 '+s.skill_instance_id}>
                         <GameGlyph name={skillGlyph(s.skill)}/>{skillName(s.skill)}{#if s.remaining!=null}<small>×{s.remaining}</small>{/if}</button>

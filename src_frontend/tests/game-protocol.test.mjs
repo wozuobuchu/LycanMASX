@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { transformWithOxc } from 'vite';
-import { actionsFor, observation } from '../src/ai/turn.ts';
+import { actionsFor } from '../src/ai/action-adapter.ts';
+import { observation } from '../src/ai/turn.ts';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 
@@ -196,7 +197,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     }, server.url);
     assert.deepEqual(results.checks, [true, true, 1, true, 0, 1, true, true, '8', true, '5', true]);
     const {frame,legacyRows,gap}=results;
-    const view=query=>JSON.parse(observation(frame,actionsFor(frame),legacyRows,gap,15000,query,''));
+    const view=query=>JSON.parse(observation({pair:frame,actions:actionsFor(frame),rows:legacyRows,gap,remaining:15000,recall:query,feedback:''}));
     assert.equal(view('3号').historyGap,true);
     assert.equal(view('public#70').recalled[0].event.observed_window,null);
     assert.deepEqual(view('窗口'+frame.room.window_id).recalled.map(row=>row.event.seq),['71','72','73']);

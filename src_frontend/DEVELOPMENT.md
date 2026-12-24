@@ -31,7 +31,17 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 | 选服与恢复身份 | [服务器地址](src/protocol/servers.ts)、[连接](src/protocol/connection.ts)、[GameClient](src/protocol/client.ts) | 切换连接时隔离旧回调。收到 `authenticated` 后，原房间可能仍在绑定，见[重连状态](../src_backend/BACKEND_PROTOCOL.md#connect)。 |
 | 牌面与历史 | [RoomFeed](src/protocol/feed.ts)、[本地录像](src/storage/recordings.ts) | 公私快照要配对。两条事件流分别去重，实际保存的游标可能落后于快照水位，见[分页与恢复](../src_backend/BACKEND_PROTOCOL.md#events)。 |
 | 真人操作 | [牌桌](src/ui/GameTable.svelte)、[本窗操作](src/ui/table-turn.svelte.ts)、[聊天](src/ui/Chat.svelte) | 从本人 `actions` 读候选、数量和决策 ID。频道权限看 `chat`，技能实例和邀请分开处理。 |
-| 提交与核对 | [ActionQueue](src/protocol/actions.ts)、[回执组件](src/ui/ActionReceipt.svelte) | 同席串行提交。回执丢失时先核对快照与历史，旧窗口已失效的动作不能重发。`request_id` 用于关联回执，局内防重依赖 `sequence`。 |
+| 提交与核对 | [ActionQueue](src/protocol/actions/queue.ts)、[回执组件](src/ui/ActionReceipt.svelte) | 同席串行提交。回执丢失时先核对快照与历史，旧窗口已失效的动作不能重发。`request_id` 用于关联回执，局内防重依赖 `sequence`。 |
+
+[GameSession](src/session/game-session.svelte.ts)按身份组装[登录](src/session/login.ts)、[重连退避](src/session/reconnect.ts)、[历史合并](src/session/history.ts)与[房间写入核对](src/session/room-management.svelte.ts)。[HumanSession](src/ui/session.svelte.ts)在快照配对后恢复操作，并处理聊天回显。[HostedSeat](src/ai/seat.svelte.ts)同步记录每张配对快照的变化，等该席历史和权限就绪后再恢复匹配窗口、批次和步骤的行动。丢失入房回执时保留待核对的身份。重连确认在大厅才释放，恢复到别的房间则暂停。
+
+[行动证据](src/protocol/actions/evidence.ts)区分序号消耗、选项失效与结果确认。仅凭序号消耗不能认定成功，已消耗的命令不得重发。连续发送相同正文时还要核对独立的聊天回显。手动核对和结束核对入口对真人与托管席均可用。
+
+### 界面文案与模型词表
+
+- UI 使用稳定的页签 ID、技能类别、运行阶段、协议错误码和操作身份。提示可以重名或为空。校验字段和提示清除归属通过原错误对象关联。
+- 本地化角色、技能、板型和警徽说明时修改[界面图鉴](src/ui/catalog.ts)。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
+- 模型使用[原始词表](src/data/catalog.ts)和独立的中文提示词。`observation({pair, actions, rows, gap, remaining, recall, feedback, ...})` 使用具名参数。保留“警选”“更早”“受赠”等回查语法，昵称、发言和笔记按原文传递。管理面板展示的工具回执与模型诊断也保留原文，如需翻译，应在渲染端转换，避免改写模型反馈。
 
 ## AI 托管
 
@@ -51,7 +61,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 | [公开旁听](src/ai/listening.ts) | 警上、白天和 PK 发言期间，有打断或退水权限的旁听席首次收到新证据立即推理。每席从实际发出请求起冷却 20 秒，期间跨发言人合并证据，到期按当前权限处理。无新证据时不请求。轮到本人或阶段结束时清空旁听状态。 |
 | 旁听证据与时限 | 他人公开发言、翻牌、出局、候选名单或本席打断及退水权限变化可触发旁听。单纯开窗和交棒不触发。同一决策的续问、纠错和因行动选项变化而发起的替换请求不受冷却限制。剩余时间少于 8 秒时禁止发起任何旁听请求，同轮未处理的证据留到下一窗。 |
 | [工具批次](src/storage/batches.ts) | 除 `wait`、`end_speak`、`pass` 外，每类工具每席每窗最多 2 批。同一回复同类工具多次成功只占 1 批，全部失败不占批次。技能实例共用一类，邀请答复共用一类，各协作聊天共用一类，追加、修改和删除笔记共用一类。 |
-| [剩余行动](src/ai/seat.svelte.ts) | 仅剩交棒或放弃可选技能时直接提交。耗尽请求或达到连续失败上限时，按当前权限交棒、弃权、不竞选、拒绝决策或选择顺时针。必选摄梦和崇拜从合法候选中随机选取。 |
+| [剩余行动](src/ai/automatic-move.ts) | 仅剩交棒或放弃可选技能时直接提交。耗尽请求或达到连续失败上限时，按当前权限交棒、弃权、不竞选、拒绝决策或选择顺时针。必选摄梦和崇拜从合法候选中随机选取。 |
 | 同窗恢复 | 重新托管沿用已用请求、剩余批次、预留与回查位置。笔记按局保存，每席最多 16 条，每条最多 200 个 Unicode 码点。 |
 
 旁听冷却时长由 [budget.ts](src/ai/budget.ts) 中的 `LISTEN_COOLDOWN_MS` 控制，单位为毫秒，修改后重新构建前端即可。旁听截止时间由 `LISTEN_CUTOFF_MS` 控制。
@@ -151,10 +161,10 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 | 窄屏牌桌 | 容器净宽小于 900 px 时，席位分 2–4 列独立滚动，底牌和聊天改用抽屉。日月镜通常在上方，行动区在下方。视口高度不超过 560 px 且容器净宽至少 530 px 时，日月镜和行动区移到左列，右列显示播报和席位。 |
 | [法官播报](src/ui/judge-events.ts) | 公开播报使用[非对称横幅](src/ui/JudgeBanner.svelte)，叠在[日月镜](src/ui/table/CelestialMirror.svelte)上方，私有消息仅进入个人操作区，标明「仅你可见」。动画期间仍可操作新窗口。[播报队列](src/ui/judge-playback.ts)按事件自身的窗口号核对开窗提示，公私事件分别使用对应的快照水位。结算后跳过已隐藏的开窗提示和私有记录，继续按顺序播放公开结果。[投票连线](src/ui/table/BallotLinks.svelte)仅使用当前公开播报中已投出的票，不从私有行动或匿名结果反推。席位和结算只渲染本席快照可见的身份，发牌翻转跟随实时首夜播报。 |
 | [行动卡](src/ui/TurnCard.svelte) | 行动区常驻，底牌技能与待办标签只切换操作，保留仍合法的草稿。警长报名以本席快照的 `submitted` 高亮当前选择，服务端允许时可直接改选。行动、回执和等待共用原来的位置。有待办时优先显示操作，无待办时根据本窗提交记录显示结果。正式退水没有提交记录，需核对回执所属窗口与警选阶段。回执未确认时保留核对入口。 |
-| [聊天](src/ui/Chat.svelte) | [聊天浮窗](src/ui/table/chat.css)的频道标签在输入框左下方等宽排列，溢出时横向滚动，发送按钮独立靠右。各频道独立保存未读数与草稿。[自动收放](src/ui/chat-attention.ts)只接收当前可见频道，按消息 ID 去重，忽略初始快照、补发、本人回显与系统事件。新的未答决策只收起一次，可手动重开。已提交后的改投、发言与遗言不触发强制收起。可选的插话技能在主动选中时才优先。待办清空时重新检查未读和频道权限。多份协作邀请各用一个标签。发言保留发送时的席位，其他成员离房后仍能辨认原消息。真人发言丢失回执时，`Session` 在核对结果不明或历史合并后，调用 `ActionQueue.confirmChatEcho` 检查同局同流的发送人、原窗口、频道、文本和独立消息序号。此步骤只确认匹配回显，不发起重试。`submitChat` 返回本地提交 ID。`Session` 收到成功回执或核对到回显后，只清除 ID 匹配的草稿。等待期间重新输入的相同文字也会保留。 |
+| [聊天](src/ui/Chat.svelte) | [聊天浮窗](src/ui/table/chat.css)的频道标签在输入框左下方等宽排列，溢出时横向滚动，发送按钮独立靠右。各频道独立保存未读数与草稿。[自动收放](src/ui/chat-attention.ts)只接收当前可见频道，按消息 ID 去重，忽略初始快照、补发、本人回显与系统事件。新的未答决策只收起一次，可手动重开。已提交后的改投、发言与遗言不触发强制收起。可选的插话技能在主动选中时才优先。待办清空时重新检查未读和频道权限。多份协作邀请各用一个标签。发言保留发送时的席位，其他成员离房后仍能辨认原消息。真人发言丢失回执时，`HumanSession` 在核对结果不明或历史合并后，调用 `ActionQueue.confirmChatEcho` 检查同局同流的发送人、原窗口、频道、文本和独立消息序号。此步骤只确认匹配回显，不发起重试。`submitChat` 返回本地提交 ID。`HumanSession` 收到成功回执或核对到回显后，只清除 ID 匹配的草稿。等待期间重新输入的相同文字也会保留。 |
 | [AI 管理](src/ui/AiManager.svelte) | 非模态抽屉最宽 680 px。房内优先显示调度名单，低高度时批量操作跟随内容滚动。窄屏从详情返回时焦点回到名单。 |
 
-[会话](src/ui/session.svelte.ts)在内存中按频道保存已读位置和草稿，从复盘回桌或自动重连到同一局时沿用。结算保留公开记录的已读位置，切回全房聊天时清空草稿。切换房间、局号、身份或私有流时两者都重置。
+[真人会话](src/ui/session.svelte.ts)在内存中按频道保存已读位置和草稿，从复盘回桌或自动重连到同一局时沿用。结算保留公开记录的已读位置，切回全房聊天时清空草稿。切换房间、局号、身份或私有流时两者都重置。
 
 [牌桌分层样式](src/ui/table/layers.css)固定播报区域、席位高度和个人操作槽。开局条件用原生弹出层，公共横幅放在席位区上方，私人结果放在个人浮卡。技能选择记录留在私有知识中，由行动卡显示提交反馈，查验结果等新信息仍独立播报。日月镜的裁切、银边、倒计时和准备状态共用一条路径，桌面和窄屏各有一套轮廓。席位的银边、头像与私有标记独立定位，命中区域和装饰层分离。结算、提示、私有记录浮在牌桌上。新增动效时，使用[房间联调工具](tests/room-browser.mjs)的 `sampleCourt` 逐帧核对席位、按钮位置和滚动尺寸，允许 1 CSS px 的舍入差异。
 
@@ -168,7 +178,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
 - **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。对象条目顺序决定离线图鉴顺序。只改文案时运行 `node --run catalog:docs` 刷新表格。
-- **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴、牌桌和 AI 通过 [catalog.ts](src/data/catalog.ts) 读取同一份角色和技能信息。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
+- **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
 - **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底牌立绘按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在宽度大于 700 px 时采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，[配牌](src/ui/DeckCards.svelte)复用同一舞台，传入底部操作区后禁用翻页与滑动，锁定始终绑定打开时的角色和副本序号。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
 - **立绘取景**由 [palette.ts](src/ui/guide/palette.ts) 统一维护。图鉴详情与个人底牌允许立绘伸出装饰边框，按原图高度的比例在 `topMargin` 中记录人物上方的透明留白，默认值为 0。替换立绘时同步检查头像带的眼睛位置 `eyes` 和强调色 `roleTone`。

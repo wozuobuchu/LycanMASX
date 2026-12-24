@@ -2,12 +2,12 @@ import { actionKey, sameStep, type ActionQueue, type StepRef } from '../protocol
 import { isId, object } from '../protocol/messages.ts';
 import { restoreBatchIds } from '../storage/batches.ts';
 import type { ConfirmedAction, PendingBatch, StepResult } from './batch.ts';
-import { interruptedStep } from './decision-feedback.ts';
+import { actionResult } from './action-result.ts';
 import { restoreListening } from './listening.ts';
 import type { ToolCall } from './providers.ts';
 import { GameMemory, WindowState, type Recall } from './seat-state.ts';
 import { isNote, toolPolicy } from './tool-policy.ts';
-import { toolName } from './turn.ts';
+import { toolName } from './action-adapter.ts';
 
 export function isRecall(value: unknown): value is Recall {
     return object(value) && typeof value.query === 'string' && typeof value.gap === 'boolean' && Array.isArray(value.entries) &&
@@ -16,8 +16,10 @@ export function isRecall(value: unknown): value is Recall {
 }
 
 function isPendingBatch(value: unknown): value is PendingBatch {
+    // An error without its validation flag is an incomplete checkpoint, never an executable call.
     const call = (item: unknown) => object(item) && typeof item.batchId === 'string' && typeof item.id === 'string' && Number.isSafeInteger(item.index) &&
-        typeof item.tool === 'string' && object(item.args);
+        typeof item.tool === 'string' && object(item.args) &&
+        (item.invalid === undefined || item.invalid === true) && (item.error === undefined || item.invalid === true && typeof item.error === 'string');
     return object(value) && isId(value.window) && Array.isArray(value.offered) && (value.phase === 'ready' || value.phase === 'wire') &&
         Array.isArray(value.completed) && Array.isArray(value.remaining) && (value.remaining.length > 0 || value.completed.length > 0) &&
         value.completed.every(step => call(step) && ['success','expired','failed','unconfirmed','speech_ended','skipped','note_pending'].includes(step.state)) &&
@@ -139,9 +141,7 @@ export function recoverProgress(state:WindowState, detached:ReturnType<ActionQue
         state.consumed.set(actionKey(write.action),write.step);
     let receipt:StepResult | undefined;
     if (first && (write || confirmed || batch.phase === 'wire')) {
-        receipt = {...(confirmed ? {state:'success' as const,detail:'已受理'} : interruptedStep(write?.state,write?.code,first.args)),
-            commandId:write?.id ?? confirmed?.commandId,sequence:write?.sequence ?? confirmed?.sequence,
-            protocolCheck:write?.protocolCheck ?? confirmed?.protocolCheck};
+        receipt = actionResult(write ?? (confirmed && {...confirmed,id:confirmed.commandId,state:'accepted'}),first.args);
     }
     const late = write?.lateReceipt && write.step ? {step:write.step,receipt:write.lateReceipt} : undefined;
     return {batch,receipt,confirmed,late};

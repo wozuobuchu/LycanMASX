@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gameServer, readGameWindow } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
+import { skipNight } from './fixtures/ai-dialogue.mjs';
 import { providers } from '../src/ai/providers.ts';
 import { button, enter, forwardSocket, player } from './room-browser.mjs';
 import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab } from './hosted-room.mjs';
@@ -132,6 +133,131 @@ test('phone landscape keeps each hosted seat and the batch actions reachable', a
     await last.getByRole('checkbox').check();
     await button(host,'入座并准备').click();
     await last.getByRole('status').filter({hasText:'已准备'}).waitFor();
+});
+
+for (const outcome of ['lobby','seat','expired']) test('lost AI join receipt is checked once on reconnect · '+outcome,
+    {timeout:30000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server);
+    const joined=outcome==='seat';
+    const login=Promise.withResolvers(), resume=Promise.withResolvers();
+    t.after(()=>resume.resolve());
+    let writes=0, logins=0;
+    await forwardSocket(host,server.url,server.url, async (m,_route,upstream)=>{
+        if(m.op==='join_room'){
+            writes++;
+            if(!joined && writes===1){upstream.close();return false;}
+        }
+        if(m.op==='reconnect'){
+            logins++;login.resolve();await resume.promise;
+            if(outcome==='expired'){
+                _route.send(JSON.stringify({op:m.op,request_id:m.request_id,ok:false,error:'invalid_credentials'}));
+                return false;
+            }
+        }
+    }, (m,_route,upstream)=>{
+        if(m.op==='join_room' && m.ok && writes===1){upstream.close();return false;}
+    });
+    await addProfile(host,1,'deepseek','offline-join');
+    await tab(host,'房间调度').click();
+    const row=botRow(host,1), join=button(host,'拉入当前房间');
+    await row.getByRole('checkbox').check();
+    await join.click();
+    await host.locator('li[data-retrying=true]').waitFor();
+    assert.ok(await join.isDisabled(),'the reconnect backoff still owns the original join');
+    await login.promise;
+    try {
+        await row.locator('.state').filter({hasText:'正在连接'}).waitFor();
+        assert.ok(await join.isDisabled());
+        assert.equal(await row.getAttribute('data-hosted'),'true');
+    } finally {resume.resolve();}
+    if(joined){
+        await button(row,'管理 AI-1').waitFor();
+        await row.locator('.state').filter({hasText:'观战'}).waitFor();
+        assert.ok(await join.isDisabled());
+        assert.equal(await row.locator('.result').count(),0,'recovery clears the original disconnect notice');
+        await button(host,'入座并准备').click();
+        await row.locator('.state').filter({hasText:'1 号席 已准备'}).waitFor();
+    }else{
+        await row.locator('[role=status].result').waitFor();
+        assert.ok(await join.isEnabled());
+        assert.equal(await row.getAttribute('data-hosted'),'false');
+        assert.equal(await button(row,'管理 AI-1').count(),0);
+    }
+    assert.equal(logins,1);
+    assert.equal(writes,1);
+    assert.equal(await host.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('["lycan:room-request",'))),false);
+    if(outcome==='expired'){
+        await join.click();
+        await row.locator('.state').filter({hasText:'观战'}).waitFor();
+        assert.equal(writes,2,'only the explicit second join registers another identity');
+        assert.equal(logins,1);
+    }
+});
+
+test('an empty stored model diagnostic still requires explicit reactivation', {timeout:30000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server);
+    await addProfile(host,1,'deepseek','offline-paused');
+    const id=await button(host,'查看 AI-1').getAttribute('id');
+    const key='lycan:model-error:'+id.slice('profile-'.length);
+    await host.evaluate(key=>sessionStorage.setItem(key,''),key);
+    await tab(host,'房间调度').click();
+    const row=botRow(host,1);
+    await row.getByRole('checkbox').check();
+    await button(host,'拉入当前房间').click();
+    const retry=button(row,'重试模型连接');
+    await retry.waitFor();
+    assert.equal(await row.getAttribute('data-blocked'),'model');
+    await retry.click();
+    await retry.waitFor({state:'detached'});
+    assert.equal(await row.getAttribute('data-blocked'),null);
+    assert.equal(await host.evaluate(key=>sessionStorage.getItem(key),key),null);
+});
+
+test('a seat waiting for private history does not serialize the other five signups',{timeout:60000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
+    const sync=Promise.withResolvers(), resume=Promise.withResolvers(), others=Promise.withResolvers(), done=Promise.withResolvers();
+    t.after(()=>{sync.resolve();resume.resolve();});
+    const seats=new Map(), pending=new Map(), accepted=[], calls=[];
+    let first;
+    await forwardSocket(host,server.url,server.url,async (m,_route,socket)=>{
+        if(m.op==='register'){
+            const seat=Number(m.display_name.slice(3));
+            seats.set(socket,seat);
+            if(seat===0)first=socket;
+        }
+        if(m.op==='reconnect')seats.set(socket,0);
+        if(m.op==='sync_events' && socket!==first && seats.get(socket)===0){sync.resolve();await resume.promise;}
+        if(m.data?.action==='sheriff_candidacy')pending.set(socket,m.request_id);
+    },(m,_route,socket)=>{
+        if(m.ok && pending.has(socket) && pending.get(socket)===m.request_id){
+            pending.delete(socket);
+            accepted.push(seats.get(socket));
+            if(accepted.length===5)others.resolve();
+            if(accepted.length===6)done.resolve();
+        }
+    });
+    await mockDecisions(context,async view=>{
+        if(view.clock.phase!=='sheriff_signup')return skipNight(view) ?? mockMove(view);
+        const seat=view.private.seat;
+        if(seat===0 && !calls.includes(0)){calls.push(0);first.close();return;}
+        calls.push(seat);
+        await sync.promise;
+        return {tool:'sheriff_candidacy',args:{standing:false}};
+    });
+    for(let n=0;n<6;n++)await addSeat(host,n,'deepseek','offline-history');
+    await button(host,'关闭侧栏').click();
+    await button(host,'开始发牌').click();
+    try {
+        await others.promise;
+        assert.deepEqual(accepted.toSorted(),[1,2,3,4,5]);
+        assert.deepEqual(calls.toSorted(),[0,1,2,3,4,5]);
+    } finally {resume.resolve();}
+    await done.promise;
+    assert.equal(accepted.at(-1),0);
+    assert.equal(calls.length,7);
 });
 
 test('a reconnecting bot cannot leave a running game before its room state arrives', {timeout:60000}, async t=>{

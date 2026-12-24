@@ -2,7 +2,7 @@
     import type { Board, Id } from '../protocol/messages';
     import { factions, outcomeNames, roleName, seatName } from './game-labels';
     import RoleCardArt from './RoleCardArt.svelte';
-    import {roles, type RoleId} from '../data/catalog';
+    import {roles, type RoleId} from './catalog.ts';
     import InfoCells from './InfoCells.svelte';
 
     let { result, userId }: { result: Board; userId: Id } = $props();

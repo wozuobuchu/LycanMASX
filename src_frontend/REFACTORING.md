@@ -1,6 +1,6 @@
 # 前端技术债与重构优先级
 
-**前两轮已拆分 AI 托管与决策执行。** 当前最需要继续核实的是[行动队列](src/protocol/actions.ts)中实时观察、主动核对和重连恢复对同一份证据的判断。AI 的批次执行、真人的操作状态和录像更正都依赖这些判断。
+**前三轮已拆分 AI 托管、行动队列和会话。** 下一批建议继续整理 [AI 上下文](src/ai/turn.ts)中的可见证据、回查和提示词组装。网络同步与录像恢复另行处理。
 
 本文保留提交 `9d3f9a2` 的评分与规模作为基准。首轮实施前复核了源码、测试入口和已有用例，补充了原测试未直接覆盖的场景。当前行为和测试命令见[前端开发指南](DEVELOPMENT.md)。
 
@@ -11,8 +11,8 @@
 | 模块 | 维护难度 | 最容易牵动其他功能的改动 |
 | --- | ---: | --- |
 | [AI 席位托管](src/ai/seat.svelte.ts) | 9/10 | 修改换窗、补发或失败计数时，还要处理笔记与迟到回执 |
-| [行动队列](src/protocol/actions.ts) | 8/10 | 新增一种行动后，实时快照、主动核对和重连恢复都要能认出结果 |
-| [会话管理](src/ui/session.svelte.ts) | 7.5/10 | 变更登录或重连流程会影响真人导航、聊天和 AI 席位 |
+| [行动队列](src/protocol/actions/queue.ts) | 8/10 | 新增一种行动后，实时快照、主动核对和重连恢复都要能认出结果 |
+| [会话管理](src/session/game-session.svelte.ts) | 7.5/10 | 变更登录或重连流程会影响真人导航、聊天和 AI 席位 |
 | [AI 上下文](src/ai/turn.ts) | 7/10 | 调整提示词可能改变历史截取、回查去重和本席可见信息 |
 | [网络客户端](src/protocol/client.ts) | 6.5/10 | 快照和事件到达顺序变化会影响恢复完成的判断 |
 | [录像存储](src/storage/recordings.ts) | 6/10 | 记录写入、证据筛选、笔记额度和去重相互影响 |
@@ -29,9 +29,9 @@
 | ---: | --- | --- | --- | --- |
 | 1 | [托管状态、检查点、笔记和反馈计算](#第一轮实施结果)（已拆分） | 极高 | 中 | 换窗不丢笔记，按新格式恢复不重复提交或扣额 |
 | 2 | [行动菜单、模型请求与批次执行](#第二轮实施结果)（已拆分） | 极高 | 高 | 取消、超时和迟到回执都能正确结算，同席保持串行 |
-| 3 | 行动队列与回执核对 | 高 | 高 | 实时和恢复路径对相同证据给出一致结论，旧命令不会重发 |
-| 4 | 会话分层 | 高 | 中高 | 真人和各 AI 席独立恢复，旧连接的回调不会修改新会话 |
-| 5 | AI 提示词与证据构建 | 高 | 中 | 相同场景下模型可见的信息、行动和回查范围保持一致 |
+| 3 | 行动队列与回执核对（已拆分） | 高 | 高 | 实时和恢复路径对相同证据给出一致结论，旧命令不会重发 |
+| 4 | 会话分层与文案解耦（已拆分） | 高 | 中高 | 真人和各 AI 席独立恢复，旧连接的回调不会修改新会话 |
+| 5 | AI 提示词与证据构建（部分完成） | 高 | 中 | 相同场景下模型可见的信息、行动和回查范围保持一致 |
 | 6 | 网络同步与录像恢复 | 中高 | 高 | 公私流分别推进，缺页可识别，补发历史不会触发新的发言 |
 | 7 | 牌桌交互与样式 | 中 | 中 | 宽窄屏切换、焦点恢复、草稿和折叠状态稳定 |
 
@@ -67,40 +67,32 @@
 
 **回归范围。** [AI 逻辑测试](tests/ai-turn.test.mjs)覆盖各工具规则、混合失败、过期与恢复。[对话联调](tests/game-ai-dialogue.test.mjs)让六席共用一把模拟密钥，暂扣一席响应，检查其他五席能否独立完成报名。回查失败后可纠错，等待成功时不会因错误额外请求。投票回执跨窗迟到时，前面已写入的笔记保持原编号，录像在原记录上更正，投票不会重发。
 
-## 3. 行动队列与回执
+## 3. 行动队列与回执（已拆分）
 
-[actions.ts](src/protocol/actions.ts) 有 662 行、145 处 `if`。[send()](src/protocol/actions.ts#L355) 负责发送，[reconcileObserved()](src/protocol/actions.ts#L520) 使用后续快照判断结果，[check()](src/protocol/actions.ts#L589) 在主动核对时还可能拉取历史或重试。两条核对路径已经复用 [observedAction()](src/protocol/actions.ts#L75) 和 [matchesChat()](src/protocol/actions.ts#L121)，但仍分别处理换窗、序号消耗和聊天回显的组合。
+[公开入口](src/protocol/actions.ts)保留提交接口。[ActionQueue](src/protocol/actions/queue.ts)独占该席的发送顺序和序号，按需要拉取历史、核对或重试。[行动规则](src/protocol/actions/rules.ts)校验候选和参数，[证据判断](src/protocol/actions/evidence.ts)核对游戏、私有流、窗口、序号和回显。[存储](src/protocol/actions/storage.ts)维护待核对命令与序号水位，[回执](src/protocol/actions/receipt.ts)合并同一命令多次尝试的结果。
 
-建议先抽出一个只根据证据给出结论的函数，再由队列决定等待、查历史、结束核对或重试。保留实时观察和主动核对之间的行为差异。
-
-| 收到的证据 | 需要守住的语义 |
+| 证据 | 处理 |
 | --- | --- |
-| 快照已经消费 `sequence`，尚未找到对应聊天回显 | 不能重发这条命令，也不能仅凭序号断言聊天成功 |
-| 同一频道连续发送相同文字 | 每条发送都要有独立的确认依据，不能共用一次回显 |
-| 原投票目标离场，服务端重新提供投票 | 允许重新选择，旧回执不得覆盖新选择 |
-| 同窗仍有其他协作邀请 | 一项邀请失效不能阻塞其他 `decision_id` |
+| 已消耗序号，提交选项或聊天回显吻合 | 确认原命令。连续两条相同发言分别核对回显次数。 |
+| 只有序号已消耗 | 保留未确认状态，禁止重发。发言交棒还要看当前权限和剩余时间。 |
+| 原投票目标离场，服务端重新开放选择 | 允许本席重选，旧回执按批次和步骤更正原记录。 |
+| 切窗且序号未消耗 | 实时观察释放旧命令并保留迟到更正。主动核对或恢复将其判为过期。 |
 
-可以按职责逐步分出 `action-rules.ts`、`action-reconcile.ts`、`action-storage.ts` 和 `action-receipt.ts`。保留一个 `ActionQueue` 统一分配命令序号并串行提交。客户端继续根据最新的本席快照校验输入，最终裁定由服务端完成。
+[AI 回执转换](src/ai/action-result.ts)为实时执行与恢复步骤提供同一组结果。过期原因和重选标记独立保存。工具排序、失败阻断与跨窗权限仍由[工具策略](src/ai/tool-policy.ts)定义。[队列测试](tests/actions.test.mjs)用相同牌面分别走实时观察、主动核对和重连恢复，检查结果、序号与发送次数。
 
-## 4. 真人与 AI 共用的会话
+## 4. 会话分层与显示文案（已拆分）
 
-[Session](src/ui/session.svelte.ts#L36) 有 444 行，声明了 26 个 `$state` 字段。[login()](src/ui/session.svelte.ts#L113) 跨越 174 行，在创建连接的同时注册身份、快照、消息、断线和行动回执回调。AI 也直接[创建 UI 层的 Session](src/ai/seat.svelte.ts#L77)，并传入空的导航回调。
+真人和每个托管席各建一个 [GameSession](src/session/game-session.svelte.ts)，独立维护连接、房间、历史和行动队列。[身份](src/session/login.ts)、[重连](src/session/reconnect.ts)、[历史](src/session/history.ts)和[房间操作](src/session/room-management.svelte.ts)分别处理保存、退避、游标和结果核对。替换连接后忽略旧回调，异步历史还要匹配原房间数据流和本席可见范围。
 
-建议把共用能力移到 `src/session/`。先抽出 `history.ts`，负责历史去重、游标推进和新消息与补发消息的区分。再将身份恢复、重连退避和管理命令核对分别移到 `authentication.ts`、`reconnect.ts`、`room-management.ts`。真人的导航、提示、聊天草稿和已读位置留在 UI 层。
+[HumanSession](src/ui/session.svelte.ts)管理导航、聊天消息、草稿与已读位置，收到配对快照即可恢复行动。[HostedSeat](src/ai/seat.svelte.ts)按到达顺序收集每张配对快照的证据，等历史和当前权限就绪后匹配原批次。入房结果待核对时保留席位，确认大厅后释放，恢复到其他房间时暂停。[联调](tests/game-ai.test.mjs)覆盖入房回执丢失和单席历史延迟时其余五席继续提交。
 
-抽取时保留[旧连接回调检查](src/ui/session.svelte.ts#L133)和[异步历史读取检查](src/ui/session.svelte.ts#L180)。多个席位可以复用实现，每席仍各自持有连接、历史与行动队列。
+界面按页签 ID、技能类别、错误对象和执行阶段处理交互。[显示图鉴](src/ui/catalog.ts)与模型词表分开。翻译时保留协议键、玩家原文和模型回查语法。验证见[页签测试](tests/ai-mock.test.mjs)和[模型输入测试](tests/ai-turn.test.mjs)。
 
-## 5. AI 上下文和提示词
+## 5. AI 上下文和提示词（部分完成）
 
-[turn.ts](src/ai/turn.ts) 的 433 行同时处理行动映射、自动选择、历史筛选、回查、发言顺序和阵营策略。[observation()](src/ai/turn.ts#L355) 接收 13 个位置参数，[调用方](src/ai/seat.svelte.ts) 需要用 `undefined` 跳过中间参数。
+[行动适配](src/ai/action-adapter.ts)和[自动行动](src/ai/automatic-move.ts)已独立。[模型请求](src/ai/decision-request.ts)通过具名参数调用 [observation()](src/ai/turn.ts)，可省略默认分页、笔记和额度。核对标志只用于客户端恢复，构造提示词时排除。
 
-建议先改成具名参数对象，用相同快照对照迁移前后的模型输入。再按以下职责拆分。
-
-- `action-adapter.ts` 和 `automatic-move.ts` 负责工具名称、参数转换和自动选择，沿用[现有行动校验](src/protocol/actions.ts#L28)。
-- `evidence.ts` 和 `recall.ts` 负责本席可见字段、决策时已送达的事件范围、回查分页和匿名处理。
-- `prompt/` 下的 `observation.ts`、`speech.ts`、`tactics.ts`、`feedback.ts` 分别负责组装输入、发言任务、阵营策略和回执去重。
-
-优先比较协作邀请、匿名赠予、狼人互认、历史缺口和终局翻牌前后的输入。后来公开的身份不能出现在较早决策的回查结果里，同一页回查结果也只应出现一次。
+下一步建议先把可见历史筛选、回查分页和证据水位一起抽出，再分离发言顺序、阵营策略与反馈去重。保留匿名赠送、跨窗回查、私有流隔离和默认分页的回归场景，逐步对照模型 JSON。
 
 ## 6. 网络同步与录像恢复
 
@@ -111,8 +103,8 @@
 | [GameClient](src/protocol/client.ts#L233) | 当前连接是否仍有效，是否需要补发 | 旧连接的读取结果不能覆盖新连接 |
 | [RoomFeed](src/protocol/feed.ts#L12) | 公私快照是否配对，事件是否领先于快照 | 收到前一半快照时不能提前开放操作 |
 | [Recordings](src/storage/recordings.ts#L197) | 当前对局和私有流的持久化游标、历史缺口 | 本地写入可能落后于已送达的事件 |
-| [Session](src/ui/session.svelte.ts#L290) | 内存历史是否合并完成 | 重复事件保留首次送达时的实时或补发标识 |
-| [ActionQueue](src/protocol/actions.ts#L228) | 原命令是否有足够证据确认 | 暂时无法确认时保留命令身份 |
+| [GameSession](src/session/game-session.svelte.ts) | 内存历史是否合并完成 | 重复事件保留首次送达时的实时或补发标识 |
+| [ActionQueue](src/protocol/actions/queue.ts) | 原命令是否有足够证据确认 | 暂时无法确认时保留命令身份 |
 | [托管恢复](src/ai/decision-recovery.ts) | 未完成批次可以从哪一步继续 | 只恢复匹配的步骤，避免重复提交和重复记账 |
 
 建议先覆盖两种相反的到达顺序，即历史先完成、快照先完成。再覆盖切换房间、私有流变化和读取中再次断线。每层保留自己的状态，向调用方明确说明还有哪些数据未就绪。
@@ -133,7 +125,7 @@
 | [game-room.test.mjs](tests/game-room.test.mjs) | 1,560 | 保留本机服务端下的牌桌交互、权限与布局 |
 | [ai-turn.test.mjs](tests/ai-turn.test.mjs) | 1,193 | 分开验证可见证据、提示词和自动行动 |
 | [browser.test.mjs](tests/browser.test.mjs) | 1,174 | 保留离线图鉴、键盘焦点、触摸及资源失败回退 |
-| [actions.test.mjs](tests/actions.test.mjs) | 779 | 为实时观察和主动核对复用同一组证据样例 |
+| [actions.test.mjs](tests/actions.test.mjs) | 779 | 实时观察、主动核对和重连恢复已复用同一组证据样例 |
 
 [对话测试夹具](tests/fixtures/ai-dialogue.mjs)集中处理延迟笔记回执、按席读取检查点、跟踪命令与查询录像。[联调脚本](scripts/test-game.mjs)按用例分配并发名额，逐板 AI 测试和对话测试都可并行。真人整局按板型分组，保持各组独立的房主、玩家和服务端。验证方式见[联调并发与选板](DEVELOPMENT.md#联调并发与选板)。
 

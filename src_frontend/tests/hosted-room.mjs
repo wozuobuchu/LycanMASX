@@ -176,8 +176,8 @@ export function summarizeModelDecisions(entries) {
     for(const e of entries){
         if(!e.result)continue;
         const m=models[e.provider]??={model:e.model,accepted:0,failed:0,inputTokens:0,outputTokens:0,queueMs:0,inferenceMs:0,cost:null};
-        m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
-        if(!e.result.ok || e.result.calls?.some(call=>call.error) || e.steps?.some(step=>step.state==='failed'))m.failed++;
+        m.accepted += e.steps?.filter(step=>step.state==='success' && step.commandId !== undefined).length ?? 0;
+        if(!e.result.ok || e.result.calls?.some(call=>call.invalid) || e.steps?.some(step=>step.state==='failed'))m.failed++;
         m.inputTokens+=e.result.inputTokens??0;m.outputTokens+=e.result.outputTokens??0;
         m.queueMs+=e.queuedMs;m.inferenceMs+=Math.max(0,e.elapsedMs-e.queuedMs);
     }
@@ -197,12 +197,12 @@ export function recordedDecisionMetrics(host) {
             const m=bySeat[seat]??={tasks:0,automatic:0,accepted:0,expired:0,invalid:0,invalidCalls:0,timedOut:0};
             if(e.kind==='automatic'){m.automatic+=e.steps.filter(step=>step.state==='success').length;continue;}
             m.tasks++;
-            m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
-            if(e.outcome==='已过期')m.expired++;
-            const invalidCalls=e.result?.calls?.filter(call=>call.error).length ?? 0;
+            m.accepted += e.steps?.filter(step=>step.state==='success' && step.commandId !== undefined).length ?? 0;
+            if(e.expired)m.expired++;
+            const invalidCalls=e.result?.calls?.filter(call=>call.invalid).length ?? 0;
             if(invalidCalls)m.invalid++;
             m.invalidCalls+=invalidCalls;
-            if(e.outcome==='请求超时' || e.outcome==='排队超时')m.timedOut++;
+            if(!e.expired && e.result?.reason==='timeout')m.timedOut++;
         }
         return bySeat;
     });

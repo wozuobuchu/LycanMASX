@@ -65,8 +65,9 @@ try {
                 await page.getByRole('button',{name:'查看 '+provider.id,exact:true}).click();
                 await page.getByRole('region',{name:'配置详情'}).getByText(provider.endpoint,{exact:true}).waitFor();
                 await page.getByRole('button',{name:'测试联通'}).click();
-                const detail = await page.getByRole('tabpanel').getByRole('status').innerText({timeout:75_000});
-                const passed = detail.startsWith('echo 工具与参数验证通过');
+                const result = page.getByRole('tabpanel').getByRole('status');
+                const detail = await result.innerText({timeout:75_000});
+                const passed = await result.getAttribute('data-probe-passed') === 'true';
                 console.log(JSON.stringify({ origin, browser: 'Edge ' + browser.version(), ...provider, passed, detail }));
                 failed ||= !passed;
                 if (!passed) continue;
@@ -87,7 +88,7 @@ try {
                     } finally { worker.terminate(); }
                 }, {parallel,config:{provider:provider.id, model:provider.model, apiKey:key, reasoningEffort:provider.effort}});
                 const names = decision.ok ? decision.calls.map(call => call.tool) : [];
-                const valid = decision.ok && decision.calls.every(call => !call.error) && (parallel
+                const valid = decision.ok && decision.calls.every(call => !call.invalid) && (parallel
                     ? names.length === 2 && names.includes('speak') && names.includes('end_speak')
                     : names.length === 1 && names[0] === 'vote' && decision.calls[0].args.target === 2);
                 failed ||= !valid;

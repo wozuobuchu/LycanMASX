@@ -2,7 +2,7 @@ import type { BadgeExplosionMode } from './sheriff-badge.ts';
 import { roles, skills, templates } from '../../build/catalog.ts';
 
 export { roles, skills, templates };
-export { speechSkills, randomTargetSkills, skillGlyphs } from '../../build/catalog.ts';
+export { passiveSkills, speechSkills, randomTargetSkills, skillGlyphs } from '../../build/catalog.ts';
 export type RoleId = keyof typeof roles;
 export type SkillId = keyof typeof skills;
 export type TemplateId = keyof typeof templates;

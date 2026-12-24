@@ -1,7 +1,7 @@
 import type { Action } from '../protocol/messages.ts';
 import { skills, type SkillId } from '../data/catalog.ts';
 import type { Note } from '../storage/notebook.ts';
-import { toolName } from './turn.ts';
+import { toolName } from './action-adapter.ts';
 import { generateText, tool, ToolChoiceViolationError } from 'ai';
 import { z } from 'zod';
 import { parseToolInput, toolInput, type ToolInput } from './tool-input.ts';
@@ -114,7 +114,7 @@ async function callTool(config: ModelConfig, task: Task, authorize?: () => Promi
         const calls = result.toolCalls.map((call,index) => {
             const def = task.definitions.get(call.toolName);
             const base = {id:call.toolCallId, index, tool:call.toolName};
-            if (!def) return {...base, args:{}, error:'未提供此工具'};
+            if (!def) return {...base, args:{}, invalid:true, error:'未提供此工具'};
             return {...base, ...parseToolInput(def,call.input,call.invalid)};
         });
         return {ok:true, status, calls, inputTokens:result.usage.inputTokens, outputTokens:result.usage.outputTokens};
@@ -141,7 +141,7 @@ export async function probe(config: ModelConfig): Promise<ProbeResult> {
     });
     if (!result.ok) return { passed: false, detail: result.detail, status: result.status };
     const [call] = result.calls;
-    const passed = result.calls.length === 1 && !call.error && call.tool === 'echo' && call.args.value === 'lycan-ready';
+    const passed = result.calls.length === 1 && !call.invalid && call.tool === 'echo' && call.args.value === 'lycan-ready';
     return { passed, detail: passed ? 'echo 工具与参数验证通过' : '工具或回显参数不符', status: result.status };
 }
 

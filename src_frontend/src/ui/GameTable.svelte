@@ -4,7 +4,7 @@
     import { DeckLock } from './deck-lock.svelte';
     import { isAdminId } from '../protocol/messages';
     import type { Pair, Action } from '../protocol/messages';
-    import type { Session } from './session.svelte';
+    import type { HumanSession } from './session.svelte';
     import { TableTurn } from './table-turn.svelte';
     import { SeatMarks } from './seat-marks.svelte';
     import { JudgePlayback, publicCue, type Announcement } from './judge-playback';
@@ -29,16 +29,16 @@
     import './table/layers.css';
     import './table/chat.css';
 
-    let {session, pair}: {session:Session; pair:Pair} = $props();
+    let {session, pair}: {session:HumanSession; pair:Pair} = $props();
     const room=$derived(pair.room), self=$derived(pair.self);
     const role=$derived(self.current_game?.role);
     const tint=$derived(role && Object.hasOwn(roleTone,role) ? roleTone[role as RoleId] : undefined);
     const name=$derived(presetName(room.preset_key));
     const scope=$derived(JSON.stringify([room.room_id,room.game_id,room.running,self.private_stream_id]));
-    const windowKey=$derived(JSON.stringify([session.endpoint,self.user_id,scope,room.window_id]));
+    const windowKey=$derived(JSON.stringify([session.game.endpoint,self.user_id,scope,room.window_id]));
     function turnFor(key:string) { return untrack(()=>new TableTurn(()=>pair,key)); }
     const turn=$derived(turnFor(windowKey));
-    const markScope=$derived(JSON.stringify([session.endpoint,self.user_id,room.room_id,room.game_id,session.client?.credentials?.recordingKey]));
+    const markScope=$derived(JSON.stringify([session.game.endpoint,self.user_id,room.room_id,room.game_id,session.game.client?.credentials?.recordingKey]));
     const marks=$derived.by(()=>{
         const key=markScope;
         return untrack(()=>new SeatMarks(key));
@@ -49,7 +49,7 @@
     });
     const configurable=$derived(!room.running && self.actions.some(a=>a.action==='set_template'));
     const lockScope=$derived(configurable && isAdminId(self.user_id)
-        ? JSON.stringify([session.endpoint,session.client?.credentials?.recordingKey,self.user_id,room.room_id,self.private_stream_id,room.game_id]) : null);
+        ? JSON.stringify([session.game.endpoint,session.game.client?.credentials?.recordingKey,self.user_id,room.room_id,self.private_stream_id,room.game_id]) : null);
     const lock=$derived.by(()=>{
         const key=lockScope, resetAt=session.deckResetAt;
         return key ? untrack(()=>new DeckLock(key,room.configuration.deck,resetAt,()=>room.version)) : undefined;
@@ -57,7 +57,7 @@
     let settings:HTMLDialogElement, personal:HTMLDialogElement, chatDialog:HTMLDialogElement;
     let chat=$state<Chat>();
     let announcement=$state.raw<Announcement | null>(null);
-    const tableFeed=$derived(session.client?.feed?.pair===pair ? session.client.feed : null);
+    const tableFeed=$derived(session.game.client?.feed?.pair===pair ? session.game.client.feed : null);
     $effect(()=>{
         const feed=tableFeed;
         if(!feed) return;
@@ -130,7 +130,7 @@
     const publicNotice=$derived(publicCue(announcement,room.current_game));
     const dealing=$derived(publicNotice?.motion==='night' && room.current_game?.night===1);
     const seatAnnouncement=$derived(room.current_game ? publicNotice : null);
-    const seconds=$derived(session.deadline===null ? null : Math.max(0,Math.ceil((session.deadline-now)/1000)));
+    const seconds=$derived(session.game.deadline===null ? null : Math.max(0,Math.ceil((session.game.deadline-now)/1000)));
     const expired=$derived(seconds===0);
     onMount(()=>{const timer=setInterval(()=>now=performance.now(),250);return ()=>clearInterval(timer);});
     function display(el:HTMLDialogElement, modal:boolean) {
@@ -156,8 +156,8 @@
     const roomOps:Record<string,string>={leave_room:'离开房间',close_room:'关闭房间',force_abort:'中止本局'};
     function manage(op:string) {
         if(!self.room_operations.some(o=>o.op===op)) return;
-        const warning=op==='leave_room' ? (room.running ? '局中离房将永久退出本局，确认离开？' : '') : '确认'+roomOps[op]+'？';
-        if(!warning || confirm(warning)) void session.op(op);
+        const leaving = op === 'leave_room';
+        if ((leaving && !room.running) || confirm(leaving ? '局中离房将永久退出本局，确认离开？' : '确认'+roomOps[op]+'？')) void session.game.op(op);
     }
 </script>
 <svelte:window onpointerdown={dismissChat} onkeydown={escapeChat}/>
@@ -169,7 +169,7 @@
             <TableDeck {name} {lock} configuration={room.current_game?.configuration ?? room.configuration}/>
             <button class="icon-button" aria-label="配牌与房规" title="配牌与房规" disabled={!configurable} onclick={configure}><GameGlyph name="gear" size={20}/></button>
             <button class="icon-button" aria-label="房间管理" title="房间管理" popovertarget="room-operations"><GameGlyph name="more"/></button>
-            <div class="table-menu" id="room-operations" popover="auto">{#each self.room_operations.filter(o=>o.op in roomOps) as o}<button aria-busy={!!session.sending[o.op]} popovertarget="room-operations" popovertargetaction="hide" onclick={()=>manage(o.op)}>{roomOps[o.op]}</button>{/each}</div></div>
+            <div class="table-menu" id="room-operations" popover="auto">{#each self.room_operations.filter(o=>o.op in roomOps) as o}<button aria-busy={!!session.game.sending[o.op]} popovertarget="room-operations" popovertargetaction="hide" onclick={()=>manage(o.op)}>{roomOps[o.op]}</button>{/each}</div></div>
         {#if compact}<nav class="drawer-tools" aria-label="牌桌工具"><button onclick={()=>drawer='hand'}><GameGlyph name="hand"/>我的底牌</button><button aria-label="打开聊天" aria-describedby={unread ? "room-unread" : undefined} onclick={()=>drawer='chat'}><GameGlyph name="chat"/>聊天{#if unread}<b>{unread}</b>{/if}</button></nav>{/if}
     </header>
     <div class="table-columns">
@@ -177,16 +177,16 @@
             <div class="roster-play" bind:this={roster}>
                 <MirrorCourt {dealing} bulletin={publicNotice} count={room.player_count} seated={room.members.filter(m=>m.seat!==null).length} announcement={seatAnnouncement}>
                     {#snippet mirror()}
-                        <TableStatus {compact} {lock} {pair} {session} {seconds} announcement={publicNotice}/>
+                        <TableStatus {compact} {lock} {pair} session={session.game} {seconds} announcement={publicNotice}/>
                     {/snippet}
                     {#snippet seat(index)}
-                        <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} {session} {turn} {marks} {expired} announcement={seatAnnouncement}/>
+                        <TableSeat number={index} member={room.members.find(m=>m.seat===index)} player={room.current_game?.participants.find(p=>p.seat===index)} {pair} session={session.game} {turn} {marks} {expired} announcement={seatAnnouncement}/>
                     {/snippet}
                     {#snippet observers()}
                         {const audience = $derived(room.members.filter(m=>m.seat===null))}
                         <Audience count={audience.length}>
                             {#each audience as member (member.user_id)}
-                                <TableSeat number={null} {member} {pair} {session} {turn} {expired}/>
+                                <TableSeat number={null} {member} {pair} session={session.game} {turn} {expired}/>
                             {/each}
                         </Audience>
                         {#if !room.current_game && room.last_result}
@@ -219,6 +219,6 @@
     </div>
     <dialog class="settings-dialog" bind:this={settings} aria-label="配牌与房规" onclose={()=>editing=false}>
         {#if editing}<header><h2>配牌与房规<small aria-hidden="true">ROOM RULES</small></h2><button class="icon-button" aria-label="关闭配置" onclick={()=>settings.close()}><GameGlyph name="close"/></button></header>
-            {#if session.notice}<p id="settings-notice" role="status">{session.notice}</p>{/if}<Configuration {pair} {session}/>{/if}
+            {#if session.game.issue}<p id="settings-notice" role="status">{session.notice}</p>{/if}<Configuration {pair} session={session.game}/>{/if}
     </dialog>
 </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { tick, untrack, type Snippet } from 'svelte';
-    import { roles, type RoleId } from '../../data/catalog';
+    import { roles, type RoleId } from '../catalog.ts';
     import RoleDetail from '../RoleDetail.svelte';
     import GameGlyph from '../GameGlyph.svelte';
     import SectionTitle from '../components/SectionTitle.svelte';

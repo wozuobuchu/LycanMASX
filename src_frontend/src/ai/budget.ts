@@ -20,9 +20,9 @@ export function requestPurpose(count:number, failures:number, reserved:boolean, 
 }
 
 export function exhausted({count,failures}:Pick<RequestBudget,'count'|'failures'>) {
-    if (failures >= MAX_CONSECUTIVE_FAILURES) return '连续失败 '+failures+' 轮';
-    if (count >= MAX_WINDOW_REQUESTS) return '已用完本窗 '+MAX_WINDOW_REQUESTS+' 次调用';
-    return '';
+    if (failures >= MAX_CONSECUTIVE_FAILURES) return 'failures' as const;
+    if (count >= MAX_WINDOW_REQUESTS) return 'requests' as const;
+    return undefined;
 }
 
 export function dispatchMargin({purpose,listening}:RequestBudget) {

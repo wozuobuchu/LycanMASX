@@ -3,31 +3,31 @@
     import SectionTitle from './components/SectionTitle.svelte';
     import ShardParticles from './effects/ShardParticles.svelte';
     import { presetName } from './game-labels';
-    import type { Session } from './session.svelte';
+    import type { HumanSession } from './session.svelte';
     import { isAdminId } from '../protocol/messages';
     import InfoCells from './InfoCells.svelte';
-    let {session}: {session:Session} = $props();
+    let {session}: {session:HumanSession} = $props();
     const labels: Record<string,string> = {seatable:'可入座', spectate_only:'仅观战', full:'已满'};
     const statusLabels = {idle:'空闲', playing:'游戏中', unavailable:'不可用'};
     let filter = $state('all');
-    let rooms = $derived(session.rooms.filter(room=>filter === 'all' || filter === room.state));
+    let rooms = $derived(session.game.rooms.filter(room=>filter === 'all' || filter === room.state));
     onMount(() => {
-        void session.directory();
-        const timer = setInterval(() => { if (document.visibilityState === 'visible') void session.directory(); }, 1500);
+        void session.game.directory();
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') void session.game.directory(); }, 1500);
         return () => clearInterval(timer);
     });
 </script>
 <div class="live-lobby">
     <header class="page-heading lobby-heading">
         <SectionTitle title="游戏大厅" level="h1" english="LOBBY"/>
-        {#if session.client?.credentials}
+        {#if session.game.client?.credentials}
             <div class="player-identity" role="group" aria-label="当前玩家">
-                <div><strong>{session.displayName}</strong><small>UID {session.client.credentials.user_id}</small></div>
-                <button class="identity-logout" aria-busy={!!session.sending.logout} disabled={!!session.sending.logout}
-                    onclick={() => {if (confirm('注销后此临时身份将失效，确认注销？')) void session.op('logout');}}>注销身份</button>
+                <div><strong>{session.game.displayName}</strong><small>UID {session.game.client.credentials.user_id}</small></div>
+                <button class="identity-logout" aria-busy={!!session.game.sending.logout} disabled={!!session.game.sending.logout}
+                    onclick={() => {if (confirm('注销后此临时身份将失效，确认注销？')) void session.game.op('logout');}}>注销身份</button>
             </div>
         {/if}
-        <InfoCells label="当前服务器" items={['服务器', session.endpoint]} />
+        <InfoCells label="当前服务器" items={['服务器', session.game.endpoint]} />
     </header>
     {#if session.closedGame}<details class="game-box"><summary>房间 {session.closedGame.room} 的对局已因关房结束</summary>
         <InfoCells label="终局信息" items={['局号 ' + session.closedGame.game, '参赛名单']} />
@@ -45,13 +45,13 @@
             <path stroke="#cdf6ff77" stroke-width="1.5" fill="none" d="M0 84 185 300 577 0M0 286l246-113L111 300m960 0 29-114L824 255 934 0M1100 60 949 300"/>
         </svg>
         <div class="room-copy"><small aria-hidden="true">LYCANMASX  /  01</small><h2>创建房间</h2><p>邀请同服玩家入座，选择板型与房规。</p>
-            <button class="primary cut" aria-busy={!!session.sending.create_room} disabled={session.lobbyAction !== null} onclick={() => session.op('create_room')}>创建房间</button></div>
+            <button class="primary cut" aria-busy={!!session.game.sending.create_room} disabled={session.game.lobbyAction !== null} onclick={() => session.game.op('create_room')}>创建房间</button></div>
     </section>
     <section class="game-box directory"><div class="game-bar"><h2>房间目录</h2>
         <select aria-label="筛选房间" bind:value={filter}>
             <option value="all">全部房间</option>
             {#each Object.entries(labels) as [key,label]}<option value={key}>{label}</option>{/each}
-        </select><button aria-busy={!!session.sending.directory} onclick={() => session.directory(true)}>刷新房间</button></div>
+        </select><button aria-busy={!!session.game.sending.directory} onclick={() => session.game.directory(true)}>刷新房间</button></div>
         {#each rooms as room (room.id)}
             {const status = $derived(room.state === 'full' ? 'unavailable' : room.running ? 'playing' : 'idle')}
             <div class="room-line" data-room-id={room.id}><div class="room-summary">
@@ -66,20 +66,20 @@
                     </span>
                 </div>
                 <InfoCells label="房间信息" emphasizeFirst items={[labels[room.state], '房间 ' + room.id,
-                    '游玩席 ' + room.seats + '/' + room.players, '观战 ' + room.watchers, '成员 ' + room.count + '/' + session.capacity]} /></div>
+                    '游玩席 ' + room.seats + '/' + room.players, '观战 ' + room.watchers, '成员 ' + room.count + '/' + session.game.capacity]} /></div>
                 <div class="game-row">
-                    <button class="cut" disabled={room.state === 'full' || session.lobbyAction !== null} aria-busy={session.lobbyAction === 'join/'+room.id && !!session.sending.join}
-                        onclick={() => session.join(room.id)}>进入房间</button>
-                    {#if isAdminId(session.client?.credentials?.user_id)}
-                        <button disabled={session.lobbyAction !== null} aria-busy={!!session.sending['close/'+room.id]}
-                            onclick={() => session.closeFromLobby(room.id)}>关房</button>
+                    <button class="cut" disabled={room.state === 'full' || session.game.lobbyAction !== null} aria-busy={session.game.lobbyAction === 'join/'+room.id && !!session.game.sending.join}
+                        onclick={() => session.game.join(room.id)}>进入房间</button>
+                    {#if isAdminId(session.game.client?.credentials?.user_id)}
+                        <button disabled={session.game.lobbyAction !== null} aria-busy={!!session.game.sending['close/'+room.id]}
+                            onclick={() => session.game.closeFromLobby(room.id)}>关房</button>
                     {/if}
                 </div></div>
-        {:else}<p>{session.rooms.length ? '当前筛选下没有房间。' : '还没有房间。创建房间后，同服玩家就能在这里找到你。'}</p>{/each}
+        {:else}<p>{session.game.rooms.length ? '当前筛选下没有房间。' : '还没有房间。创建房间后，同服玩家就能在这里找到你。'}</p>{/each}
     </section>
-    {#if session.client?.credentials}<details class="game-box"><summary>查看本服登录凭据</summary>
-        <p>用户 ID <code>{session.client.credentials.user_id}</code></p>
-        <label>本服身份令牌<input readonly value={session.client.credentials.token} aria-label="本服身份令牌" /></label>
+    {#if session.game.client?.credentials}<details class="game-box"><summary>查看本服登录凭据</summary>
+        <p>用户 ID <code>{session.game.client.credentials.user_id}</code></p>
+        <label>本服身份令牌<input readonly value={session.game.client.credentials.token} aria-label="本服身份令牌" /></label>
     </details>{/if}
 </div>
 

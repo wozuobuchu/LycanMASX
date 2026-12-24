@@ -2,11 +2,12 @@
     import { fade } from 'svelte/transition';
     import { bytes, isId, localId } from '../protocol/messages';
     import { serverAddress, storedIdentity } from '../protocol/servers';
-    import { Session, reason } from './session.svelte';
+    import { reason } from './session-errors';
+    import type { GameSession } from '../session/game-session.svelte';
     import AvatarPicker from './AvatarPicker.svelte';
     import Icon from './Icon.svelte';
     import Logotype from './cover/Logotype.svelte';
-    let {session, back}: {session: Session; back: () => void} = $props();
+    let {session, back}: {session: GameSession; back: () => void} = $props();
     const https = location.protocol === 'https:';
     const configured = import.meta.env.VITE_GAME_WS_URL || (https ? 'wss://' + location.hostname + '/ws/game' : 'ws://127.0.0.1:28471/ws/game');
     function parts(value: string) {
@@ -28,7 +29,7 @@
         try { return {url:serverAddress(host, port, secure), error:''}; }
         catch (e) { return {url:'', error:reason(e)}; }
     });
-    let saved = $derived.by(() => { void session.online; void session.notice; return parsed.url ? storedIdentity(parsed.url) : null; });
+    let saved = $derived.by(() => { void session.identityRevision; return parsed.url ? storedIdentity(parsed.url) : null; });
     function select(value: boolean) {
         session.reset();
         custom = value;

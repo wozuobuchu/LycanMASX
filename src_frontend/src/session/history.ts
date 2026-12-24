@@ -1,0 +1,33 @@
+import { compareSeq, type Cursor, type Batch } from '../protocol/messages.ts';
+import { LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../storage/recordings.ts';
+
+export function mergeHistory(history:HistoryEntry[], items:HistoryEntry[], memberName:(id:unknown)=>string|undefined) {
+    const streams = {public: new Map<string,HistoryEntry>(), private: new Map<string,HistoryEntry>()};
+    for (const row of history) streams[row.stream].set(row.event.seq, row);
+    for (const item of items) {
+        const rows = streams[item.stream];
+        const event = item.event;
+        const previous = rows.get(event.seq);
+        const name = event.name ?? previous?.event.name ?? memberName(event.sender ?? event.user_id);
+        // Duplicate deliveries retain the original live/recovered classification for AI replies.
+        const live = previous ? previous.live : item.live;
+        rows.set(event.seq,{...item,live,event:name===undefined ? event : {...event,name}});
+    }
+    return [streams.public, streams.private].flatMap(rows =>
+        [...rows.values()].sort((a,b) => compareSeq(a.event.seq,b.event.seq)).slice(-LIVE_EVENTS_PER_STREAM));
+}
+
+/** A replay establishes the suffix. A live gap requires a repair, never a jump forward. */
+export function advanceCursor(cursor:Cursor | undefined, batch:Batch) {
+    if (!cursor || cursor.game_id !== batch.game_id ||
+        (batch.stream === 'private' && cursor.private_stream_id !== batch.private_stream_id)) return;
+    const key = batch.stream === 'public' ? 'public_seq' : 'private_seq';
+    if (batch.event === 'sync_batch') {
+        cursor[key] = batch.water;
+        return batch.truncated ? 'gap' : undefined;
+    }
+    for (const event of batch.events) {
+        if (BigInt(event.seq) === BigInt.asUintN(64,BigInt(cursor[key])+1n)) cursor[key] = event.seq;
+    }
+    if (compareSeq(batch.water,cursor[key]) > 0) return 'recover';
+}

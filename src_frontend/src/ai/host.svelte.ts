@@ -1,14 +1,14 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Profile } from './profiles.ts';
 import { HostedSeat } from './seat.svelte.ts';
-import type { Session } from '../ui/session.svelte';
+import type { GameSession } from '../session/game-session.svelte';
 import type { Pair } from '../protocol/messages';
 
 // The tool drawer can close while its independent seats continue receiving game events.
 export const hosted = new SvelteMap<string,HostedSeat>();
 export const temporary = new SvelteMap<string,Profile>();
 export const checked = new SvelteSet<string>();
-export const reports = new SvelteMap<string,string>();
+export const reports = new SvelteMap<string,Error | 'left'>();
 export const dispatch = $state({running:false});
 export function releaseSeat(id: string) { hosted.get(id)?.close(); hosted.delete(id); }
 
@@ -19,7 +19,7 @@ export function isReady(pair: Pair) {
 export async function roomCommand(bot: HostedSeat, action: string, args = {}) {
     const s = bot.session;
     if (!s.online || !s.pair?.self.actions.some(a => a.action === action)) throw new Error('当前无法执行此操作，请核对牌桌');
-    if (!await s.command(action,args)) throw new Error(s.notice || s.managementStatus || '房间操作结果未确认');
+    if (!await s.command(action,args)) throw s.issue ?? new Error('房间操作结果未确认');
 }
 
 async function joinRoom(profile: Profile, endpoint: string, room: string, current: () => boolean) {
@@ -28,14 +28,16 @@ async function joinRoom(profile: Profile, endpoint: string, room: string, curren
         if (bot.session.endpoint !== endpoint || bot.session.bound !== room) throw new Error('已在其他房间，请先退出');
         return;
     }
-    bot ??= new HostedSeat(profile,() => {
-        reports.set(profile.id,'已退出房间');
+    bot ??= new HostedSeat(profile,issue => {
+        reports.set(profile.id,issue ?? 'left');
         releaseSeat(profile.id);
     });
     hosted.set(profile.id,bot);
     try { await bot.join(endpoint,room,current); }
     catch (error) {
-        if (bot.session.bound === null && !bot.session.pendingRoom && !bot.session.connecting && !bot.session.managementStatus)
+        // An interrupted join still belongs to this login until the server confirms the room or lobby.
+        if (bot.session.management.joining && bot.session.retryScheduled) return;
+        if (bot.session.bound === null && !bot.session.pendingRoom && !bot.session.connecting && !bot.session.management.joining)
             releaseSeat(profile.id);
         throw error;
     }
@@ -71,7 +73,7 @@ async function prepareSeat(bot: HostedSeat, current: () => boolean) {
     });
 }
 
-export async function dispatchSeats(host: Session, profiles: Profile[], action: 'join'|'prepare') {
+export async function dispatchSeats(host: GameSession, profiles: Profile[], action: 'join'|'prepare') {
     const room = host.bound, endpoint = host.endpoint, feed = host.client?.feed;
     if (dispatch.running || room === null || !feed) return;
     const atTable = () => host.online && host.client?.feed === feed && host.bound === room;
@@ -82,14 +84,14 @@ export async function dispatchSeats(host: Session, profiles: Profile[], action: 
             try {
                 if (!atTable()) throw new Error('已离开原房间，未继续调度');
                 const bot = hosted.get(id);
-                if (bot?.busy || bot?.session.connecting) throw new Error('席位正在处理上一项操作');
+                if (bot?.managing) throw new Error('席位正在处理上一项操作');
                 if (action === 'join') await joinRoom(profile,endpoint,room,atTable);
                 else {
                     if (!bot || bot.session.bound !== room || bot.session.endpoint !== endpoint) throw new Error('请先拉入当前房间');
                     await prepareSeat(bot,atTable);
                 }
                 reports.delete(id);
-            } catch (error) { reports.set(id,error instanceof Error ? error.message : '房间操作失败'); }
+            } catch (error) { reports.set(id,error instanceof Error ? error : new Error('房间操作失败')); }
         }
     } finally { dispatch.running = false; }
 }

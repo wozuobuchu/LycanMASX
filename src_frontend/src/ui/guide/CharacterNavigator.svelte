@@ -1,6 +1,6 @@
 <script lang="ts">
     import { tick } from 'svelte';
-    import { roles, type RoleId } from '../../data/catalog';
+    import { roles, type RoleId } from '../catalog.ts';
     import { previewsFor } from '../RoleCardArt.svelte';
     import { eyes, roleTone } from './palette';
     import RoleEmblem from '../RoleEmblem.svelte';

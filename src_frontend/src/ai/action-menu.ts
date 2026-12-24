@@ -1,11 +1,12 @@
-import { actionKey, allowed } from '../protocol/actions.ts';
+import { actionKey, allowed, sequenceConsumed } from '../protocol/actions.ts';
 import { compareSeq, type Action, type Pair } from '../protocol/messages.ts';
 import type { HistoryEntry } from '../storage/recordings.ts';
-import type { Session } from '../ui/session.svelte';
+import type { GameSession } from '../session/game-session.svelte';
 import type { BatchStep } from './batch.ts';
 import type { GameMemory, WindowState } from './seat-state.ts';
 import { toolPolicy } from './tool-policy.ts';
-import { actionsFor, decisionBasis, relevantChat, toolName } from './turn.ts';
+import { actionsFor, toolName } from './action-adapter.ts';
+import { decisionBasis, relevantChat } from './turn.ts';
 
 export function isPrivateChat(action: Action) {
     return action.action === 'game_chat' && action.channel !== 'game';
@@ -26,11 +27,10 @@ export function waitEvidence(pair: Pair, rows: HistoryEntry[]) {
 }
 
 export function hasApplied(pair: Pair, sequence: string) {
-    const last = pair.self.current_game?.last_sequence;
-    return last != null && BigInt(last) >= BigInt(sequence);
+    return sequenceConsumed(sequence,pair.self.current_game?.last_sequence);
 }
 
-type SeatView = Pick<Session,'history'|'queue'>;
+type SeatView = Pick<GameSession,'history'|'queue'>;
 
 export function signupComplete(pair: Pair, session: SeatView, state: WindowState) {
     return state.signupConfirmed || session.queue?.acceptedInWindow(pair,'sheriff_candidacy') ||

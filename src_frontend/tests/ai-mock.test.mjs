@@ -409,6 +409,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
             const count = calls.length;
             await testConnection.click();
             await status.filter({hasText:expected}).waitFor();
+            assert.equal(await status.getAttribute('data-probe-passed'),String(mode==='valid' || mode==='extra field'));
             assert.deepEqual(calls.slice(count), [{ url, model, key:'Bearer mock-'+id, effort }]);
         }
     }
@@ -430,4 +431,24 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         await button(page,'查看 AI-1').waitFor();
         assert.equal(await status.count(),0);
     }
+});
+
+test('two empty AI tab labels still select separate panels with mouse and keyboard',async t=>{
+    const {origin,context}=await openReleaseBrowser(t);
+    const page=await context.newPage();
+    await page.route('**/assets/AiManager-*.js',async route=>{
+        const response=await route.fetch();
+        const body=(await response.text()).replaceAll('房间调度','').replaceAll('AI 配置','');
+        await route.fulfill({response,body});
+    });
+    await page.goto(origin+'/#/lobby?panel=ai');
+    const profiles=page.locator('[data-tab="profiles"]'), dispatch=page.locator('[data-tab="dispatch"]');
+    await page.locator('.manager .library').waitFor();
+    for(const item of [profiles,dispatch])assert.equal((await item.innerText()).trim(),'');
+    await dispatch.click();
+    await page.locator('.manager .dispatcher').waitFor();
+    assert.equal(await dispatch.getAttribute('aria-selected'),'true');
+    await dispatch.press('ArrowRight');
+    await page.locator('.manager .library').waitFor();
+    assert.equal(await profiles.getAttribute('aria-selected'),'true');
 });
