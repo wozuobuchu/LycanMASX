@@ -1,7 +1,7 @@
-import * as simplified from './zh-Hans.ts';
-import * as traditional from './zh-Hant.ts';
-import * as english from './en.ts';
-import * as japanese from './ja.ts';
+import * as simplified from './locales/zh-Hans.ts';
+import * as traditional from './locales/zh-Hant.ts';
+import * as english from './locales/en.ts';
+import * as japanese from './locales/ja.ts';
 
 // String enum with no emitted enum initializer, also usable by Node's type-stripping loader.
 export const Language = { Simplified: 'zh-Hans', Traditional: 'zh-Hant', English: 'en', Japanese: 'ja' } as const;

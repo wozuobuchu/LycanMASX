@@ -353,7 +353,7 @@ RoleDefinition{
 },
 ```
 
-在[每种语言的词典](../../../src_frontend/src/i18n/)中给 `watcher` 填写名称、简介和参考玩法，给 `watch`、`riposte` 填写名称和效果。为新角色添加[同名徽记](../../../src_frontend/assets/table/cards.svg)和[角色配色](../../../src_frontend/src/ui/guide/palette.ts)。阵营、原生技能、复制列表、触发方式、时点、次数和优先级由正式规则目录导出。联机的 `template_catalog` 仍只提供可用角色和预设的 key。
+在[每种语言的词典](../../../src_frontend/src/i18n/locales/)中给 `watcher` 填写名称、简介和参考玩法，给 `watch`、`riposte` 填写名称和效果。为新角色添加[同名徽记](../../../src_frontend/assets/table/cards.svg)和[角色配色](../../../src_frontend/src/ui/guide/palette.ts)。阵营、原生技能、复制列表、触发方式、时点、次数和优先级由正式规则目录导出。联机的 `template_catalog` 仍只提供可用角色和预设的 key。
 
 省略 `copy_override` 时按原生顺序复制并排除团队刀。显式空表表示无技能可复制。原生或复制增强分别用 `enhanced_native` 和 `enhanced_copy` 表达。要让角色进入预设，再修改对应的 `deck`，保持总人数与牌序。新增阶段、协议字段或死因还要扩展相应的底层规则。
 

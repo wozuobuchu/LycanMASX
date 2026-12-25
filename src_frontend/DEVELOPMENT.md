@@ -42,7 +42,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 ### 界面文案与模型词表
 
 - UI 使用稳定的页签 ID、技能类别、运行阶段、协议错误码和操作身份。提示可以重名或为空。校验字段和提示清除归属通过原错误对象关联。
-- [语言入口](src/i18n/index.ts)统一登记语言枚举、语言自称、固定缩写、词典与具名参数。单一语言文件收录界面、图鉴和 AI 词条，业务模块通过入口取词。新增语言时同时登记枚举、名称、缩写和文件，在[构建校验](scripts/catalog-data.mjs)中保持词条、参数与枚举覆盖一致。四套资源随应用加载，运行中切换无需请求语言包。
+- [语言入口](src/i18n/index.ts)统一登记语言枚举、语言自称、固定缩写、词典与具名参数。[词典目录](src/i18n/locales/)中每种语言一个文件，收录界面、图鉴和 AI 词条，业务模块通过入口取词。新增语言时同时登记枚举、名称、缩写和文件，在[构建校验](scripts/catalog-data.mjs)中保持词条、参数与枚举覆盖一致。四套资源随应用加载，运行中切换无需请求语言包。
 - [界面语言](src/i18n/ui.ts)默认逐项匹配浏览器偏好，中文先匹配文字系统，再看地区。无法匹配时使用简体中文。手动偏好单独保存在本机，禁止存储时仍可在当前页面改选。[统一选单](src/ui/LanguagePicker.svelte)使用独立覆盖层，界面入口和每个配置的入口分别保存选择。
 - [界面图鉴](src/ui/catalog.ts)按当前语言提供响应式视图。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
 - [系统提示词与版本](src/ai/prompt/system.ts)、[发言顺序](src/ai/prompt/speech.ts)和[行动提示](src/ai/prompt/options.ts)集中在 `src/ai/prompt/`。[工具策略](src/ai/tool-policy.ts)提供每项工具的基础说明、优先级、阻断和跨窗规则。[工具参数](src/ai/tool-input.ts)按本次候选和人数上下限构造说明及校验规则。
@@ -208,7 +208,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
 - **编号和顺序**来自公开目录的 `enumId`，分别对应 `RoleId`、`SkillId` 和 `TemplateId`。[生成器](scripts/catalog-data.mjs)按编号检查连续性并排列条目，[前端目录](src/data/catalog.ts)为每类条目提供键和编号的双向查询。索引 0 无效。图鉴、牌桌和 AI 共用这套顺序。网络、录像和模型仍使用字符串键。同技能的实例按 `skill_instance_id` 区分。
-- **图鉴文案**分别维护在[简体中文](src/i18n/zh-Hans.ts)、[繁體中文](src/i18n/zh-Hant.ts)、[英文](src/i18n/en.ts)和[日语](src/i18n/ja.ts)文件中。简体中文是规则文档的文案来源。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
+- **图鉴文案**分别维护在[简体中文](src/i18n/locales/zh-Hans.ts)、[繁體中文](src/i18n/locales/zh-Hant.ts)、[英文](src/i18n/locales/en.ts)和[日语](src/i18n/locales/ja.ts)文件中。简体中文是规则文档的文案来源。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
 - **生成与使用**。前端构建在类型检查之前校验公开目录、四语文案和 SVG 符号，把规则和索引写入 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。
 - **新增角色和技能**。新角色还需在 [cards.svg](assets/table/cards.svg) 添加同名徽记，在 [palette.ts](src/ui/guide/palette.ts) 的 `roleTone` 指定配色。新技能沿用已有时机和提交参数时，界面和 AI 从服务端给出的可用行动生成选项。[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。新增触发时机需同步[目录分类](scripts/catalog-data.mjs)。若引入新的参数或私有事件，还需核对[行动校验](src/protocol/actions/rules.ts)、[模型工具](src/ai/tool-input.ts)、[可见字段](src/ai/context/visibility.ts)和[界面反馈](src/ui/judge-events.ts)。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。

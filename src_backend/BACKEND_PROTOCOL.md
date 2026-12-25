@@ -576,7 +576,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ### 角色与原生技能
 
-[编译后的目录](../docs/game-catalog.json)提供规则数据，[简体中文词典](../src_frontend/src/i18n/zh-Hans.ts)提供中文名和说明。下列表格由两者生成。公开目录的 `enumId` 用于离线查表和排列条目，联机协议仍通过 key 标识角色、技能和预设。表中的中文名仅供对照。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
+[编译后的目录](../docs/game-catalog.json)提供规则数据，[简体中文词典](../src_frontend/src/i18n/locales/zh-Hans.ts)提供中文名和说明。下列表格由两者生成。公开目录的 `enumId` 用于离线查表和排列条目，联机协议仍通过 key 标识角色、技能和预设。表中的中文名仅供对照。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
 
 <!-- catalog:roles -->
 
