@@ -14,7 +14,7 @@ test('lobby administrator closes the selected room once across a lost receipt an
         return table.getAttribute('data-room');
     }));
     const admin = await player(context,origin,server.url,'管理员',{admin:true,bot:true});
-    const id = BigInt((await admin.locator('.player-identity small').innerText()).slice(4));
+    const id = BigInt(await admin.locator('.player-identity [data-user-id]').getAttribute('data-user-id'));
     assert.equal((id >> 56n) & 7n, 7n);
     const writes = [];
     let drop = true, rejectSelection = true;
@@ -116,8 +116,7 @@ test('two game servers retain separate identities through refresh and takeover',
     await currentPlayer(page).getByText('乙服',{exact:true}).waitFor();
     await page.reload();
     await currentPlayer(page).getByText('乙服',{exact:true}).waitFor();
-    page.once('dialog', dialog => dialog.accept());
-    await button(currentPlayer(page),'注销身份').click();
+    await button(currentPlayer(page),'注销身份').click(); await page.locator('[data-confirm]').click();
     await page.getByLabel('昵称').waitFor();
     await page.getByLabel('游戏服务器').selectOption('default');
     await button(page,'恢复登录').click();
@@ -136,9 +135,9 @@ test('two game servers retain separate identities through refresh and takeover',
     assert.equal(await button(page,'注销身份').count(),0);
     await page.getByRole('link',{name:'返回大厅'}).click();
     const logout=button(currentPlayer(page),'注销身份');
-    page.once('dialog',dialog=>dialog.dismiss()); await logout.click();
+    await logout.click(); await page.locator('[data-cancel]').click();
     await currentPlayer(page).getByText(nameA,{exact:true}).waitFor();
-    page.once('dialog',dialog=>dialog.accept()); await logout.click();
+    await logout.click(); await page.locator('[data-confirm]').click();
     await page.getByLabel('昵称').waitFor();
 });
 
@@ -161,9 +160,8 @@ test('unreachable address can be corrected and a selected room can close before 
     await host.locator('.live-table').waitFor();
     await forwardSocket(page,server.url,server.url,async m => {
         if (m.op !== 'join_room') return;
-        host.once('dialog', dialog => dialog.accept());
         await button(host,'房间管理').click();
-        await button(host,'关闭房间').click();
+        await button(host,'关闭房间').click(); await host.locator('[data-confirm]').click();
         await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
     });
     await button(page,'注册并进入大厅').click();

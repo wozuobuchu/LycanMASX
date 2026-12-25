@@ -1,4 +1,8 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { roles as roleSample } from '../data/catalog.ts';
+    import { t } from '../i18n/ui.ts';
     import type { Board, Id } from '../protocol/messages';
     import { factions, outcomeNames, roleName, seatName } from './game-labels';
     import RoleCardArt from './RoleCardArt.svelte';
@@ -14,14 +18,14 @@
     {const won = $derived(outcome.winning_players?.includes(userId))}
     <div class="result-slot">
         <details class={['table-fold result-sheet', { won }]} data-outcome={outcome.reason} open>
-            <summary><span class="recall">查看上局结果</span><span class="caption">上局结果</span><span class="fold">收起</span></summary>
+            <summary><span class="recall"><Caption id="viewLastResult"/></span><span class="caption"><Caption id="lastResult"/></span><span class="fold"><Caption id="hide"/></span></summary>
             <div class="fold-body">
                 <div class="verdict">
-                    <h2>{outcome.reason === 'victory' && participated ? won ? '胜利' : '落败' : outcome.reason === 'round_limit_draw' ? '平局' : '终局回顾'}</h2>
-                    <InfoCells label="结算结果" items={[outcomeNames[outcome.reason] ?? outcome.reason,
-                        ...(outcome.reason === 'victory' && participated ? [outcome.winning_players?.includes(userId) ? '你获胜了' : '你未获胜'] : [])]}/>
+                    <h2><Caption id={outcome.reason === 'victory' && participated ? won ? 'won' : 'lost' : outcome.reason === 'round_limit_draw' ? 'draw' : 'recap'}/></h2>
+                    <InfoCells label={t('result')} samples={[base('victory'),base('youWon')]} items={[outcomeNames[outcome.reason] ?? outcome.reason,
+                        ...(outcome.reason === 'victory' && participated ? [outcome.winning_players?.includes(userId) ? t('youWon') : t('youLost')] : [])]}/>
                     {#if outcome.winning_factions?.length}
-                        <InfoCells label="胜利阵营" items={['胜利阵营', ...outcome.winning_factions.map(f => factions[String(f)] ?? String(f))]}/>
+                        <InfoCells label={t('winners')} samples={[base('winners'), ...outcome.winning_factions.map(()=>base('wolves'))]} items={[t('winners'), ...outcome.winning_factions.map(f => factions[String(f)] ?? String(f))]}/>
                     {/if}
                 </div>
                 <ol>
@@ -29,9 +33,9 @@
                         {const card = $derived(outcome.cards?.find(c => c.user_id === player.user_id))}
                         <li class={{ winner: outcome.winning_players?.includes(player.user_id) }}>
                             {#if card && Object.hasOwn(roles,card.role)}<RoleCardArt role={card.role as RoleId} emblemFallback/>{/if}
-                            <strong>{seatName(player.seat)} {player.display_name}</strong>
-                            <div class="role-line">{card ? roleName(card.role) : ''}
-                                {#if outcome.winning_players?.includes(player.user_id)}<span>胜利</span>{/if}
+                            <strong><Caption value={seatName(player.seat)} sample={base('seatNumber',{seat:player.seat})}/> {player.display_name}</strong>
+                            <div class="role-line">{#if card}<Caption value={roleName(card.role)} sample={roleSample[card.role as RoleId]?.name ?? card.role}/>{/if}
+                                {#if outcome.winning_players?.includes(player.user_id)}<span><Caption id="won"/></span>{/if}
                             </div>
                         </li>
                     {/each}

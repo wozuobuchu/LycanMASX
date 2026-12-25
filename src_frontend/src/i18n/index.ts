@@ -1,0 +1,52 @@
+import * as simplified from './zh-Hans.ts';
+import * as traditional from './zh-Hant.ts';
+import * as english from './en.ts';
+import * as japanese from './ja.ts';
+
+// String enum with no emitted enum initializer, also usable by Node's type-stripping loader.
+export const Language = { Simplified: 'zh-Hans', Traditional: 'zh-Hant', English: 'en', Japanese: 'ja' } as const;
+export type Language = typeof Language[keyof typeof Language];
+export const languages = Object.values(Language);
+export const languageNames = {
+    [Language.Simplified]: '简体中文', [Language.Traditional]: '繁體中文',
+    [Language.English]: 'English', [Language.Japanese]: '日本語',
+};
+export const dictionaries = {
+    [Language.Simplified]: simplified, [Language.Traditional]: traditional,
+    [Language.English]: english, [Language.Japanese]: japanese,
+};
+
+export function isLanguage(value: unknown): value is Language {
+    return typeof value === 'string' && Object.hasOwn(dictionaries, value);
+}
+
+export function browserLanguage(preferences: readonly string[]): Language {
+    for (const tag of preferences) {
+        try {
+            const {language, script, region} = new Intl.Locale(tag);
+            if (language === 'en' || language === 'ja') return language;
+            if (language !== 'zh') continue;
+            if (script === 'Hans') return Language.Simplified;
+            if (script === 'Hant' || ['MO','HK','TW'].includes(region ?? '')) return Language.Traditional;
+            return Language.Simplified;
+        } catch { /* Ignore malformed preferences and try the next entry. */ }
+    }
+    return Language.Simplified;
+}
+
+export type Message = keyof typeof simplified.messages;
+type ParametersOf<T extends string> = T extends `${string}{${infer K}}${infer Rest}` ? Exclude<K,''> | ParametersOf<Rest> : never;
+type Slots<K extends Message> = ParametersOf<typeof simplified.messages[K]>;
+export type Arguments<K extends Message> = [Slots<K>] extends [never] ? [] : [values:Record<Slots<K>,unknown>];
+
+export function translator(language: Language = Language.Simplified) {
+    const strings:Record<Message,string> = dictionaries[language].messages;
+    return function translate<K extends Message>(key:K, ...args:Arguments<K>):string {
+        const values:Record<string,unknown>|undefined = args[0];
+        // Only substitute in the template. Player text and tool arguments may contain braces.
+        return values ? strings[key].replace(/\{(\w+)\}/g, (_,name:string) => String(values[name])) : strings[key];
+    };
+}
+export type PlainMessage = {[K in Message]: Arguments<K> extends [] ? K : never}[Message];
+export type Translate = ReturnType<typeof translator>;
+export const defaultText = translator(Language.Simplified);

@@ -1,3 +1,4 @@
+import { defaultText } from '../i18n/index.ts';
 import type { LateReceipt, StepRef } from '../protocol/actions.ts';
 import { rejectedStep } from './action-result.ts';
 import { type Fields } from '../protocol/messages.ts';
@@ -71,15 +72,15 @@ export function noteFeedback(feedback:Feedback, window:string, batchId:string, s
 
 /** Compute the correction without starting a write, sending an action or changing the live window. */
 export function correctDecision(entry:DecisionEntry, feedback:Feedback, step:StepRef, receipt:NonNullable<Awaited<LateReceipt>>,
-    automaticLabel?:string) {
+    automaticLabel?:string,t = defaultText) {
     const matches = (item:BatchStep) => item.batchId === step.batchId && item.index === step.index;
     const unresolved = entry.steps?.find(item => matches(item) && (item.state === 'unconfirmed' || item.state === 'speech_ended'));
     if (!unresolved || !entry.steps) return;
-    const correction:StepResult = receipt.state === 'accepted' ? {state:'success',detail:'已受理'} : rejectedStep(receipt.code,unresolved.args);
+    const correction:StepResult = receipt.state === 'accepted' ? {state:'success',detail:t('accepted')} : rejectedStep(receipt.code,unresolved.args,t);
     const resolved:BatchStep = {...unresolved,...correction,lateReceipt:{previous:unresolved.state,...receipt}};
     if (windowExpired(resolved)) delete resolved.nextAction;
     const steps = entry.steps.map(item => matches(item) ? resolved : item);
-    const outcome = entry.kind === 'automatic' && automaticLabel !== undefined ? automaticLabel+'，'+correction.detail : batchOutcome(steps);
+    const outcome = entry.kind === 'automatic' && automaticLabel !== undefined ? automaticLabel+'，'+correction.detail : batchOutcome(steps,t);
     const next = patchSteps(feedback,matches,steps,entry.kind === 'automatic' ? entry.reason+'，'+outcome : undefined);
     next.corrections = [...feedback.corrections ?? [],{...resolved,window:entry.window}];
     const decision:DecisionEntry = {...entry,outcome,steps};

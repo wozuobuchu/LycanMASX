@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { t } from '../../i18n/ui.ts';
     import { tick } from 'svelte';
     import { roles, type RoleId } from '../catalog.ts';
     import { previewsFor } from '../RoleCardArt.svelte';
@@ -33,16 +34,16 @@
     });
 </script>
 
-<nav aria-label="角色切换">
+<nav aria-label={t('changeRole')}>
     <div class="arrows">
-        <button aria-label="上一个角色" onclick={() => step(-1)}><span>❮</span></button>
-        <button aria-label="下一个角色" onclick={() => step(1)}><span>❯</span></button>
+        <button aria-label={t('previousRole')} onclick={() => step(-1)}><span>❮</span></button>
+        <button aria-label={t('nextRole')} onclick={() => step(1)}><span>❯</span></button>
     </div>
     <div class="strip" bind:this={strip} bind:clientWidth={null, centerSelected} onwheel={scrollStrip}>
         {#each keys as key (key)}
             {const preview = $derived(previewsFor(key))}
             {const [x,y] = $derived(eyes[key.replace(/^awakened_/,'') as RoleId] ?? [50,34])}
-            <button class="thumb" style:--hue={roleTone[key]} title={roles[key].name} aria-label={'切换至' + roles[key].name}
+            <button class="thumb" style:--hue={roleTone[key]} title={roles[key].name} aria-label={t('switchTo', {role:roles[key].name})}
                 aria-current={key === role ? 'true' : undefined} tabindex={key === role ? 0 : -1} onclick={() => choose(key)}>
                 <span>
                     {#if preview && !broken.includes(preview)}

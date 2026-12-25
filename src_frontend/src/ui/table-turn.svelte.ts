@@ -1,3 +1,4 @@
+import { t } from '../i18n/ui.ts';
 import { skillIndex } from './catalog.ts';
 import { actionKey, allowed, canInterruptSpeech } from '../protocol/actions';
 import { object, type Action, type Fields, type Pair } from '../protocol/messages';
@@ -5,12 +6,12 @@ import { actions, seatName, skillName } from './game-labels';
 
 const priority = new Map(['decision','vote','end_speech','sheriff_candidacy','use_skill','pass'].map((key,i) => [key,i]));
 export function turnLabel(a: Action, phase?:string) {
-    if (a.action === 'decision' && a.target !== undefined) return '协作 目标 ' + seatName(a.target) + ' 邀请 ' + a.decision_id;
-    if (a.action === 'end_speech') return phase === 'last_words' ? '发表遗言' : '公开发言';
+    if (a.action === 'decision' && a.target !== undefined) return t('teamInvite', {target:seatName(a.target), id:a.decision_id});
+    if (a.action === 'end_speech') return phase === 'last_words' ? t('giveLastWords') : t('publicSpeech');
     if (a.skill) return skillName(a.skill);
-    if (a.action === 'sheriff_candidacy') return a.standing?.includes(true) ? '竞选警长' : '退水';
-    if (a.action === 'decision' && phase === 'badge_transfer') return '移交警徽';
-    if (a.action === 'decision' && phase === 'speech_order') return '选择发言方向';
+    if (a.action === 'sheriff_candidacy') return a.standing?.includes(true) ? t('runForSheriff') : t('withdraw');
+    if (a.action === 'decision' && phase === 'badge_transfer') return t('transferBadge');
+    if (a.action === 'decision' && phase === 'speech_order') return t('speakOrder');
     return actions[a.action] ?? a.action;
 }
 type Draft = {targets:number[]; helpers:number[]; choice:string; skill:string; pickingHelpers:boolean};
@@ -115,13 +116,13 @@ export class TableTurn {
         const a=this.active;
         if (!a) return;
         switch (a.action) {
-            case 'end_speech': return {action:a,args:{},label:'结束发言'};
-            case 'vote': return {action:a,args:{target:null},label:'弃权'};
-            case 'sheriff_candidacy': if (a.standing?.includes(true)) return {action:a,args:{standing:false},label:'不上警'}; break;
-            case 'decision': return {action:a,args:{choice:'reject',targets:[]},label:a.target !== undefined ? '拒绝邀请' : '放弃'};
+            case 'end_speech': return {action:a,args:{},label:t('endTalk')};
+            case 'vote': return {action:a,args:{target:null},label:t('abstain')};
+            case 'sheriff_candidacy': if (a.standing?.includes(true)) return {action:a,args:{standing:false},label:t('decline')}; break;
+            case 'decision': return {action:a,args:{choice:'reject',targets:[]},label:a.target !== undefined ? t('declineInvite') : t('pass')};
             case 'pass': case 'use_skill': {
                 const pass=this.pair().self.actions.find(item=>item.action === 'pass');
-                if (pass) return {action:pass,args:{},label:'放弃本窗剩余行动'};
+                if (pass) return {action:pass,args:{},label:t('passActions')};
             }
         }
     }

@@ -1,11 +1,13 @@
 <script lang="ts">
+    import Caption from '../components/Caption.svelte';
+    import { t } from '../../i18n/ui.ts';
     import type { Snippet } from 'svelte';
     import type { HumanSession } from '../session.svelte';
     import type { Announcement } from '../judge-playback';
     import type { TableTurn } from '../table-turn.svelte';
     import { actionKey } from '../../protocol/actions';
     import { submissionText, turnResult } from '../judge-events';
-    import { phaseNames } from '../game-labels';
+    import { phaseNamesKeys } from '../game-labels';
     import JudgeBanner from '../JudgeBanner.svelte';
     import TurnCard from '../TurnCard.svelte';
     import ActionReceipt from '../ActionReceipt.svelte';
@@ -45,22 +47,22 @@
             {:else}
                 <section class={['turn-rest', { 'turn-result': !!result && !feedback }]} role="status" aria-atomic="true">
                     {#if feedback}
-                        <span class="turn-caption">行动状态</span>
+                        <span class="turn-caption"><Caption id="status"/></span>
                         <ActionReceipt session={session.game}/>
                     {:else if result}
-                        <span class="turn-caption">已提交</span>
+                        <span class="turn-caption"><Caption id="sent"/></span>
                         <strong class="turn-title">{result.title}</strong>
                         <p>{result.hint}</p>
                     {:else}
-                        <span class="turn-caption">{phaseNames[game.phase]}</span>
-                        <strong class="turn-title">场上存活　{game.participants.filter(player=>player.alive).length} / {game.participants.length} 席</strong>
+                        <span class="turn-caption"><Caption id={phaseNamesKeys[game.phase as keyof typeof phaseNamesKeys]}/></span>
+                        <strong class="turn-title">{t('aliveCount', {alive:game.participants.filter(player=>player.alive).length, total:game.participants.length})}</strong>
                     {/if}
                 </section>
             {/if}
             {#if canReview}
                 <details class="submitted" open={turn.showingRecord}>
-                    <summary onclick={toggleRecord}>{turn.showingRecord ? '返回行动' : '本窗已提交'}</summary>
-                    {#if turn.showingRecord}<strong>本窗已提交</strong>{/if}
+                    <summary onclick={toggleRecord}>{turn.showingRecord ? t('returnToTurn') : t('sentThisTurn')}</summary>
+                    {#if turn.showingRecord}<strong>{t('sentThisTurn')}</strong>{/if}
                     <div>{#each submitted as row}<p>{submissionText(row)}</p>{/each}</div>
                 </details>
             {/if}

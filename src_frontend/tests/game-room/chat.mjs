@@ -9,7 +9,7 @@ import { openChat, button, configure, createTable, currentSpeaker, enter, player
 test('room tools overlay the same table and chat signatures survive seat changes', {timeout:90000}, async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t,{hasTouch:true});
     const name='春·鹿', host=await player(context,origin,server.url,name,{avatar:'Gemini', selectAsBot:true});
-    const registeredId = BigInt((await host.locator('.player-identity small').innerText()).slice(4));
+    const registeredId = BigInt(await host.locator('.player-identity [data-user-id]').getAttribute('data-user-id'));
     assert.equal((registeredId >> 57n) & 1n, 0n);
     assert.equal(await host.locator('#tool-handle').getAttribute('aria-expanded'),'false');
     assert.ok(await host.locator('#tool-guide').isHidden());
@@ -444,7 +444,7 @@ test('sixteen members use the responsive table, private channels and role-specif
     const uid=(await member.getAttribute('popovertarget')).slice('member-menu-'.length);
     await button(observer,'收起聊天').click();
     await button(observer,'房间管理').click();
-    observer.once('dialog',d=>d.accept()); await button(observer,'离开房间').click();
+    await button(observer,'离开房间').click(); await observer.locator('[data-confirm]').click();
     await member.waitFor({state:'detached'});
     assert.equal(await line.locator('strong').innerText(),'玩家6');
     await host.locator('[data-chat-tab="main"]').click();
@@ -483,12 +483,12 @@ test('sixteen members use the responsive table, private channels and role-specif
     if (await button(admin,'收起聊天').isVisible()) await button(admin,'收起聊天').click();
     if (!await admin.locator('.watchers').isVisible()) await button(admin,'观战席').click();
     await button(admin,'管理成员 '+longName).click();
-    admin.once('dialog',d=>d.accept()); await button(admin,'强制踢出').click();
+    await button(admin,'强制踢出').click(); await admin.locator('[data-confirm]').click();
     await button(host,'管理成员 '+longName).waitFor({state:'detached'});
     await host.locator('[data-chat-tab="main"]').click();
     await notices.filter({hasText:longName+' 已被移出'}).waitFor();
     await spectator.click();
-    await button(admin,'房间管理').click(); admin.once('dialog',d=>d.accept()); await button(admin,'中止本局').click();
+    await button(admin,'房间管理').click(); await button(admin,'中止本局').click(); await admin.locator('[data-confirm]').click();
     const result=host.locator('.assembly-tools [data-outcome="administrator_abort"]');
     assert.ok(await result.evaluate(el=>el.open));
     assert.equal(await result.locator('.role-art').count(),0);

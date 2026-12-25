@@ -27,10 +27,10 @@ export function mockDecisionRequest(t, onRequest) {
         return Response.json({id:'mock',model:body.model,created:1,choices:[{index:0,finish_reason:'tool_calls',
             message:{role:'assistant',content:null,tool_calls:[{id:'one',type:'function',function:{name:move.tool,arguments:JSON.stringify(move.args)}}]}}]});
     });
-    return async (p,rows=[],gap=false,query='',{provider='deepseek',localActions=[],notes=[],feedback,page}={})=>{
+    return async (p,rows=[],gap=false,query='',{provider='deepseek',language,localActions=[],notes=[],feedback,page}={})=>{
         const options=[...actionsFor(p),...localActions];
-        const result=await decide({provider,model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
-            observation:observation({pair:p,actions:options,rows,gap,remaining:20000,recall:query,feedback,notes,page})});
+        const result=await decide({language,provider,model:'mock',apiKey:'offline-test',reasoningEffort:'off',kind:'decision',timeoutMs:5000,
+            observation:observation({language,pair:p,actions:options,rows,gap,remaining:20000,recall:query,feedback,notes,page})});
         assert.equal(result.ok,true,result.detail);
         return delivered;
     };

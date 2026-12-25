@@ -93,8 +93,7 @@ test('admin card locks follow the clicked copy, survive reconnect and expire on 
     await button(host,'房间管理').click();
     assert.equal(await button(host,'关闭房间').count(),0);
     await button(admin,'房间管理').click();
-    admin.once('dialog',d=>d.accept());
-    await button(admin,'中止本局').click();
+    await button(admin,'中止本局').click(); await admin.locator('[data-confirm]').click();
     await admin.locator('.live-table[data-running="false"]').waitFor();
     await deck(admin).click();
     assert.equal(await marked.count(),0);
@@ -110,8 +109,7 @@ test('admin card locks follow the clicked copy, survive reconnect and expire on 
     assert.equal(wolves.length,2);
     for (const wolf of wolves) {
         await button(wolf,'房间管理').click();
-        wolf.once('dialog',d=>d.accept());
-        await button(wolf,'离开房间').click();
+        await button(wolf,'离开房间').click(); await wolf.locator('[data-confirm]').click();
     }
     await admin.locator('[data-outcome="victory"]').waitFor();
     await deck(admin).click();
@@ -295,8 +293,7 @@ test('public deck shows every card and the active rules to players and spectator
     }
     await button(dialog(host),'关闭配牌').click();
     await button(host,'房间管理').click();
-    host.once('dialog',d=>d.accept());
-    await button(host,'中止本局').click();
+    await button(host,'中止本局').click(); await host.locator('[data-confirm]').click();
     await spectator.locator('.live-table[data-running="false"]').waitFor();
     await configure(host,'standard');
     await dialog(spectator).getByText('标准场 12 张',{exact:true}).waitFor();
@@ -373,8 +370,7 @@ test('preset variants apply their rules, show their decks and deal the first nig
             }));
         }
         await button(host,'房间管理').click();
-        host.once('dialog',d=>d.accept());
-        await button(host,'中止本局').click();
+        await button(host,'中止本局').click(); await host.locator('[data-confirm]').click();
         await host.locator('.live-table[data-running="false"]').waitFor();
     }
     assert.deepEqual(imageErrors,[]);

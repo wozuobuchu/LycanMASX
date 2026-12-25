@@ -1,3 +1,4 @@
+import { defaultText } from '../../i18n/index.ts';
 import type { Action, Board, Fields } from '../../protocol/messages.ts';
 
 // A missed duel resumes the same round with a new order starting at the interrupted seat.
@@ -18,8 +19,8 @@ function beforeSpeechResumed(board: Board, events: Fields[], firstWindow: string
     }
     return {turns:turns.reverse(), knownStart:false};
 }
-export function speechProgress(board: Board, speech: NonNullable<Board['speech']>, events: Fields[], historyGap: boolean) {
-    if (board.phase === 'last_words') return '轮到你留遗言。';
+export function speechProgress(board: Board, speech: NonNullable<Board['speech']>, events: Fields[], historyGap: boolean, t = defaultText) {
+    if (board.phase === 'last_words') return t('giveYourLastWords');
     const firstWindow = BigInt(board.window_id) - BigInt(speech.index);
     const canResume = board.phase === 'day_speech' || (board.phase === 'tie_speech' && board.vote?.kind === 'exile');
     const before = canResume ? beforeSpeechResumed(board,events,String(firstWindow)) : {turns:[], knownStart:true};
@@ -57,26 +58,26 @@ export function speechProgress(board: Board, speech: NonNullable<Board['speech']
         return {seat, spoke:parts.some(w => w.spoke), complete:parts.every(w => w.complete)};
     });
     const skipped = prior.filter(w => w.complete && !w.spoke).map(w => w.seat);
-    const seats = (group: number[]) => group.map(seat => seat + ' 号').join('、');
-    const gapNote = historyGap || prefixUnknown || prior.some(w => !w.complete) ? '（记录不全）' : '';
-    const past = skipped.length ? `已空过：${seats(skipped)}${gapNote}。` :
-        prefixUnknown || prior.some(w => !w.complete && !w.spoke) ? '空过情况记录不全。' : `无人空过${gapNote}。`;
+    const seats = (group: number[]) => group.map(seat => t('seatNumber', {seat})).join(t('listSeparator'));
+    const gapNote = historyGap || prefixUnknown || prior.some(w => !w.complete) ? t('incompleteRecords') : '';
+    const past = skipped.length ? t('skipped', {seats:seats(skipped), gap:gapNote}) :
+        prefixUnknown || prior.some(w => !w.complete && !w.spoke) ? t('skipRecordsIncomplete') : t('noSkips', {gap:gapNote});
     const remaining = order.slice(index+1);
-    const scope = prefixUnknown ? '当前可见发言顺序' : '本轮发言顺序';
-    const sequence = order.map(seat => seat + ' 号').join(' → ');
-    let task = `${scope}为 ${sequence}。你是第 ${index + 1} 位，共 ${order.length} 位。` + past;
-    task += remaining.length ? `后续可发言：${seats(remaining)}。` : '后续无人发言。';
+    const scope = prefixUnknown ? t('visibleSpeakingOrder') : t('speakingOrder');
+    const sequence = order.map(seat => t('seatNumber', {seat})).join(' → ');
+    let task = t('speechSequence', {scope, order:sequence, index:index + 1, count:order.length}) + past;
+    task += remaining.length ? t('stillToSpeak', {seats:seats(remaining)}) : t('noFurtherSpeakers');
     if (speech.next === null && board.sheriff === speech.current)
-        task += '你是最后一位发言的警长。请在发言中归票，说出建议投给哪一席以及理由。';
+        task += t('asSheriffSpeakingLastRecommend');
     return task;
 }
 
-export function speechTask(actions: Action[], speaker: Board['speaker'], seat: number) {
+export function speechTask(actions: Action[], speaker: Board['speaker'], seat: number, t = defaultText) {
     if (speaker == null) return '';
     if (speaker !== seat) return actions.some(a => a.action === 'wait')
-        ? `现在是 ${speaker} 号发言。旁听时默认调用 wait 继续听，出现值得立即行动的新证据再作决定。` : '';
+        ? t('seatIsSpeakingWhileListening', {seat:speaker}) : '';
     if (!actions.some(a => a.action === 'end_speech')) return '';
     if (actions.some(a => a.action === 'game_chat' && a.channel === 'game'))
-        return '轮到你发言。正常发言并交棒时，在同一回复中调用 speak 和 end_speak。确已决定的退水或技能也可同批提交，交棒在其他游戏行动之后执行。';
-    return '本席现在可以交棒。发言已结束、也没有新的行动理由时，直接调用 end_speak。';
+        return t('yourTurnNormallyCallSpeak');
+    return t('youMayYieldNowIf');
 }

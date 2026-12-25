@@ -1,3 +1,4 @@
+import { defaultText, type Translate } from '../i18n/index.ts';
 import type { Action } from '../protocol/messages.ts';
 import { emptyNotebook, ExpiredNote, InvalidNote, noteReceipt, remainingNoteBatches, type NoteEdit } from '../storage/notebook.ts';
 import { RecordingTimeout, type Recordings } from '../storage/recordings.ts';
@@ -11,12 +12,14 @@ function noteEdit(call:ToolCall):NoteEdit {
         case 'append_note': return {tool,text:String(args.text)};
         case 'update_note': return {tool,id:Number(args.note_id),text:String(args.text)};
         case 'delete_note': return {tool,id:Number(args.note_id)};
-        default: throw new Error('未知笔记工具');
+        default: throw new Error(defaultText('unknownNoteTool'));
     }
 }
 
 /** Each private stream owns a separate queue, including writes that outlive an action window. */
 export class SeatNotebook {
+    private readonly text:Translate;
+    constructor(t = defaultText) { this.text = t; }
     private book = emptyNotebook();
     private queue = Promise.resolve();
     private state:'loading'|'ready'|'error' = 'loading';
@@ -37,8 +40,8 @@ export class SeatNotebook {
     get failed() { return this.state === 'error'; }
     get notes() { return this.book.notes; }
     get status() {
-        if (this.busy) return '保存中';
-        return this.loading ? '加载中' : this.failed ? this.issue : '就绪';
+        if (this.busy) return this.text('saving');
+        return this.loading ? this.text('loading') : this.failed ? this.issue : this.text('ready');
     }
 
     async load(archive:Recordings | null | undefined, game:string, stream:string) {
@@ -52,7 +55,7 @@ export class SeatNotebook {
         } catch {
             if (this.book === previous) {
                 this.state = 'error';
-                this.issue = '笔记读取失败，显示最后确认的版本';
+                this.issue = this.text('readFailedShowingLastConfirmed');
             }
         }
     }
@@ -89,7 +92,7 @@ export class SeatNotebook {
 
     private async apply(call:ToolCall, window:string, archive:Recordings | null | undefined,
         game:string, stream:string): Promise<StepResult> {
-        if (!archive) return {state:'failed',detail:'笔记存储不可用'};
+        if (!archive) return {state:'failed',detail:this.text('noteStorageUnavailable')};
         const step = {batchId:call.batchId!,index:call.index};
         try {
             let saved;
@@ -104,13 +107,13 @@ export class SeatNotebook {
             this.book = saved;
             this.state = 'ready';
             const id = noteReceipt(saved,window,step)!.noteId;
-            return {state:'success',detail:call.tool === 'delete_note' ? '笔记已删除' : '笔记已保存',value:{id}};
+            return {state:'success',detail:call.tool === 'delete_note' ? this.text('noteDeleted') : this.text('noteSaved'),value:{id}};
         } catch (error) {
-            if (error instanceof ExpiredNote) return {state:'expired',detail:error.message};
-            const detail = error instanceof Error ? error.message : '笔记写入失败';
+            if (error instanceof ExpiredNote) return {state:'expired',detail:this.text('noteIDExpired')};
+            const detail = error instanceof InvalidNote ? this.text(error.key) : this.text('noteWriteFailed');
             if (!(error instanceof InvalidNote)) {
                 this.state = 'error';
-                this.issue = '笔记写入失败，显示最后确认的版本';
+                this.issue = this.text('writeFailedShowingLastConfirmed');
             }
             return {state:'failed',detail};
         }

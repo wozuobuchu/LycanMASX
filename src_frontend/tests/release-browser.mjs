@@ -64,7 +64,7 @@ export async function openReleaseBrowser(t, contextOptions = {}, launchOptions =
     });
     browser = sharedBrowser && !Object.keys(launchOptions).length
         ? sharedBrowser : await chromium.launch({ channel: 'msedge', ...launchOptions });
-    context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
+    context = await browser.newContext({ locale:'zh-CN', ...contextOptions, serviceWorkers: 'block' });
     context.setDefaultTimeout(10000);
     // Provider mocks registered by a test take precedence over this external-request guard.
     await context.route(url => url.origin !== origin, async route => {

@@ -1,11 +1,13 @@
+import { untrack } from 'svelte';
+import { localized } from '../../i18n/ui.ts';
 import type { Fields } from '../../protocol/messages.ts';
 import type { HistoryEntry } from '../../protocol/history.ts';
 import { judgeEvent, periodOf, type Period } from '../judge-events.ts';
 import type { ChatChannel } from './channels.ts';
 
-export const systemMessages:Record<string,string> = {
-    member_joined:'加入了房间', member_left:'离开了房间', member_kicked:'已被移出', host_changed:'成为房主',
-};
+export const systemMessages:Record<string,string> = localized({
+    member_joined:'joined', member_left:'memberLeft', member_kicked:'wasRemoved', host_changed:'isNowHost',
+});
 type Line = {id:string; live?:boolean; m:Fields; kind:'system'|'judge'|'chat'; text?:string};
 type Groups = Record<string,Line[]>;
 
@@ -29,8 +31,11 @@ export function chatHistory(tabs:ChatChannel[], history:HistoryEntry[], roomMess
         } else if (stream !== 'private' && Object.hasOwn(systemMessages,event)) {
             groups.main.push({m,id,kind:'system'});
         } else if (stream === 'public') {
-            const item = judgeEvent(m,period);
-            if (item) groups.main.push({m,id,kind:'judge',text:item.text});
+            // Language changes affect the visible label only, never the unread/attention inputs.
+            const previous=period;
+            if (untrack(()=>judgeEvent(m,previous))) {
+                groups.main.push({m,id,kind:'judge',get text(){return judgeEvent(m,previous)?.text;}});
+            }
             if (event === 'window_opened') period = periodOf(m) ?? period;
         }
     }

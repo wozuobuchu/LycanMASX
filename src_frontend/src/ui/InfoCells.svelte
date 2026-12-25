@@ -1,11 +1,12 @@
 <script lang="ts">
-    let { items, label, emphasizeFirst = false }: {
-        items: string[]; label: string; emphasizeFirst?: boolean;
+    import Caption from './components/Caption.svelte';
+    let { items, samples, label, emphasizeFirst = false }: {
+        items: string[]; samples?:string[]; label: string; emphasizeFirst?: boolean;
     } = $props();
 </script>
 
 <ul class={['info-cells', { emphasizeFirst }]} aria-label={label}>
-    {#each items as item}<li>{item}</li>{/each}
+    {#each items as item,i}<li>{#if samples?.[i]}<Caption value={item} sample={samples[i]}/>{:else}{item}{/if}</li>{/each}
 </ul>
 
 <style>

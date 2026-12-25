@@ -1,7 +1,10 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { t } from '../i18n/ui.ts';
     import { fade } from 'svelte/transition';
     import { bytes, isId, localId } from '../protocol/messages';
-    import { serverAddress, storedIdentity } from '../protocol/servers';
+    import { serverAddress, sessionItem, storedIdentity } from '../protocol/servers';
     import { reason } from './session-errors';
     import type { GameSession } from '../session/game-session.svelte';
     import AvatarPicker from './AvatarPicker.svelte';
@@ -17,7 +20,7 @@
             return {host:url.hostname, secure:https || url.protocol === 'wss:', port:url.port || (url.protocol === 'wss:' || https ? '443' : '80')};
         } catch { return {host:'', port:https ? '443' : '28471', secure:https}; }
     }
-    const last = sessionStorage.getItem('lycan:server') || configured;
+    const last = sessionItem('lycan:server') || configured;
     const initial = parts(last);
     let custom = $state(last !== configured);
     let host = $state(initial.host), port = $state(initial.port), secure = $state(initial.secure);
@@ -47,41 +50,41 @@
 <div class="login-plane" transition:fade={{duration:matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 320}}>
 <section class="login-card">
     <div class="login-title">
-        <h1 aria-label="狼人杀"><Logotype/></h1>
+        <h1 aria-label={t('gameTitle')}><Logotype/></h1>
         <span aria-hidden="true">LOGIN</span>
-        <button class="back" aria-label="返回封面" onclick={back} disabled={session.connecting}><Icon name="back"/></button>
+        <button class="back" aria-label={t('backToCover')} onclick={back} disabled={session.connecting}><Icon name="back"/></button>
     </div>
     <form class="game-form" onsubmit={e => {e.preventDefault(); manual = false; if (parsed.url) void session.login(parsed.url, saved ? undefined : {display_name:name, admin:admin || undefined, bot:bot || undefined, avatar});}}>
-        <label>游戏服务器<select value={custom ? 'custom' : 'default'} onchange={e => select(e.currentTarget.value === 'custom')}>
-            <option value="default">默认服务器</option><option value="custom">自定义服务器</option></select></label>
+        <label>{t('gameServer')}<select value={custom ? 'custom' : 'default'} onchange={e => select(e.currentTarget.value === 'custom')}>
+            <option value="default">{t('defaultServer')}</option><option value="custom">{t('customServer')}</option></select></label>
         {#if custom}
-            <label>服务器地址<input bind:value={host} oninput={changed} autocomplete="off" placeholder="IP 地址或域名" /></label>
-            <div class="game-row"><label>端口<input bind:value={port} oninput={changed} inputmode="numeric" /></label>
-                <label>连接协议<select bind:value={secure} disabled={https} onchange={changed}><option value={false}>WS</option><option value={true}>WSS</option></select></label></div>
+            <label>{t('serverHost')}<input bind:value={host} oninput={changed} autocomplete="off" placeholder={t('ipOrDomain')} /></label>
+            <div class="game-row"><label>{t('port')}<input bind:value={port} oninput={changed} inputmode="numeric" /></label>
+                <label>{t('protocol')}<select bind:value={secure} disabled={https} onchange={changed}><option value={false}>WS</option><option value={true}>WSS</option></select></label></div>
         {/if}
         <small class={{ invalid: !parsed.url }}>{parsed.url || parsed.error}</small>
-        {#if saved}<p>已保存身份 <code>{saved.user_id}</code></p>
+        {#if saved}<p>{t('savedID')}<code>{saved.user_id}</code></p>
         {:else}
             <div class="nickname">
-                <label>昵称<input bind:value={name} autocomplete="nickname" placeholder="输入昵称" /></label>
-                <small class={{ invalid: bytes(name)>16 }}>{bytes(name)} / 16 字节</small>
+                <label>{t('name')}<input bind:value={name} autocomplete="nickname" placeholder={t('enterName')} /></label>
+                <small class={{ invalid: bytes(name)>16 }}><Caption value={t('label16Bytes',{bytes:bytes(name)})} sample={base('label16Bytes',{bytes:bytes(name)})}/></small>
             </div>
             <AvatarPicker bind:avatar {bot}/>
             <details class="advanced-registration">
-                <summary>高级注册选项</summary>
+                <summary>{t('advanced')}</summary>
                 <div class="registration-flags">
-                    <label class="check"><input type="checkbox" bind:checked={admin}/>注册为管理员</label>
-                    <label class="check"><input type="checkbox" bind:checked={bot}/>注册为 Bot</label>
+                    <label class="check"><input type="checkbox" bind:checked={admin}/><Caption id="admin"/></label>
+                    <label class="check"><input type="checkbox" bind:checked={bot}/><Caption id="bot"/></label>
                 </div>
             </details>
         {/if}
         <button class="submit" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
-            {saved ? '恢复登录' : '注册并进入大厅'}</button>
+            {saved ? t('resume') : t('joinLobby')}</button>
     </form>
-    <details class="credentials"><summary>使用已有身份凭据</summary><form class="game-form" onsubmit={e => {e.preventDefault(); restore();}}>
-        <label>用户 ID<input bind:value={userId} inputmode="numeric" /></label>
-        <label>身份令牌<input type="password" bind:value={token} autocomplete="off" /></label>
-        <button class="submit" disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>使用凭据登录</button>
+    <details class="credentials"><summary>{t('useSavedCredentials')}</summary><form class="game-form" onsubmit={e => {e.preventDefault(); restore();}}>
+        <label>{t('userID')}<input bind:value={userId} inputmode="numeric" /></label>
+        <label>{t('token')}<input type="password" bind:value={token} autocomplete="off" /></label>
+        <button class="submit" disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>{t('signIn')}</button>
     </form></details>
 </section>
 </div>

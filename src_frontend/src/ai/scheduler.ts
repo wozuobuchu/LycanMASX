@@ -1,3 +1,4 @@
+import { translator } from '../i18n/index.ts';
 import { MAX_MODEL_REQUEST_MS, type DecisionRequest, type DecisionResult } from './providers.ts';
 import { canDispatch, dispatchMargin, exhausted, type RequestBudget } from './budget.ts';
 
@@ -30,6 +31,7 @@ function drain() {
 export function requestMove(config: QueuedDecision, deadline: () => number, signal: AbortSignal,
     observe: (remainingMs: number) => string | null, onStart: () => boolean | void | (() => void),
     budget:RequestBudget = {count:0,failures:0,purpose:'first'}, onDispatched?: () => void): Promise<DecisionResult | null> {
+    const t = translator(config.language);
     return new Promise(resolve => {
         let worker: Worker | undefined;
         let done = false;
@@ -41,8 +43,8 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
         let requestDeadline = Infinity;
         const cutoff = () => Math.min(deadline(), requestDeadline);
         const remaining = () => Math.floor(cutoff() - performance.now());
-        const abort = () => finish({ok:false, detail:'已取消'});
-        const expire = () => finish({ok:false,reason:'timeout',detail:worker ? '请求超时' : '排队超时'});
+        const abort = () => finish({ok:false, detail:t('cancelled')});
+        const expire = () => finish({ok:false,reason:'timeout',detail:worker ? t('requestTimedOut') : t('queueTimeout')});
         let timer: ReturnType<typeof setTimeout> | undefined;
         let scheduledUntil: number | undefined;
         const key = config.provider + '/' + config.apiKey;
@@ -111,7 +113,7 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
                                 dispatchBy:performance.timeOrigin+end-dispatchMargin(budget)});
                         } catch {
                             refund?.();
-                            finish({ok:false,detail:'模型模块派发失败'});
+                            finish({ok:false,detail:t('workerDispatchFailed')});
                         }
                         return;
                     }
@@ -131,9 +133,9 @@ export function requestMove(config: QueuedDecision, deadline: () => number, sign
                     }
                     finish(data);
                 };
-                worker.onerror = () => finish({ok:false,detail:'模型模块加载失败'});
+                worker.onerror = () => finish({ok:false,detail:t('workerLoadFailed')});
                 worker.postMessage({...config,observation,timeoutMs,scheduled:true});
-            } catch { finish({ok:false,detail:'模型模块启动失败'}); }
+            } catch { finish({ok:false,detail:t('workerStartupFailed')}); }
         }};
         function finish(result: DecisionResult | null) {
             if (done) return;

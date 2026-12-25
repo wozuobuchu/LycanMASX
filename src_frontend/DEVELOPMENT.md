@@ -42,9 +42,12 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 ### 界面文案与模型词表
 
 - UI 使用稳定的页签 ID、技能类别、运行阶段、协议错误码和操作身份。提示可以重名或为空。校验字段和提示清除归属通过原错误对象关联。
-- 本地化角色、技能、板型和警徽说明时修改[界面图鉴](src/ui/catalog.ts)。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
+- [语言入口](src/i18n/index.ts)统一登记语言枚举、语言自称、词典与具名参数。单一语言文件收录界面、图鉴和 AI 词条，业务模块通过入口取词。新增语言时同时登记枚举、名称和文件，在[构建校验](scripts/catalog-data.mjs)中保持词条、参数与枚举覆盖一致。四套资源随应用加载，运行中切换无需请求语言包。
+- [界面语言](src/i18n/ui.ts)默认逐项匹配浏览器偏好，中文先匹配文字系统，再看地区。无法匹配时使用简体中文。手动偏好单独保存在本机，禁止存储时仍可在当前页面改选。[统一选单](src/ui/LanguagePicker.svelte)使用独立覆盖层，界面入口和每个配置的入口分别保存选择。
+- [界面图鉴](src/ui/catalog.ts)按当前语言提供响应式视图。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
 - [系统提示词与版本](src/ai/prompt/system.ts)、[发言顺序](src/ai/prompt/speech.ts)和[行动提示](src/ai/prompt/options.ts)集中在 `src/ai/prompt/`。[工具策略](src/ai/tool-policy.ts)提供每项工具的基础说明、优先级、阻断和跨窗规则。[工具参数](src/ai/tool-input.ts)按本次候选和人数上下限构造说明及校验规则。
-- 模型使用[原始词表](src/data/catalog.ts)和独立的中文提示词。`observation({pair, actions, rows, gap, remaining, recall, feedback, ...})` 使用具名参数。保留“警选”“更早”“受赠”等回查语法，昵称、发言和笔记按原文传递。管理面板展示的工具回执与模型诊断也保留原文，如需翻译，应在渲染端转换，避免改写模型反馈。
+- 模型从[席位词表](src/data/catalog.ts)取词。调用 `observation({language, pair, actions, rows, gap, remaining, recall, feedback, ...})` 时显式传入该席配置语言，保持 Worker、工具说明、反馈、回查和录像使用同一份配置。模型提示版本为 42。回查使用[统一解析](src/ai/context/recall.ts)，例如 `3 号`、`3 號`、`seat 3`、`3番` 查同一席，`public#` 与 `private#` 继续按原流检索。昵称、发言、笔记与厂商诊断保留原文。
+- 新增配置时读取界面语言，复制和编辑时读取来源配置。开始游戏后，[配置锁](src/ai/profile-lock.ts)按服务端地址、身份和配置 ID 记录局号、席位身份与版本号。标识中不含密钥。局中重试只能用原配置，模型故障也不能编辑或替换。重新托管时版本不匹配会沿用自动行动，收到本局结束快照才能解锁。不同席独立运行，同席行动队列与批次恢复顺序保持不变。
 
 ## AI 托管
 
@@ -163,9 +166,15 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 ## 界面交互
 
-- 四个视图的顶栏与浏览器标签页统一显示「狼人杀」。主导航和图鉴分类标明当前页，侧栏工具标明展开状态。窄屏只显示[图标](src/ui/Icon.svelte)时保留可访问名称。首屏只使用本机字体。[碎镜场景](src/ui/effects/MirrorScene.svelte)复用两张角色 WebP，≤700 px 加载 384 px 版本，其余加载 640 px 版本，合计预算分别为 160 和 320 KiB。视口 ≥1680 px 或 ≥960 px 且像素比 ≥1.5 时，在两张基础图就绪后用浏览器空闲时间升级到 1024 px WebP。升级失败保留基础图，首屏 WebP 失败则回退原立绘。SVG 裁切和反射复用同一图像，减少动态效果时停用持续动效及指针跟随。
+- 四个视图的顶栏与浏览器标签页按当前界面语言显示同一个游戏名称。主导航和图鉴分类标明当前页，侧栏工具标明展开状态。窄屏只显示[图标](src/ui/Icon.svelte)时保留可访问名称。首屏只使用本机字体。[碎镜场景](src/ui/effects/MirrorScene.svelte)复用两张角色 WebP，≤700 px 加载 384 px 版本，其余加载 640 px 版本，合计预算分别为 160 和 320 KiB。视口 ≥1680 px 或 ≥960 px 且像素比 ≥1.5 时，在两张基础图就绪后用浏览器空闲时间升级到 1024 px WebP。升级失败保留基础图，首屏 WebP 失败则回退原立绘。SVG 裁切和反射复用同一图像，减少动态效果时停用持续动效及指针跟随。
 - [导航和选项卡](src/ui/navigation.css)共用透明底色和四角标记。主导航、图鉴分类、AI 管理、聊天频道和行动待办根据各自的 ARIA 状态突出当前项。标记绘制在点击区域内，切换时不改变文字宽度或牌桌位置。顶栏保留单行高度，视口宽度达到 900 px 时在最右侧显示[前端版本](src/data/version.ts)。
 - 主按钮、关闭按钮和侧栏工具在桌面与窄屏均提供至少 44 × 44 px 的点击区域。正常按钮文字与背景的对比度至少为 4.5:1，键盘焦点轮廓与相邻底色至少为 3:1。焦点、选中、禁用和提交中状态应能区分。
+
+### 语言切换与布局验证
+
+以 `b1b2fe4` 的简体中文短昵称界面为基线。在相同视口和对局状态下，组件的坐标、尺寸和点击区域必须保持不变。优先使用明确的列宽和行高。需要沿用旧版文字占位时，[Caption](src/ui/components/Caption.svelte) 在当前字号下按简体中文参考值占位，内部译文脱离文档流。长昵称允许显示省略号，保留完整名称供查询。阅读区内的长说明允许滚动。
+
+[浏览器入口](tests/browser.test.mjs)分别加载导航、封面、图鉴、牌桌和[语言回归](tests/browser/languages.mjs)。固定计时器后比较同一页各语言的布局，严格比较时向 `sampleCourt` 传 0。新增布局优先用协议 ID 或稳定选择器定位。[模型回归](tests/ai-turn/languages.mjs)在本机拦截请求，检查四语交叉组合与配置隔离。
 
 ### 各视图的操作要求
 
@@ -197,7 +206,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
 - **编号和顺序**来自公开目录的 `enumId`，分别对应 `RoleId`、`SkillId` 和 `TemplateId`。[生成器](scripts/catalog-data.mjs)按编号检查连续性并排列条目，[前端目录](src/data/catalog.ts)为每类条目提供键和编号的双向查询。索引 0 无效。图鉴、牌桌和 AI 共用这套顺序。网络、录像和模型仍使用字符串键。同技能的实例按 `skill_instance_id` 区分。
-- **中文文案**集中在 [catalog-text.ts](src/data/catalog-text.ts)。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
+- **图鉴文案**分别维护在[简体中文](src/i18n/zh-Hans.ts)、[繁體中文](src/i18n/zh-Hant.ts)、[英文](src/i18n/en.ts)和[日语](src/i18n/ja.ts)文件中。简体中文是规则文档的文案来源。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
 - **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
 - **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底牌立绘按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在宽度大于 700 px 时采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，[配牌](src/ui/DeckCards.svelte)复用同一舞台，传入底部操作区后禁用翻页与滑动，锁定始终绑定打开时的角色和副本序号。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Caption from '../components/Caption.svelte';
     import type { Participant } from '../../protocol/messages';
     import { playerAvatarHref } from '../../data/game-art';
 
@@ -9,8 +10,8 @@
 <div class="orator" data-speaker={speaker.seat} aria-hidden="true">
     <svg class="portrait" viewBox="0 0 64 64"><use href={playerAvatarHref(speaker.user_id,speaker.avatar)}/></svg>
     <div class="signature">
-        <b>{String(speaker.seat).padStart(2,'0')}<span>席</span></b>
-        <strong class={{ long: speaker.display_name.length > 4 }}>{speaker.display_name}</strong>
+        <b>{String(speaker.seat).padStart(2,'0')}<span><Caption id="seatUnit"/></span></b>
+        <strong title={speaker.display_name}>{speaker.display_name}</strong>
         <span class="signal">
             {#each levels as level, index}
                 <i style:height={level+'%'} style:animation-delay={index * -.17+'s'}></i>
@@ -57,7 +58,7 @@
         overflow:hidden; text-overflow:ellipsis;
         font:800 min(6.7cqw,28cqh)/1.2 var(--title-font);
     }
-    strong.long {font-size:max(14px,min(4.4cqw,23cqh));}
+    strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .signal {
         justify-self:center; width:min(100%,35cqh); height:min(7.5cqw,31cqh);
         display:flex; align-items:center; justify-content:space-between;

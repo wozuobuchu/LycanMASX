@@ -16,7 +16,7 @@ export async function withinRecordingBudget<T>(work: Promise<T>, abort?: () => v
     try {
         return await Promise.race([work, new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
-                reject(new RecordingTimeout('本地录像等待超时'));
+                reject(new RecordingTimeout('recordingTimeout'));
                 abort?.();
             }, STORAGE_WAIT_MS);
         })]);
@@ -32,7 +32,7 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 function completion(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error ?? new Error('录像事务中止'));
+        tx.onabort = () => reject(tx.error ?? new Error('recordingTransactionAborted'));
     });
 }
 
@@ -55,7 +55,7 @@ function database() {
         const open = indexedDB.open('lycan-game-recordings', 3);
         // Share one native open even when an older tab holds the upgrade indefinitely.
         opening = withinRecordingBudget(new Promise<IDBDatabase>((resolve, reject) => {
-            open.onblocked = () => reject(new Error('本地录像库升级受阻'));
+            open.onblocked = () => reject(new Error('recordingUpgradeBlocked'));
             open.onupgradeneeded = () => {
                 for (const name of ['recordings', 'events', 'water', 'snapshots','decisions','notebooks'])
                     if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);

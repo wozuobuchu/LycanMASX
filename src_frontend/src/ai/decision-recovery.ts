@@ -1,3 +1,4 @@
+import { isLanguage, type Language } from '../i18n/index.ts';
 import { actionKey, sameStep, type ActionQueue, type StepRef } from '../protocol/actions.ts';
 import { isId, object } from '../protocol/messages.ts';
 import { restoreBatchIds } from '../storage/batches.ts';
@@ -42,7 +43,7 @@ function isDetached(value:unknown):value is PendingBatch {
 export function checkpoint(memory:GameMemory, state:WindowState) {
     const pending = memory.notebook.pending;
     return {
-        window:state.id,count:state.attempts,failures:state.failures,signupConfirmed:state.signupConfirmed,
+        language:memory.language,window:state.id,count:state.attempts,failures:state.failures,signupConfirmed:state.signupConfirmed,
         failureHistory:pending.some(tail => tail.window === state.id) ?
             {base:state.history.base,rounds:[...state.history.rounds]} : undefined,
         toolBatches:state.toolBatches,listening:memory.listening,discussion:memory.discussion,pendingNotes:pending,
@@ -55,8 +56,8 @@ export function checkpoint(memory:GameMemory, state:WindowState) {
 }
 
 /** Only a new private stream needs to restart detached writes. Window changes keep the live queue. */
-export function restoreMemory(key:string, saved:unknown, feedback:unknown) {
-    const memory = new GameMemory(key);
+export function restoreMemory(key:string, saved:unknown, feedback:unknown, language?:Language) {
+    const memory = new GameMemory(key,object(saved) && isLanguage(saved.language) ? saved.language : language);
     if (object(feedback) && isId(feedback.window)) memory.feedback = { ...feedback, window:feedback.window };
     if (object(saved)) {
         memory.listening = restoreListening(saved.listening);
@@ -130,7 +131,7 @@ export function ownsSavedWrite(batch:PendingBatch | undefined, write:{window?:st
 }
 
 /** A command with no matching receipt must never be resubmitted as a new step. */
-export function recoverProgress(state:WindowState, detached:ReturnType<ActionQueue['takeRestoredWrite']>) {
+export function recoverProgress(state:WindowState, detached:ReturnType<ActionQueue['takeRestoredWrite']>, t?:import('../i18n/index.ts').Translate) {
     const batch = state.pendingBatch;
     if (!batch) return;
     const write = detached && ownsSavedWrite(batch,detached) ? detached : undefined;
@@ -141,7 +142,7 @@ export function recoverProgress(state:WindowState, detached:ReturnType<ActionQue
         state.consumed.set(actionKey(write.action),write.step);
     let receipt:StepResult | undefined;
     if (first && (write || confirmed || batch.phase === 'wire')) {
-        receipt = actionResult(write ?? (confirmed && {...confirmed,id:confirmed.commandId,state:'accepted'}),first.args);
+        receipt = actionResult(write ?? (confirmed && {...confirmed,id:confirmed.commandId,state:'accepted'}),first.args,t);
     }
     const late = write?.lateReceipt && write.step ? {step:write.step,receipt:write.lateReceipt} : undefined;
     return {batch,receipt,confirmed,late};

@@ -1,4 +1,7 @@
 <script lang="ts">
+    import { defaultText as base } from '../../i18n/index.ts';
+    import Caption from '../components/Caption.svelte';
+    import { t } from '../../i18n/ui.ts';
     import type { Snippet } from 'svelte';
     import type { Announcement } from '../judge-playback';
     import JudgeBanner from '../JudgeBanner.svelte';
@@ -12,10 +15,10 @@
     const split = $derived(Math.ceil(count / 2));
 </script>
 
-<section class={['members', { crowded: count>8 }]} aria-label="房间成员">
+<section class={['members', { crowded: count>8 }]} aria-label={t('members')}>
     <JudgeBanner item={bulletin}/>
     <div class="assembly">
-        <h2><span>房间成员</span> <small>{seated} / {count} 席</small></h2>
+        <h2><span><Caption id="members"/></span> <small><Caption value={t('seatsFilled',{count:seated,total:count})} sample={base('seatsFilled',{count:seated,total:count})}/></small></h2>
         <div class="assembly-tools">{@render observers()}</div>
     </div>
     <div class="dais">{@render mirror()}</div>

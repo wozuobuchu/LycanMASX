@@ -7,6 +7,7 @@ type Surface = {
     outside:(target:Node)=>void;
 };
 
+export const [getConfirm, provideConfirm] = createContext<(message:()=>string)=>Promise<boolean>>();
 export const [getOverlays, provideOverlays] = createContext<Overlays>();
 
 /** One owner per app routes each gesture once. Native dialogs and popovers dismiss themselves. */

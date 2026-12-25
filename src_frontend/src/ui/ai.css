@@ -1,0 +1,7 @@
+.manager [role=tabpanel] {scrollbar-width:thin;}
+.manager .ai-actions button {min-width:44px;}
+.manager button.delete:enabled {color:var(--pink);}
+.manager .ai-check {min-height:44px;}
+.ai-panel .editor label {font-weight:500; color:var(--muted);}
+.ai-panel .editor label:focus-within {color:var(--accent);}
+.manager .ai-actions .accent-button[disabled] {color:var(--muted);}

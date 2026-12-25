@@ -127,7 +127,7 @@ for(let group=0;group<groups;group++) test('finish and redeal through the browse
         const key=requested[index];
         if (index!==group) {
             await button(host,'房间管理').click();
-            host.once('dialog',d=>d.accept()); await button(host,'关闭房间').click();
+            await button(host,'关闭房间').click(); await host.locator('[data-confirm]').click();
             await button(host,'创建房间').click(); await host.locator('.live-table').waitFor();
             const room=await host.locator('.live-table').getAttribute('data-room');
             await Promise.all(pages.map(p=>enter(p,room)));

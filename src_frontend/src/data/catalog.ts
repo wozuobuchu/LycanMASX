@@ -1,11 +1,11 @@
+import { defaultText, dictionaries, Language } from '../i18n/index.ts';
 import type { BadgeExplosionMode } from './sheriff-badge.ts';
-import { roles, skills, templates, roleKeys, skillKeys, templateKeys } from '../../build/catalog.ts';
+import { roles as roleRules, skills as skillRules, templates as decks, roleKeys, skillKeys, templateKeys } from '../../build/catalog.ts';
 
-export { roles, skills, templates };
 export { passiveSkills, speechSkills, randomTargetSkills, skillGlyphs } from '../../build/catalog.ts';
-export type RoleId = keyof typeof roles;
-export type SkillId = keyof typeof skills;
-export type TemplateId = keyof typeof templates;
+export type RoleId = keyof typeof roleRules;
+export type SkillId = keyof typeof skillRules;
+export type TemplateId = keyof typeof decks;
 // The generator emits contiguous enum values starting at 1. Slot 0 stays invalid.
 function catalogIndex<K extends string>(keys:readonly K[]) {
     const id: Record<string,number> = Object.create(null);
@@ -18,6 +18,42 @@ function catalogIndex<K extends string>(keys:readonly K[]) {
 export const roleIndex = catalogIndex<RoleId>(roleKeys);
 export const skillIndex = catalogIndex<SkillId>(skillKeys);
 export const templateIndex = catalogIndex<TemplateId>(templateKeys);
+
+function indexBy<K extends string,T>(keys:readonly K[], make:(key:K)=>T) {
+    return Object.fromEntries(keys.map(key=>[key,make(key)])) as Record<K,T>;
+}
+
+function localize(language:Language) {
+    const {roleText,skillText,presetNames,badgeExplosion,messages} = dictionaries[language];
+    const factions:Record<number,string> = {1:messages.village,2:messages.wolves,3:messages.cursedFox};
+    const roles = indexBy(roleKeys, id => {
+        const {name,summary,play} = roleText[id];
+        const {nativeSkills,faction} = roleRules[id];
+        return {name,summary,play,nativeSkills,faction:factions[faction]};
+    });
+    const skills = indexBy(skillKeys, id => {
+        const {name,effect} = skillText[id];
+        const kind = skillRules[id];
+        const trigger = kind === 'passive' ? messages.passiveSkill : kind === 'decision' ? messages.decisionSkill : messages.activeSkill;
+        return {name,effect,trigger};
+    });
+    const templates = indexBy(templateKeys, id => ({...decks[id],name:presetNames[id]}));
+    const roleGuides = roleIndex.byId.map(role => {
+        if (!role) return;
+        const {name,summary,nativeSkills} = roles[role];
+        return {role,name,summary,nativeSkills};
+    });
+    return {roles,skills,templates,badgeExplosion,roleGuides};
+}
+
+const catalogs = new Map<Language,ReturnType<typeof localize>>();
+export function catalogFor(language:Language) {
+    let data = catalogs.get(language);
+    if (!data) catalogs.set(language,data = localize(language));
+    return data;
+}
+export const {roles,skills,templates} = catalogFor(Language.Simplified);
+export const roleFaction = (id:RoleId) => roleRules[id].faction;
 
 export function orderedDeck(deck: Record<string,number>) {
     return Object.entries(deck).sort(([a],[b]) => roleIndex.compare(a,b));
@@ -36,10 +72,10 @@ export type GameTemplate = {
 };
 
 /** Select the victory condition for the private hand and the applied room rules. */
-export function victoryObjective(role: RoleId, faction: unknown, hasIdol: boolean, victory: string | boolean) {
-    if (hasIdol) return '个人胜负跟随崇拜对象';
-    if (role === 'lonely_maiden') return '尚未建立崇拜关系时随好人阵营获胜；建立关系后个人胜负跟随崇拜对象';
-    if (faction === 3) return '普通阵营达到胜利条件时保持存活以截取胜利';
-    if (faction === 2) return victory === 'eliminate_group' ? '消灭开局存在的全部神职或全部平民' : '消灭全部好人';
-    return '消灭全部狼人';
+export function victoryObjective(role: RoleId, faction: unknown, hasIdol: boolean, victory: string | boolean, t = defaultText) {
+    if (hasIdol) return t('idolGoal');
+    if (role === 'lonely_maiden') return t('maidenGoal');
+    if (faction === 3) return t('foxGoal');
+    if (faction === 2) return victory === 'eliminate_group' ? t('groupGoal') : t('wolfGoal');
+    return t('villageGoal');
 }

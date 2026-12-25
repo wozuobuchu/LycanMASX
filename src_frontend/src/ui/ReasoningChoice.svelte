@@ -1,5 +1,7 @@
 <script lang="ts">
-    import { providers, effortLabel, type Provider, type ReasoningEffort } from '../ai/providers';
+    import Caption from './components/Caption.svelte';
+    import { effortLabel } from './game-labels';
+    import { providers, type Provider, type ReasoningEffort } from '../ai/providers';
     let { provider, value = $bindable(), disabled = false }: {
         provider: Provider; value: ReasoningEffort; disabled?: boolean;
     } = $props();
@@ -7,7 +9,7 @@
 </script>
 
 <fieldset {disabled}>
-    <legend>思考强度</legend>
+    <legend><Caption id="reasoning"/></legend>
     <div>
         {#each providers[provider].efforts as effort}
             <label><input type="radio" name={group} value={effort} bind:group={value} />

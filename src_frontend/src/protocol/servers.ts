@@ -25,7 +25,15 @@ function readCredentials(raw: string | null, id?: string): Credentials | null {
     } catch { return null; }
 }
 
+export function sessionItem(key:string) {
+    try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
 export function storedIdentity(endpoint: string, profile?: string): Credentials | null {
+    try { return readIdentity(endpoint,profile); } catch { return null; }
+}
+
+function readIdentity(endpoint:string,profile?:string): Credentials | null {
     if (!profile) {
         const id = sessionStorage.getItem('lycan:user:' + endpoint);
         return isId(id) ? readCredentials(sessionStorage.getItem(JSON.stringify(['lycan:human',endpoint,id])),id) : null;

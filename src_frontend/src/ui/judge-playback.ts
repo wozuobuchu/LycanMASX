@@ -74,8 +74,11 @@ export class JudgePlayback implements RoomEventObserver {
             if (compareSeq(event.seq, this.water[stream]) <= 0) continue;
             this.water[stream] = event.seq;
             if (live) {
-                const item = stream === 'public' ? judgeEvent(event, this.period) : privateKnowledge(event);
-                if (item) this.queue.push({...item, seq:event.seq, stream});
+                const previous = this.period;
+                const describe = () => stream === 'public' ? judgeEvent(event, previous) : privateKnowledge(event);
+                const item = describe();
+                // The queue and its timer survive locale changes. Only the rendered caption is recomputed.
+                if (item) this.queue.push({...item, seq:event.seq, stream, get text() { return describe()!.text; }});
             }
             if (stream === 'public' && event.event === 'window_opened') this.period = periodOf(event) ?? this.period;
         }

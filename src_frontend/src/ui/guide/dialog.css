@@ -1,0 +1,16 @@
+.catalog-detail {
+    --sheet-width: 640px;
+    width: min(var(--sheet-width), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px);
+    margin: auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--sheet);
+    border: 1px solid var(--control-line); border-radius: var(--panel-radius); box-shadow:var(--shadow);
+}
+.catalog-detail.role-detail { --sheet-width: 800px; }
+.catalog-detail.help-detail { --sheet-width: 520px; }
+.catalog-detail[open] { display: flex; flex-direction: column; }
+html:has(.catalog-detail:modal) { overflow: hidden; }
+html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable; }
+.catalog-detail::backdrop { background:var(--scrim); }
+.catalog-detail .detail-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px 9px clamp(16px, 4vw, 28px); border-bottom: 1px solid var(--line); }
+.catalog-detail .detail-head h2 { margin-inline-end: auto; font-size: clamp(26px, 5vw, 34px); }
+.catalog-detail .detail-body { --detail-padding: clamp(16px, 4vw, 28px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--detail-padding); }
+.catalog-detail .detail-body:focus-visible { outline-offset: -3px; }

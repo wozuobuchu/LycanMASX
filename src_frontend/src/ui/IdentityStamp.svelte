@@ -1,5 +1,8 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base } from '../i18n/index.ts';
     import type { IdentityMark } from './seat-marks.svelte';
+    const samples={villager:base('villagerMark'),divine:base('powerMark'),wolf:base('wolves'),unsure:base('unsure')};
     let {mark, compact=false}:{mark:IdentityMark; compact?:boolean} = $props();
 </script>
 
@@ -24,7 +27,7 @@
             {/if}
         </g>
     </svg>
-    <span>{compact ? mark.short : mark.label}</span>
+    <span><Caption value={compact ? mark.short : mark.label} sample={compact ? base('villagerShort') : samples[mark.id]}/></span>
 </span>
 
 <style>

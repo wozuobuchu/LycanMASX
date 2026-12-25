@@ -1,9 +1,12 @@
 <script lang="ts" generics="Key extends string">
+    import Caption from './components/Caption.svelte';
+    import { localized, t } from '../i18n/ui.ts';
     import { flushSync, type Snippet } from 'svelte';
     import DetailDialog from './DetailDialog.svelte';
 
-    let { keys, nameOf, kind, thumbnail, summary, children, openEntry }: {
+    let { keys, sampleOf, nameOf, kind, thumbnail, summary, children, openEntry }: {
         keys: readonly Key[];
+        sampleOf: (key: Key) => string;
         nameOf: (key: Key) => string;
         kind: 'role' | 'template' | 'help';
         thumbnail?: Snippet<[Key]>;
@@ -11,7 +14,7 @@
         children?: Snippet<[Key]>;
         openEntry?: (key: Key, button: HTMLButtonElement) => void;
     } = $props();
-    const labels = { role: '角色', template: '模板', help: '帮助' };
+    const labels = localized({ role:'role', template:'preset', help:'help' });
     let selected = $state<Key>();
     let detail = $state<DetailDialog>();
 
@@ -22,20 +25,20 @@
     }
 </script>
 
-<ul class="catalog-list" aria-label={kind === 'help' ? '帮助主题' : labels[kind] + '图鉴'}>
+<ul class="catalog-list" aria-label={kind === 'help' ? t('helpTopics') : t('guide', {kind:labels[kind]})}>
     {#each keys as key (key)}
         <li class={['catalog-row', { 'role-card': kind === 'role', selected: selected === key }]}
             data-role={kind === 'role' ? key : undefined} data-template={kind === 'template' ? key : undefined}>
             {@render thumbnail?.(key)}
             <div class="row-copy">
-                <h3><button type="button" aria-haspopup="dialog" onclick={event => open(key, event.currentTarget)}>{nameOf(key)}</button></h3>
+                <h3><button type="button" aria-haspopup="dialog" onclick={event => open(key, event.currentTarget)}><Caption value={nameOf(key)} sample={sampleOf(key)} wrap={kind === 'help'} /></button></h3>
                 {@render summary?.(key)}
             </div>
         </li>
     {/each}
 </ul>
 {#if selected !== undefined}
-    <DetailDialog bind:this={detail} {kind} title={nameOf(selected)} onclose={() => selected = undefined}>
+    <DetailDialog bind:this={detail} {kind} title={nameOf(selected)} sample={sampleOf(selected)} onclose={() => selected = undefined}>
         {@render children?.(selected)}
     </DetailDialog>
 {/if}
@@ -51,6 +54,8 @@
     .role-card:hover {box-shadow:inset 2px 0 var(--accent);}
     .row-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .role-card .row-copy { display: block; }
+    .role-card h3 { container-type:inline-size; }
+    .role-card h3 :global(.caption-frame > bdi) { width:100cqi; }
     .catalog-row + .catalog-row::before {
         content: ''; position: absolute; inset: -2px 0 auto; height: 1px; background: var(--line); pointer-events: none;
     }

@@ -67,7 +67,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
         if (history.length && batchesRemaining.recall && hasFollowUpSlot) menu.push({action:'recall'});
         const last = state.recalled;
         input = observation({
-            pair, actions:menu, rows:history, remaining:remainingMs, gap:s.gap || !!s.recoveryError || !!last?.gap,
+            language:config.language, pair, actions:menu, rows:history, remaining:remainingMs, gap:s.gap || !!s.recoveryError || !!last?.gap,
             recall:last?.query ?? '', page:last, feedback:memory.feedback, previous:memory.reviewed,
             notes:memory.notebook.notes, noteStatus:memory.notebook.status, batchesRemaining,
         });
@@ -119,7 +119,7 @@ export async function requestDecision(runner:DecisionRunner, options:RequestOpti
     const elapsedMs = performance.now()-started;
     const batchId = localId();
     const entry = {batchId,requestPurpose:permit.purpose,seat:pair.self.current_game!.seat,version:pair.room.version,window,publicSeq:delivered.public,privateSeq:delivered.private,
-        model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:PROMPT_VERSION,input,
+        language:config.language,model:config.model,provider:config.provider,reasoningEffort:config.reasoningEffort,promptVersion:PROMPT_VERSION,input,
         queuedMs:queuedMs ?? elapsedMs,elapsedMs,result};
     if (!result.ok) return {entry,error:result,beforeDispatch:queuedMs === undefined};
     // A received reply belongs to this seat even if the next paired snapshot changes the window.

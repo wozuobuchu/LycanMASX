@@ -1,5 +1,11 @@
 <script lang="ts">
+    import { getConfirm } from './overlays';
+    const confirmAction=getConfirm();
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { localized, t } from '../i18n/ui.ts';
     import { playerAvatarHref, vacantSeat, cardBack, seatStates } from '../data/game-art';
+    import { roles as baseRoles } from '../data/catalog.ts';
     import { roles, type RoleId } from './catalog.ts';
     import type { Member, Pair, Participant } from '../protocol/messages';
     import type { GameSession } from '../session/game-session.svelte';
@@ -12,10 +18,10 @@
     let {number,member,player,pair,session,turn,marks,expired,announcement}:{number:number|null;member?:Member;player?:Participant;
         pair:Pair;session:GameSession;turn:TableTurn;marks?:SeatMarks;expired:boolean;announcement?:Announcement|null}=$props();
     const userId=$derived(player?.user_id ?? member?.user_id);
-    const self=$derived(member?.user_id===pair.self.user_id), name=$derived(player?.display_name ?? member?.name ?? '空座');
+    const self=$derived(member?.user_id===pair.self.user_id), name=$derived(player?.display_name ?? member?.name ?? t('empty'));
     const hand=$derived(pair.self.current_game);
     const face=$derived((self ? hand?.role : undefined) ?? player?.role);
-    const wolfLabels = {mutual:'互认狼队友',known:'已知狼人'};
+    const wolfLabels = localized({mutual:'packAlly', known:'knownWolf'});
     const wolf=$derived.by(()=>{
         if (!player || !hand || player.seat===hand.seat) return;
         if (Array.isArray(hand.mutual_wolves) && hand.mutual_wolves.includes(player.seat)) return 'mutual' as const;
@@ -36,16 +42,20 @@
         menuPanel?.hidePopover();
         marks.set(player.user_id,value);
     }
-    function remove() {
-        if (!member || !kick || !confirm('确认踢出'+(number===null ? '观战席' : number+' 号席')+'「'+member.name+'」？')) return;
-        const op=kick.op, target_id=member.user_id;
+    async function remove() {
+        if (!member || !kick) return;
+        const op=kick.op, target_id=member.user_id, name=member.name, seat=number;
+        const {room_id,game_id}=pair.room;
+        if (!await confirmAction(()=>t('remove',{seat:seat===null ? t('spectator') : t('seatLabel',{seat}),name}))) return;
+        if (session.pair?.room.room_id!==room_id || session.pair.room.game_id!==game_id ||
+            kick?.op!==op || member?.user_id!==target_id || seat!==number) return;
         void session.perform(op+'/'+target_id,(c,progress)=>session.roomWrite(c,op,{target_id},progress));
     }
 </script>
 <article class={['seat', {
     own: self, watcher: number === null, selected, eligible, vacant: !member && !player,
     speaking: seatState === 'speaking', out: seatState === 'out'
-}]} aria-label={(number===null ? '观战席' : number+' 号席')+' '+name}>
+}]} aria-label={(number===null ? t('spectator') : t('seatLabel', {seat:number}))+' '+name}>
     {#if number!==null}
         <span aria-hidden="true" class="facet" style:--offset={-(number*1.71)+'s'}></span>
         <svg class="silver-cut" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 300 120" fill="currentColor">
@@ -60,19 +70,19 @@
                 class={['judge-mark', { receiver: announcement.motion === 'transfer' && announcement.seats[1] === number }]}></span>
         {/key}
     {/if}
-    <div class="seat-head"><b>{#if number===null}观战{:else}<em>{String(number).padStart(2,'0')}</em>席{/if}</b>
-        {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label="警长" title="警长" role="img">✧</span>{/if}
+    <div class="seat-head"><b>{#if number===null}{t('watching')}{:else}<em>{String(number).padStart(2,'0')}</em><Caption id="seatUnit"/>{/if}</b>
+        {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label={t('sheriffRole')} title={t('sheriffRole')} role="img">✧</span>{/if}
         {#if mark}
-            <span class="seat-mark" role="img" aria-label={'我的标记：'+mark.label} title={'我的标记：'+mark.label}><IdentityStamp {mark} compact/></span>
+            <span class="seat-mark" role="img" aria-label={t('myMark', {mark:mark.label})} title={t('myMark', {mark:mark.label})}><IdentityStamp {mark} compact/></span>
         {/if}
         {#if member || player}
-            <button class="member-more icon-button" aria-label={'管理成员 '+name} popovertarget={menu}><GameGlyph name="more"/></button>
+            <button class="member-more icon-button" aria-label={t('managePlayer', {name})} popovertarget={menu}><GameGlyph name="more"/></button>
             <div class={['table-menu', { 'mark-menu': player && marks }]} id={menu} bind:this={menuPanel} popover="auto">
                 {#if player && marks}
-                    <div class="mark-heading"><strong>身份标记</strong><small>仅自己可见</small></div>
-                    <div class="mark-options" role="group" aria-label="身份标记">
+                    <div class="mark-heading"><strong><Caption id="roleMark"/></strong><small><Caption id="private"/></small></div>
+                    <div class="mark-options" role="group" aria-label={t('roleMark')}>
                         {#each identityMarks as option}
-                            <button aria-label={'标为'+option.label} aria-pressed={mark?.id===option.id} onclick={()=>setMark(option)}>
+                            <button aria-label={t('markAs', {mark:option.label})} aria-pressed={mark?.id===option.id} onclick={()=>setMark(option)}>
                                 <IdentityStamp mark={option}/>
                             </button>
                         {/each}
@@ -80,10 +90,10 @@
                 {/if}
                 <div class="menu-actions">
                     {#if player && marks}
-                        <button disabled={!mark} onclick={()=>setMark(null)}>清除标记</button>
+                        <button disabled={!mark} onclick={()=>setMark(null)}><Caption id="clearMark"/></button>
                     {/if}
                     {#if member}
-                        <button disabled={!kick} aria-busy={!!kick && !!session.sending[kick.op+'/'+member.user_id]} onclick={remove} popovertarget={menu} popovertargetaction="hide">{kick && pair.room.running ? '强制踢出' : '踢出'}</button>
+                        <button disabled={!kick} aria-busy={!!kick && !!session.sending[kick.op+'/'+member.user_id]} onclick={remove} popovertarget={menu} popovertargetaction="hide"><Caption id={kick && pair.room.running ? 'removePlayer':'kick'}/></button>
                     {/if}
                 </div>
             </div>
@@ -96,10 +106,11 @@
                 <svg class="animal" viewBox="0 0 64 64"><use href={playerAvatarHref(userId!, player?.avatar ?? member?.avatar)}/></svg>
             {/if}
         </span>
-        <div class="seat-person"><strong>{name}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/>{number===null && member?.online ? '观战中' : seatStates[seatState]}{self ? ' 我' : ''}{member && !member.online && seatState!=='offline' ? ' 离线' : ''}</small>{/if}</div></div>
-    {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/>{roles[face as RoleId].name}
-        {:else if wolf}<GameGlyph name="wolf_attack" size={15}/>{wolfLabels[wolf]}
-        {:else}<img src={cardBack} alt=""/>未亮牌{/if}</div>{/if}
-    {#if eligible && number!==null}<button class="seat-hit" data-target-seat={number} aria-label={'选择 '+number+' 号席 '+name} aria-pressed={selected} onclick={()=>turn.toggle(number!)}><span>{selected ? '✓' : ''}</span></button>
-    {:else if sit}<button class="seat-hit sit" data-sit={number} aria-label={'入座 '+number+' 号席'} aria-busy={!!session.sending['sit/'+number]} onclick={()=>session.command('sit',{seat:number},'sit/'+number)}><span>入座</span></button>{/if}
+        <div class="seat-person"><strong title={name}>{#if member || player}{name}{:else}<Caption id="empty"/>{/if}</strong>{#if member || player}<small class="status"><GameGlyph name={seatState} size={13}/><Caption value={(number===null && member?.online ? t('watchingNow') : seatStates[seatState])+(self ? t('me') : '')+(member && !member.online && seatState!=='offline' ? t('offlineSuffix') : '')}
+                sample={base(number===null && member?.online ? 'watchingNow' : seatState==='ready' ? 'playerReady' : seatState)+(self ? base('me') : '')+(member && !member.online && seatState!=='offline' ? base('offlineSuffix') : '')}/></small>{/if}</div></div>
+    {#if number!==null && player}<div class="face">{#if face && Object.hasOwn(roles,face)}<RoleEmblem role={face as RoleId}/><Caption sample={baseRoles[face as RoleId].name} value={roles[face as RoleId].name}/>
+        {:else if wolf}<GameGlyph name="wolf_attack" size={15}/><Caption value={wolfLabels[wolf]} sample={base(wolf==='mutual'?'packAlly':'knownWolf')}/>
+        {:else}<img src={cardBack} alt=""/><Caption id="hidden"/>{/if}</div>{/if}
+    {#if eligible && number!==null}<button class="seat-hit" data-target-seat={number} aria-label={t('selectSeat', {seat:number, name})} aria-pressed={selected} onclick={()=>turn.toggle(number!)}><span>{selected ? '✓' : ''}</span></button>
+    {:else if sit}<button class="seat-hit sit" data-sit={number} aria-label={t('joinSeat', {seat:number})} aria-busy={!!session.sending['sit/'+number]} onclick={()=>session.command('sit',{seat:number},'sit/'+number)}><span><Caption id="sit"/></span></button>{/if}
 </article>

@@ -388,8 +388,7 @@ test('awakened maiden privately inherits her departing idol and enters the pack'
     await girl.locator('[data-skill="choose_idol"] [data-accept]').click();
     await girl.locator('[data-step="wolves"]').waitFor();
     await button(seats[wolf],'房间管理').click();
-    seats[wolf].once('dialog',d=>d.accept());
-    await button(seats[wolf],'离开房间').click();
+    await button(seats[wolf],'离开房间').click(); await seats[wolf].locator('[data-confirm]').click();
     await girl.locator('[data-hand="awakened_lonely_maiden"][data-faction="2"]').waitFor();
     await openChat(girl);
     await girl.locator('[data-chat-tab="faction"]').waitFor();

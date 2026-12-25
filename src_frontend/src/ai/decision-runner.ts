@@ -16,7 +16,7 @@ import type { ToolCall } from './providers.ts';
 import type { GameMemory, WindowState, RunnerPhase } from './seat-state.ts';
 import { toolPolicy } from './tool-policy.ts';
 import { actionsFor, moveArgs, toolName, turnScope } from './action-adapter.ts';
-import { recallPage } from './context/recall.ts';
+import { recallPage, recallQuery } from './context/recall.ts';
 
 export function reconcileWrite(session:GameSession, state:WindowState, pair:Pair) {
     const batch = state.pendingBatch;
@@ -115,7 +115,7 @@ export class DecisionRunner {
         const independentHandoff = action.action === 'game_chat' && action.channel === 'game' &&
             batch.remaining.slice(1).every(call => call.tool === 'end_speak');
         const submission = s.queue?.submitTracked(action,args,step,independentHandoff || undefined);
-        if (!submission) return {state:'failed',detail:'队列未接受本项行动'};
+        if (!submission) return {state:'failed',detail:this.memory.text('queueRejectedAction')};
         batch.phase = 'wire';
         this.checkpoint(batch);
         const accepted = await submission.finished;
@@ -127,7 +127,7 @@ export class DecisionRunner {
             await this.waitForChange();
         }
         const receipt = s.queue?.receiptFor(step) ?? submission.receipt();
-        const result = actionResult(receipt,args);
+        const result = actionResult(receipt,args,this.memory.text);
         if (receipt.lateReceipt) corrections.push({step,receipt:receipt.lateReceipt});
         if (receipt.state !== 'accepted') {
             if (!receipt.state || receipt.state === 'unknown' || receipt.state === 'checking') this.window.consumed.set(key,step);
@@ -169,22 +169,22 @@ export class DecisionRunner {
         const s = this.session;
         const term = String(call.args.query).trim().slice(0,100) || 'chat';
         const last = this.window.recalled;
-        const paging = term === '更早' || term === last?.query;
-        if (!batch.recall && paging && !last?.next) return {state:'failed',detail:'没有更早的回查记录'};
-        if (!active() || batch.window !== this.window.id) return {state:'expired',detail:'回查窗口已结束'};
+        const paging = recallQuery(term,this.memory.language).earlier || term === last?.query;
+        if (!batch.recall && paging && !last?.next) return {state:'failed',detail:this.memory.text('noEarlierRecords')};
+        if (!active() || batch.window !== this.window.id) return {state:'expired',detail:this.memory.text('recallWindowClosed')};
         const batchId = call.batchId!;
-        if (!this.window.allows('recall',batchId)) return {state:'failed',detail:'本窗已用完两批回查'};
+        if (!this.window.allows('recall',batchId)) return {state:'failed',detail:this.memory.text('bothRecallBatchesUsed')};
         const source = s.pair!;
         batch.recall ??= {query:paging ? last!.query : term,cursor:paging ? last?.next : undefined,
             ...evidenceLimit(source,s.history),version:source.room.version};
         // The frozen query is safe to repeat until the runner checkpoints the completed page.
         this.checkpoint(batch);
         const cut = batch.recall, query = cut.query;
-        const id = /^窗口\s*(\d+)$/.exec(query)?.[1];
+        const {window:id,election} = recallQuery(query,this.memory.language);
         // A lookup runs after inference. Freeze this seat's current evidence cut at the start of the step.
         const visible = s.history.filter(row => compareSeq(row.event.seq,cut[row.stream])<=0);
         const reader = s.client!;
-        const frames = id || query === '警选' ? this.evidenceFrames.filter(frame =>
+        const frames = id || election ? this.evidenceFrames.filter(frame =>
             (!id || frame.window === id) && BigInt(frame.version) <= BigInt(cut.version)) : undefined;
         // The evidence is frozen. A same-window permission refresh only fences the next tool.
         const readable = () => active() || this.currentTurn() && s.awaitingPermissionsOnly;
@@ -193,16 +193,16 @@ export class DecisionRunner {
             reader.history(source).catch(() => undefined),
         ]),readable) ?? [];
         if (!readable()) return s.historyPending && !reader.windowChanging && s.pair?.room.window_id === batch.window && performance.now() < (s.deadline ?? 0)
-            ? {state:'failed',detail:'对局记录正在同步，请在同步后重新回查'} : {state:'expired',detail:'回查窗口已结束'};
+            ? {state:'failed',detail:this.memory.text('syncingRecordsRecallAfterSync')} : {state:'expired',detail:this.memory.text('recallWindowClosed')};
         const known = look?.frames ?? frames;
-        const snapshots = query === '警选' && known ? campaignEvidence(known) : known;
+        const snapshots = election && known ? campaignEvidence(known) : known;
         const gap = s.gap || !!s.recoveryError || !reader.recordings || !!look?.gap || !archived;
         const recalled = archived ? historyAtDecision(source,visible,archived,cut) : visible;
-        const page = recallPage(recalled,query,cut.cursor,snapshots,source.room.current_game!.participants);
+        const page = recallPage(recalled,query,cut.cursor,snapshots,source.room.current_game!.participants,this.memory.language);
         this.window.charge('recall',batchId);
         this.window.recalled = {query,...page,gap};
         this.window.followUpReserved = true;
-        return {state:'success',detail:gap ? '已回查可见记录，历史有缺口' : '已回查本人历史',value:this.window.recalled};
+        return {state:'success',detail:gap ? this.memory.text('visibleHistoryRetrievedWithGaps') : this.memory.text('personalHistoryRetrieved'),value:this.window.recalled};
     }
 
     async execute(batch:PendingBatch, restored:ReturnType<typeof recoverProgress>, replaced:boolean) {
@@ -246,7 +246,7 @@ export class DecisionRunner {
         const execute = async (call:ToolCall, progress:PendingBatch, action:Action): Promise<StepResult> => {
             const executor = toolPolicy(call.tool).executor;
             if (executor === 'recall') return this.recall(call,progress,active);
-            if (executor === 'wait') return {state:'success',detail:'等待新事件'};
+            if (executor === 'wait') return {state:'success',detail:this.memory.text('waitingForEvents')};
             if (executor === 'note') {
                 // Keep a pending receipt in its original position if the next action needs the clock.
                 const work = notes.write(call);
@@ -258,14 +258,14 @@ export class DecisionRunner {
                     const live = s.pair!;
                     return !newDiscussion(live,s.history,memory.discussion) &&
                         !hasNewAction(actionMenu(live,s,memory,this.window),waiting);
-                }) ?? {state:'note_pending',detail:'笔记保存中'};
+                }) ?? {state:'note_pending',detail:this.memory.text('savingNotes')};
             }
             const args = moveArgs(s.pair!,action,call.args);
             if (!args) {
                 // Reuse the model's validator when a paired snapshot changes the offered arguments.
                 const {parseToolInput,toolInput} = await import('./tool-input.ts');
-                const {error} = parseToolInput(toolInput(action),call.args);
-                return {state:'failed',detail:error ?? '行动权限已变更，请按最新可用工具重选'};
+                const {error} = parseToolInput(toolInput(action,[],undefined,memory.text),call.args,false,memory.text);
+                return {state:'failed',detail:error ?? this.memory.text('permissionsChangedChooseFromThe')};
             }
             const outcome = await this.submit(action,args,turn,controller.signal,corrections,progress,
                 {batchId:call.batchId!,index:call.index});
@@ -276,7 +276,7 @@ export class DecisionRunner {
         const context = () => {
             const live = s.pair;
             const signup = live?.room.current_game?.phase === 'sheriff_signup' && signupComplete(live,s,this.window);
-            return {window:live?.room.window_id ?? null,closed:!currentTurn() || this.window.speechEnded || replaced,replayPending:s.historyPending,
+            return {text:memory.text,window:live?.room.window_id ?? null,closed:!currentTurn() || this.window.speechEnded || replaced,replayPending:s.historyPending,
                 permissions:{live:live?.self.current_game ? actionMenu(live,s,memory,this.window,batchId).filter(a => batch.automatic || this.window.allows(toolName(a),batchId)) : [],
                     signup:signup ? {standing:live.self.current_game!.submitted.find(r => r.action === 'sheriff_candidacy')?.standing ?? declaredStanding} : undefined,
                     passCompleted:this.window.submittedSkills.size > 0 && !this.window.consumed.has('pass')}};

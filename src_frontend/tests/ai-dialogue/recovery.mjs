@@ -464,8 +464,10 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
     let limited=false,invalid=false,window, badRequests=0;
     const repaired=[];
     await mockDecisions(context,async(v,route)=>{
-        if(v.private.seat===5 && await route.request().headerValue('authorization')==='Bearer offline-corrected')
-            repaired.push(v.clock.window);
+        if(v.private.seat===5) {
+            assert.equal(await route.request().headerValue('authorization'),'Bearer offline-fault-5');
+            if (window && v.clock.window !== window) repaired.push(v.clock.window);
+        }
         if(v.clock.phase==='sheriff_vote' && v.private.seat===1)await voteGate.promise;
         const signup=v.options.find(a=>a.action==='sheriff_candidacy');
         if(v.clock.phase!=='sheriff_signup' || !signup)return skipNight(v) ?? mockMove(v);
@@ -478,7 +480,7 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
             await route.fulfill({status:429,headers:{'Retry-After':'1'},json:{error:{message:'offline limit'}}}).catch(()=>{});
             return;
         }
-        if(v.private.seat===5 && await route.request().headerValue('authorization')!=='Bearer offline-corrected'){
+        if(v.private.seat===5){
             badRequests++;
             const status=fault==='authentication' ? 401 : badRequests===1 ? 400 : 422;
             await route.fulfill({status,json:{error:{message:'offline model configuration failure'}}});
@@ -534,15 +536,12 @@ for(const fault of ['authentication','parameters','module']) test('rate limit, d
         for(let i=0;i<240 && !trace.accepted.some(a=>a.seat===5 && a.phase==='sheriff_vote' && a.action==='vote');i++)await delay(50);
         assert.ok(trace.accepted.some(a=>a.seat===5 && a.phase==='sheriff_vote' && a.action==='vote' && a.target===null));
     }
-    await button(botRow(host,5),'编辑配置').click();
-    await host.getByLabel('模型 API Key').fill('offline-corrected');
-    await button(host,'保存配置').click();
-    await host.getByText('已添加到本页',{exact:true}).waitFor();
-    await tab(host,'房间调度').click();
+    assert.ok(await button(botRow(host,5),'编辑配置').isDisabled());
+    assert.deepEqual(repaired,[]);
     await button(botRow(host,5),'重试模型连接').click();
     voteGate.resolve();
     for(let i=0;i<240 && !repaired.length;i++)await delay(50);
-    assert.ok(repaired.length && !repaired.includes(window),'the corrected model handles a later pending action');
+    assert.ok(repaired.length && !repaired.includes(window),'the original profile handles a later pending action');
     assert.ok(![...trace.accepted,...trace.rejected].some(a=>a.seat===1 && a.window_id===window && a.action==='sheriff_candidacy'),'Late response never produced a game write');
     assert.ok(!trace.rejected.some(a=>a.seat===3 && a.action==='sheriff_candidacy'),'Malformed standing was corrected locally');
 });

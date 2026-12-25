@@ -9,7 +9,11 @@ export type NoteEdit = {tool:'append_note'; text:string} | {tool:'update_note'; 
 type NoteReceipt = StepRef & {noteId:number};
 export type Notebook = {lastId:number; notes:Note[]; receipts:Record<string,NoteReceipt[]>};
 export const emptyNotebook = ():Notebook => ({lastId:0,notes:[],receipts:{}});
-export class InvalidNote extends Error {}
+type NoteIssue = 'bothNoteBatchesUsed' | 'notesNeed1200Code' | 'notesFullDeleteOrUpdate';
+export class InvalidNote extends Error {
+    readonly key:NoteIssue;
+    constructor(key:NoteIssue) { super(key); this.key = key; }
+}
 export class ExpiredNote extends Error {}
 
 export function noteReceipt(book:Notebook, window:string, step:StepRef) {
@@ -28,9 +32,9 @@ export function remainingNoteBatches(book:Notebook, window:string) {
 export function editNotebook(book:Notebook, window:string, step:StepRef, edit:NoteEdit):Notebook {
     if (noteReceipt(book,window,step)) return book;
     const index = edit.tool === 'append_note' ? book.notes.length : book.notes.findIndex(n => n.id === edit.id);
-    if (index < 0) throw new ExpiredNote('笔记已过期');
+    if (index < 0) throw new ExpiredNote('noteIDExpired');
     const batches = chargedBatches(book,window);
-    if (!batches.has(step.batchId) && batches.size >= TOOL_BATCH_LIMIT) throw new InvalidNote('本窗已用完两批笔记写入');
+    if (!batches.has(step.batchId) && batches.size >= TOOL_BATCH_LIMIT) throw new InvalidNote('bothNoteBatchesUsed');
 
     const notes = book.notes.slice();
     let lastId = book.lastId;
@@ -38,8 +42,8 @@ export function editNotebook(book:Notebook, window:string, step:StepRef, edit:No
         notes.splice(index,1);
     } else {
         const text = edit.text.trim();
-        if (!text || Array.from(text).length > MAX_NOTE_POINTS) throw new InvalidNote('笔记须有正文，每条最多 200 个码点');
-        if (index >= MAX_NOTES) throw new InvalidNote('笔记已满，请先删除或更新已有条目');
+        if (!text || Array.from(text).length > MAX_NOTE_POINTS) throw new InvalidNote('notesNeed1200Code');
+        if (index >= MAX_NOTES) throw new InvalidNote('notesFullDeleteOrUpdate');
         // Replacing the ID also invalidates delayed edits of the previous text.
         lastId = (lastId + 1) >>> 0;
         notes[index] = {id:lastId,text};

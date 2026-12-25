@@ -1,4 +1,8 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { roles as roleSample, templates as templateSample } from '../data/catalog.ts';
+    import { t } from '../i18n/ui.ts';
     import { roleIndex, templateIndex, roles, type RoleId, templates, type TemplateId } from './catalog.ts';
     import { flushSync } from 'svelte';
     import CharacterGallery from './guide/CharacterGallery.svelte';
@@ -20,28 +24,28 @@
 </script>
 
 {#if section === 'roles'}
-    <CatalogList kind="role" {openEntry} keys={roleKeys} nameOf={key => roles[key].name}>
+    <CatalogList kind="role" {openEntry} keys={roleKeys} sampleOf={key=>roleSample[key].name} nameOf={key => roles[key].name}>
         {#snippet thumbnail(key: RoleId)}
             <RoleCardArt role={key} emblemFallback />
         {/snippet}
         {#snippet summary(key: RoleId)}
-            <small title="初始阵营">{roles[key].faction}阵营</small>
-            <p class="ability-preview">{roles[key].summary}</p>
+            <small title={t('initialFaction')}><Caption value={t('side',{faction:roles[key].faction})} sample={base('side',{faction:roleSample[key].faction})}/></small>
+            <p class="ability-preview"><Caption value={roles[key].summary} sample={roleSample[key].summary} wrap/></p>
         {/snippet}
     </CatalogList>
     {#if start}
         <CharacterGallery {start} bind:this={gallery} onclose={() => start=undefined}/>
     {/if}
 {:else}
-    <CatalogList kind="template" keys={templateKeys} nameOf={key => templates[key].name}>
-        {#snippet summary(key: TemplateId)}<small class="player-count">{templates[key].players} 人</small>{/snippet}
+    <CatalogList kind="template" keys={templateKeys} sampleOf={key=>templateSample[key].name} nameOf={key => templates[key].name}>
+        {#snippet summary(key: TemplateId)}<small class="player-count"><Caption value={t('players',{count:templates[key].players})} sample={base('players',{count:templates[key].players})}/></small>{/snippet}
         {#snippet children(key: TemplateId)}
             {const template = $derived(templates[key])}
             <RoomRules {template} />
-            <h3>配牌</h3>
-            <ul class="deck" aria-label={template.name + '配牌'}>
+            <h3>{t('deckTitle')}</h3>
+            <ul class="deck" aria-label={t('templateDeck', {name:template.name})}>
                 {#each template.deck as [role, count] (role)}
-                    <li data-role={role}><RoleEmblem {role} /><span>{roles[role].name}</span><b>×{count}</b></li>
+                    <li data-role={role}><RoleEmblem {role} /><span><Caption value={roles[role].name} sample={roleSample[role].name}/></span><b>×{count}</b></li>
                 {/each}
             </ul>
         {/snippet}

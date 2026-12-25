@@ -1,12 +1,12 @@
 <script lang="ts">
     import { roleEmblemHref } from '../data/game-art';
-    import { roles, type RoleId } from './catalog.ts';
+    import { roleFaction, type RoleId } from '../data/catalog.ts';
     import { roleTone } from './guide/palette';
 
     let { role }: { role: RoleId } = $props();
 </script>
 
-<svg class="role-emblem" style:color={roleTone[role]} data-faction={roles[role].faction}
+<svg class="role-emblem" style:color={roleTone[role]} data-faction={roleFaction(role)}
     viewBox="0 0 56 56" aria-hidden="true" focusable="false" fill="none">
     <path d="M28 1 48 9 55 28 48 46 28 55 8 46 1 28 8 9Z" stroke="currentColor" fill="#09131f" stroke-width=".8"/>
     <path d="M28 1 8 46 55 28 8 9 28 55 48 9Z" fill="currentColor" opacity=".18"/>

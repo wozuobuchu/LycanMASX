@@ -1,3 +1,4 @@
+import { uiError } from '../i18n/ui.ts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Profile } from './profiles.ts';
 import { HostedSeat } from './seat.svelte.ts';
@@ -18,14 +19,14 @@ export function isReady(pair: Pair) {
 
 export async function roomCommand(bot: HostedSeat, action: string, args = {}) {
     const s = bot.session;
-    if (!s.online || !s.pair?.self.actions.some(a => a.action === action)) throw new Error('当前无法执行此操作，请核对牌桌');
-    if (!await s.command(action,args)) throw s.issue ?? new Error('房间操作结果未确认');
+    if (!s.online || !s.pair?.self.actions.some(a => a.action === action)) throw uiError('actionUnavailableCheckTheTable');
+    if (!await s.command(action,args)) throw s.issue ?? uiError('roomActionUnconfirmed');
 }
 
 async function joinRoom(profile: Profile, endpoint: string, room: string, current: () => boolean) {
     let bot = hosted.get(profile.id);
     if (bot?.session.bound != null && bot.session.online) {
-        if (bot.session.endpoint !== endpoint || bot.session.bound !== room) throw new Error('已在其他房间，请先退出');
+        if (bot.session.endpoint !== endpoint || bot.session.bound !== room) throw uiError('leaveTheOtherRoomFirst');
         return;
     }
     bot ??= new HostedSeat(profile,issue => {
@@ -45,10 +46,10 @@ async function joinRoom(profile: Profile, endpoint: string, room: string, curren
 
 async function prepareSeat(bot: HostedSeat, current: () => boolean) {
     const s = bot.session, client = s.client, feed = client?.feed;
-    if (!client || !feed || !s.online) throw new Error('席位尚未连接');
+    if (!client || !feed || !s.online) throw uiError('seatDisconnected');
     function board() {
         if (!current() || !s.online || s.client !== client || client?.feed !== feed || !s.pair || s.pair.room.running)
-            throw new Error('房间或连接已变化');
+            throw uiError('roomOrConnectionChanged');
         return s.pair;
     }
     await bot.manage(async () => {
@@ -58,18 +59,18 @@ async function prepareSeat(bot: HostedSeat, current: () => boolean) {
         let target = pair.self.seat;
         if (target === null) {
             const empty = pair.self.actions.find(a => a.action === 'sit')?.seats;
-            if (!empty?.length) throw new Error('没有可用空席');
+            if (!empty?.length) throw uiError('noEmptySeats');
             target = Math.min(...empty);
             await roomCommand(bot,'sit',{seat:target});
             if (board().self.seat !== target) await client.refreshPair();
             pair = board();
-            if (pair.self.seat !== target) throw new Error('入座结果未确认，请核对席位');
+            if (pair.self.seat !== target) throw uiError('checkSeatingAtTheTable');
         }
         if (isReady(pair)) return;
         await roomCommand(bot,'ready');
         if (!isReady(board())) await client.refreshPair();
         pair = board();
-        if (pair.self.seat !== target || !isReady(pair)) throw new Error('准备结果未确认，请核对席位');
+        if (pair.self.seat !== target || !isReady(pair)) throw uiError('checkReadyStatusAtThe');
     });
 }
 
@@ -82,16 +83,16 @@ export async function dispatchSeats(host: GameSession, profiles: Profile[], acti
         for (const profile of profiles) {
             const id = profile.id;
             try {
-                if (!atTable()) throw new Error('已离开原房间，未继续调度');
+                if (!atTable()) throw uiError('leftOriginalRoomDispatchStopped');
                 const bot = hosted.get(id);
-                if (bot?.managing) throw new Error('席位正在处理上一项操作');
+                if (bot?.managing) throw uiError('seatBusy');
                 if (action === 'join') await joinRoom(profile,endpoint,room,atTable);
                 else {
-                    if (!bot || bot.session.bound !== room || bot.session.endpoint !== endpoint) throw new Error('请先拉入当前房间');
+                    if (!bot || bot.session.bound !== room || bot.session.endpoint !== endpoint) throw uiError('bringThisAIIntoThe');
                     await prepareSeat(bot,atTable);
                 }
                 reports.delete(id);
-            } catch (error) { reports.set(id,error instanceof Error ? error : new Error('房间操作失败')); }
+            } catch (error) { reports.set(id,error instanceof Error ? error : uiError('roomOperationFailed')); }
         }
     } finally { dispatch.running = false; }
 }

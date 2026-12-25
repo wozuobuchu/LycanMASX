@@ -1,12 +1,27 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base } from '../i18n/index.ts';
+    import { t } from '../i18n/ui.ts';
     import type { GameSession } from '../session/game-session.svelte';
+    import { recoverableSeats } from '../ai/profile-lock';
     import type { Profile } from '../ai/profiles';
     import { checked, dispatch, dispatchSeats, hosted, isReady } from '../ai/host.svelte';
     import { isBotId } from '../protocol/messages';
     import AiSeatRow from './AiSeatRow.svelte';
     import GameGlyph from './GameGlyph.svelte';
 
-    let { session, items, repair }: { session: GameSession; items: Profile[]; repair: (id: string) => void } = $props();
+    let { session, items:profiles, profilesLoaded, repair }: { session: GameSession; profilesLoaded:boolean; items: Profile[]; repair: (id: string) => void } = $props();
+    const items=$derived.by(()=>{
+        const pair=session.pair;
+        if (!profilesLoaded || !pair?.room.running) return profiles;
+        const seats=new Map(profiles.map(profile=>[profile.id,profile]));
+        for (const seat of hosted.values()) {
+            if (seat.profile.recoveryOnly && seat.session.bound===pair.room.room_id && seat.session.endpoint===session.endpoint)
+                seats.set(seat.profile.id,seat.profile);
+        }
+        const missing=recoverableSeats(session.endpoint,pair,new Set(seats.keys()));
+        return [...seats.values(),...missing];
+    });
     let room = $derived(session.pair?.room);
     let emptySeats = $derived(room ? room.player_count - room.members.filter(member => member.seat !== null).length : null);
     let readyCount = $derived(room?.members.filter(member => member.online && member.ready && member.seat !== null && isBotId(member.user_id)).length ?? 0);
@@ -32,32 +47,32 @@
 
 <div class="dispatcher">
     {#if room}
-        <header class="room-summary" aria-label="调度概况">
-            <div class="room-name"><GameGlyph name="deck" size={24} /><h3>房间 {room.room_id}</h3></div>
-            <div class="metric"><strong>{emptySeats}</strong><span>空余游玩席</span></div>
-            <div class="metric"><strong>{readyCount}</strong><span>已准备 AI</span></div>
+        <header class="room-summary" aria-label={t('dispatchSummary')}>
+            <div class="room-name"><GameGlyph name="deck" size={24} /><h3><Caption value={t('room',{room:room.room_id})} sample={base('room',{room:room.room_id})}/></h3></div>
+            <div class="metric"><strong>{emptySeats}</strong><span><Caption id="openSeats"/></span></div>
+            <div class="metric"><strong>{readyCount}</strong><span><Caption id="aiReady"/></span></div>
         </header>
-    {:else if items.length}<p class="empty">进入房间后即可调度 AI。</p>{/if}
+    {:else if items.length}<p class="empty"><Caption id="enterARoomToAssign"/></p>{/if}
     {#if items.length}
-        <div class="roster-head"><h3>托管名单 <small>{items.length}</small></h3>
+        <div class="roster-head"><h3><Caption id="roster"/><small>{items.length}</small></h3>
             <label class="ai-check"><input type="checkbox" checked={selected.length === items.length}
                 indeterminate={selected.length > 0 && selected.length < items.length} disabled={dispatch.running}
-                onchange={e => selectAll(e.currentTarget.checked)} />全选</label>
+                onchange={e => selectAll(e.currentTarget.checked)} /><Caption id="all"/></label>
         </div>
-        <ul aria-label="AI 名单">{#each items as profile (profile.id)}<AiSeatRow {profile} {session} {repair} />{/each}</ul>
+        <ul aria-label={t('aiRoster')}>{#each items as profile (profile.id)}<AiSeatRow {profile} {session} {repair} />{/each}</ul>
         <footer>
-            <small aria-live="polite">{dispatch.running ? '正在调度' : '已选 '+selected.length+' 名 AI'}</small>
+            <small aria-live="polite"><Caption value={dispatch.running ? t('assigning') : t('aiSelected',{count:selected.length})} sample={dispatch.running ? base('assigning') : base('aiSelected',{count:selected.length})}/></small>
             <div class="ai-actions">
-                <button aria-label="拉入当前房间" aria-describedby="arrivals-count"
+                <button aria-label={t('inviteToRoom')} aria-describedby="arrivals-count"
                     class={{ 'accent-button': arrivals.length > 0 }} disabled={dispatch.running || !arrivals.length}
-                    onclick={() => dispatchSeats(session,arrivals,'join')}>拉入当前房间 <b id="arrivals-count">{arrivals.length}</b></button>
-                <button aria-label="入座并准备" aria-describedby="entrants-count"
+                    onclick={() => dispatchSeats(session,arrivals,'join')}><Caption id="inviteToRoom"/><b id="arrivals-count">{arrivals.length}</b></button>
+                <button aria-label={t('seatReady')} aria-describedby="entrants-count"
                     class={{ 'accent-button': !arrivals.length }} disabled={dispatch.running || !entrants.length}
-                    onclick={() => dispatchSeats(session,entrants,'prepare')}>入座并准备 <b id="entrants-count">{entrants.length}</b></button>
+                    onclick={() => dispatchSeats(session,entrants,'prepare')}><Caption id="seatReady"/><b id="entrants-count">{entrants.length}</b></button>
             </div>
         </footer>
     {:else}
-        <p class="empty">请先到「AI 配置」添加 AI。</p>
+        <p class="empty"><Caption id="addAnAIInProfiles"/></p>
     {/if}
 </div>
 

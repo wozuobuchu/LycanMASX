@@ -33,7 +33,7 @@ test('recording cleanup uses the selected Edge profile, confirms once and preser
         await game.evaluate(async () => {
             const {saveProfile} = await import('/src/ai/profiles.ts');
             const {saveIdentity} = await import('/src/protocol/servers.ts');
-            await saveProfile({id:'test',nickname:'测试',provider:'deepseek',model:'mock',apiKey:'fake-key',reasoningEffort:'off',revision:''});
+            await saveProfile({id:'test',language:'zh-Hans',nickname:'测试',provider:'deepseek',model:'mock',apiKey:'fake-key',reasoningEffort:'off',revision:''});
             saveIdentity('ws://fixture', {user_id:'5',token:'a'.repeat(64),recordingKey:'fixture'});
             window.fixtureRecording = await new Promise((resolve,reject) => {
                 const open = indexedDB.open('lycan-game-recordings', 2);

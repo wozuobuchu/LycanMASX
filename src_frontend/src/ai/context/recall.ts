@@ -1,23 +1,33 @@
 import { compareSeq, object, type Board } from '../../protocol/messages.ts';
 import type { EvidenceFrame, campaignEvidence } from '../../protocol/snapshot-evidence.ts';
 import type { HistoryEntry } from '../../protocol/history.ts';
-import { skills, type SkillId } from '../../data/catalog.ts';
+import { dictionaries, Language } from '../../i18n/index.ts';
 import { visibleHistory, type Memory } from './history.ts';
 
-function matchingEvents(rows: Memory[], search: string) {
-    const seat = /^(\d+)\s*号(?:席)?$/.exec(search);
-    const window = /^窗口\s*(\d+)$/.exec(search);
+/** Parse model commands once. Free-text searches and stream references remain verbatim. */
+export function recallQuery(query:string, language:Language) {
+    const {messages} = dictionaries[language];
+    const window = /^(?:窗口|視窗|枠|window)\s*(\d+)$/i.exec(query)?.[1];
+    const seat = /^(?:seat\s*|#)(\d+)$/i.exec(query)?.[1] ?? /^(\d+)\s*(?:号|號|番)(?:席)?$/.exec(query)?.[1];
+    return {window,seat,election:query===messages.electionQuery,earlier:query===messages.earlierQuery,gift:query===messages.giftQuery};
+}
+
+function matchingEvents(rows: Memory[], search: string, language:Language) {
+    const {seat,window,gift} = recallQuery(search,language);
+    const skills = dictionaries[language].skillText;
     const reference=/^(public|private)#(\d+)$/.exec(search);
     return rows.filter(({event,source}) => {
         if (reference) return source===reference[1] && event.seq===reference[2];
         if (seat) {
-            const n=Number(seat[1]);
+            const n=Number(seat);
             return [event.seat,event.actor,event.speaker,event.target,event.paired_target,event.holder,event.previous].includes(n)
                 || [event.targets,event.seats,event.helpers].some(group=>Array.isArray(group) && group.includes(n))
                 || Array.isArray(event.votes) && event.votes.some(v=>object(v) && (v.seat===n || v.target===n));
         }
-        if (window) return event.window_id === window[1] || event.observed_window === window[1];
-        if (event.kind === 'skill_received' && (search === '受赠' || skills[event.skill as SkillId]?.name.includes(search))) return true;
+        if (window) return event.window_id === window || event.observed_window === window;
+        if (event.kind === 'skill_received' && gift) return true;
+        if (event.kind === 'skill_received' && typeof event.skill === 'string' && Object.hasOwn(skills,event.skill) &&
+            skills[event.skill as keyof typeof skills].name.includes(search)) return true;
         return !search || [event.text,event.event,event.channel,event.skill,event.selected_skill,event.kind].some(value=>typeof value==='string' && value.includes(search));
     });
 }
@@ -27,12 +37,12 @@ export type RecallCursor = {public?:string | null; private?:string | null; versi
 type RecalledSnapshot = ReturnType<typeof campaignEvidence>[number] | EvidenceFrame;
 
 export function recallPage(rows: HistoryEntry[], query: string, before?: RecallCursor, snapshots?: RecalledSnapshot[],
-    participants: Board['participants'] = []) {
-    return recallVisible(query === '警选' ? [] : visibleHistory(rows,participants),query,before,snapshots);
+    participants: Board['participants'] = [], language:Language = Language.Simplified) {
+    return recallVisible(recallQuery(query,language).election ? [] : visibleHistory(rows,participants),query,before,snapshots,language);
 }
 
-export function recallVisible(rows: Memory[], query: string, before?: RecallCursor, snapshots?: RecalledSnapshot[]) {
-    const hits = query === '警选' ? [] : matchingEvents(rows,query);
+export function recallVisible(rows: Memory[], query: string, before?: RecallCursor, snapshots?: RecalledSnapshot[], language:Language = Language.Simplified) {
+    const hits = recallQuery(query,language).election ? [] : matchingEvents(rows,query,language);
     const streamHits = (stream: HistoryEntry['stream']) => {
         const limit = before?.[stream];
         return hits.filter(row => row.source === stream && limit !== null &&

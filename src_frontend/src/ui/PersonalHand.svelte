@@ -1,10 +1,14 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { roles as roleSample, skills as skillSample, type RoleId as SampleRole, type SkillId as SampleSkill } from '../data/catalog.ts';
+    import { t } from '../i18n/ui.ts';
     import { cardBack, skillGlyph } from '../data/game-art';
     import { skillIndex, roles, type RoleId, passiveSkills } from './catalog.ts';
     import type { Pair, Action } from '../protocol/messages';
     import type { TableTurn } from './table-turn.svelte';
     import { turnLabel } from './table-turn.svelte';
-    import { factions, roleName, seatName, skillName, sourceName } from './game-labels';
+    import { factions, referenceSeat, roleName, seatName, skillName, sourceName } from './game-labels';
     import GameGlyph from './GameGlyph.svelte';
     import SectionTitle from './components/SectionTitle.svelte';
     import { portraitTop } from './guide/palette';
@@ -21,32 +25,33 @@
     const held=$derived(Array.isArray(hand?.skills) ? [...hand.skills].sort((a,b) => skillIndex.compare(a.skill,b.skill)) : []);
     const campaign=$derived(turn.tasks.find(a=>a.action==='sheriff_candidacy'));
 </script>
-<section class="personal-sheet" aria-label="个人牌面" style:--portrait-top={known ? portraitTop(known) : 0} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
-    <h2>我的底牌</h2>
+<section class="personal-sheet" aria-label={t('myCard')} style:--portrait-top={known ? portraitTop(known) : 0} data-hand={hand?.role} data-faction={hand ? String(hand.faction) : undefined}>
+    <h2><Caption id="myHand"/></h2>
     <div class={['personal-art', { dealing: dealing && !!hand }]} role="presentation" onpointermove={tilt}>{#if known}<RoleCardArt role={known} bust emblemFallback/>
         {#if dealing}<img class="deal-back" src={cardBack} alt=""/>{/if}
-        {:else}<img src={cardBack} alt="未发放的底牌"/>{/if}</div>
+        {:else}<img src={cardBack} alt={t('undealtCard')}/>{/if}</div>
     <div class="identity-copy">
-    <SectionTitle title={hand ? roleName(hand.role) : pair.room.running ? '观战席' : '尚未发牌'} english={hand ? 'CHARACTER' : 'TABLE'} level="h3"/>
-    <small>{hand ? seatName(hand.seat)+'席　'+(factions[String(hand.faction)] ?? hand.faction)+'阵营' : pair.self.seat===null ? '当前在观战席' : seatName(pair.self.seat)+'席'}</small>
-    {#if hand?.dealt_role && hand.dealt_role!==hand.role}<small>初始身份　{roleName(hand.dealt_role)}</small>{/if}
+    <SectionTitle sample={hand ? roleSample[hand.role as SampleRole]?.name ?? base('notDealt') : pair.room.running ? base('spectator') : base('notDealt')} title={hand ? roleName(hand.role) : pair.room.running ? t('spectator') : t('notDealt')} english={hand ? 'CHARACTER' : 'TABLE'} level="h3"/>
+    <small><Caption value={hand ? t('seat', {seat:seatName(hand.seat), faction:factions[String(hand.faction)] ?? hand.faction}) : pair.self.seat===null ? t('spectating') : t('fullSeat', {seat:seatName(pair.self.seat)})}
+        sample={hand ? base('seat',{seat:referenceSeat(hand.seat),faction:roleSample[hand.role as SampleRole]?.faction ?? base('village')}) : pair.self.seat===null ? base('spectating') : base('fullSeat',{seat:referenceSeat(pair.self.seat)})}/></small>
+    {#if hand?.dealt_role && hand.dealt_role!==hand.role}<small><Caption value={t('initialRole', {role:roleName(hand.dealt_role)})} sample={base('initialRole',{role:roleSample[hand.dealt_role as SampleRole]?.name ?? hand.dealt_role})}/></small>{/if}
     </div>
     {#if hand}
-        <section class="personal-tools"><h3>我的行动</h3>
+        <section class="personal-tools"><h3>{t('actions')}</h3>
             {#each held as s}
                 {const a = $derived(turn.tasks.find(t=>t.skill_instance_id===s.skill_instance_id && t.skill===s.skill))}
                 {#if a || !passiveSkills.has(s.skill)}
                     <button class="ability" data-ability={s.skill} disabled={!a || expired} aria-pressed={a ? turn.isActive(a) : undefined} onclick={()=>a && selectAction(a)}
-                        title={sourceName(s.source?.origin)+'　'+(s.remaining==null ? '不限次数' : '剩余 '+s.remaining)+'　实例 '+s.skill_instance_id}>
-                        <GameGlyph name={skillGlyph(s.skill)}/>{skillName(s.skill)}{#if s.remaining!=null}<small>×{s.remaining}</small>{/if}</button>
+                        title={t('id', {origin:sourceName(s.source?.origin), uses:s.remaining==null ? t('unlimited') : t('left', {count:s.remaining}), id:s.skill_instance_id})}>
+                        <GameGlyph name={skillGlyph(s.skill)}/><Caption value={skillName(s.skill)} sample={skillSample[s.skill as SampleSkill]?.name ?? s.skill}/>{#if s.remaining!=null}<small>×{s.remaining}</small>{/if}</button>
                 {/if}
             {/each}
             {#if pair.room.configuration.rules.sheriff && (campaign || pair.room.current_game?.candidates?.includes(hand.seat) || pair.room.current_game?.phase==='sheriff_signup')}
                 <button class="ability" disabled={!campaign || expired} aria-pressed={campaign ? turn.isActive(campaign) : undefined} onclick={()=>campaign && selectAction(campaign)}>
                     <GameGlyph name={campaign?.standing?.includes(true) || pair.room.current_game?.phase==='sheriff_signup' ? 'signup' : 'withdraw'}/>
-                    {campaign ? turnLabel(campaign) : pair.room.current_game?.phase==='sheriff_signup' ? '竞选警长' : '退水'}</button>
+                    {campaign ? turnLabel(campaign) : pair.room.current_game?.phase==='sheriff_signup' ? t('runForSheriff') : t('withdraw')}</button>
             {/if}
-            {#if !held.length && !campaign}<small>当前没有主动技能</small>{/if}
+            {#if !held.length && !campaign}<small><Caption id="noActiveSkills"/></small>{/if}
         </section>
     {/if}
 </section>

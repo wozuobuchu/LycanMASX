@@ -83,8 +83,7 @@ test('lost create receipt is reconciled without a second room', {timeout:60000},
     await button(channel,'发送发言').click();
     await page.reload();
     await button(page,'重新核对').click();
-    page.once('dialog',d=>d.accept());
-    await button(page,'结束核对').click();
+    await button(page,'结束核对').click(); await page.locator('[data-confirm]').click();
     await page.getByText('已结束核对',{exact:false}).waitFor();
     assert.equal(chat.count,1);
 });
@@ -262,8 +261,7 @@ test('lost speech and ballot receipts recover once from the actual game', {timeo
     assert.equal(ballot.count,1);
     if(await button(host,'收起聊天').isVisible()) await button(host,'收起聊天').click();
     await button(host,'房间管理').click();
-    host.once('dialog',d=>d.accept());
-    await button(host,'关闭房间').click();
+    await button(host,'关闭房间').click(); await host.locator('[data-confirm]').click();
     const closure=voter.locator('details').filter({has:voter.locator('summary').filter({hasText:'对局已因关房结束'})});
     await closure.locator('summary').click();
     assert.equal(await closure.getByRole('list',{name:'参赛名单'}).getByRole('listitem').count(),6);
@@ -535,8 +533,7 @@ test('same-name skill tabs preserve independent drafts and reconcile withdrawals
     // A spectator membership change publishes a new paired snapshot in the same window.
     async function leaveAsObserver() {
         await button(observer,'房间管理').click();
-        observer.once('dialog',dialog=>dialog.accept());
-        await button(observer,'离开房间').click();
+        await button(observer,'离开房间').click(); await observer.locator('[data-confirm]').click();
         await observer.getByRole('heading',{name:'游戏大厅'}).waitFor();
     }
     available=[copies[0],copies[2],pass];
@@ -729,7 +726,7 @@ test('two real invitations stay separate when a target leaves while a helper is 
     await button(form,'确认答复').click(); await interrupted;
     const target=pages[villagers[1]];
     await button(target,'房间管理').click();
-    target.once('dialog',d=>d.accept()); await button(target,'离开房间').click();
+    await button(target,'离开房间').click(); await target.locator('[data-confirm]').click();
     await target.getByRole('heading',{name:'游戏大厅'}).waitFor(); resume();
     // The intercepted reply never reached the server. The newer snapshot retires its unused sequence.
     await helper.locator('[data-submit-state="action_invalidated"]').waitFor({timeout:15000});

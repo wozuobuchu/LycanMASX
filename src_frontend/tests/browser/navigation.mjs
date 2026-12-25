@@ -1,0 +1,588 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
+import test from 'node:test';
+import { FRONTEND_VERSION } from '../../src/data/version.ts';
+import { mirrorRoom } from '../fixtures/mirror-room.mjs';
+import { checkGuide } from '../guide-catalog.mjs';
+import { dist, openReleaseBrowser } from '../release-browser.mjs';
+import { checkTabFrame, readCardDiagonal } from './frames.mjs';
+
+test('release navigation, cold lobby assets and offline guide in Edge', async t => {
+    const { origin, context } = await openReleaseBrowser(t);
+    const page = await context.newPage();
+    const assets = new Set();
+    page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.pathname.startsWith('/assets/')) assets.add(url.pathname);
+    });
+    await page.goto(origin + '/#/lobby', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: '注册并进入大厅' }).waitFor();
+    assert.equal(page.workers().length, 0);
+    const sizes = {};
+    const covers = [...assets].filter(path => path.endsWith('.webp'));
+    assert.equal(covers.length, 2);
+    let portraitBytes = 0;
+    for (const path of covers) {
+        assert.match(path, /^\/assets\/(?:wolf_beauty|mirror_maiden)-[\w-]+\.webp$/);
+        portraitBytes += (await readFile(new URL(path.slice(1), dist))).length;
+        assets.delete(path);
+    }
+    assert.ok(portraitBytes <= 320 * 1024);
+    for (const path of assets) {
+        // The lobby, gallery and court share SectionTitle. Count its extracted CSS in the cold budget.
+        assert.match(path, /^\/assets\/(?:[\w-]+\.js|(?:index|DetailDialog|SectionTitle)-[\w-]+\.css|mark-[\w-]+\.svg)$/);
+        sizes[basename(path)] = brotliCompressSync(await readFile(new URL(path.slice(1), dist))).length;
+    }
+    assert.deepEqual([...new Set(Object.keys(sizes).map(name => extname(name)))].sort(), ['.css', '.js', '.svg']);
+    const total = Object.values(sizes).reduce((sum, bytes) => sum + bytes, 0);
+    console.log(JSON.stringify({ browser: 'Edge ' + context.browser().version(), coldLobbyBrotliBytes: sizes, total, portraitBytes }));
+    assert.ok(total <= 150 * 1024);
+    await t.test('registration options and avatar previews work at desktop and phone widths', async () => {
+        for (const width of [1280, 320]) {
+            await page.setViewportSize({ width, height: 720 });
+            await page.reload();
+            const advanced = page.getByText('高级注册选项', {exact:true});
+            const admin = page.getByLabel('注册为管理员'), bot = page.getByLabel('注册为 Bot');
+            await advanced.waitFor();
+            assert.ok(!await admin.isVisible() && !await bot.isVisible());
+            await advanced.press('Enter');
+            assert.ok(!await admin.isChecked() && !await bot.isChecked());
+            assert.equal(await admin.evaluate(el => getComputedStyle(el).appearance), 'none');
+            await bot.check();
+            assert.notEqual(await bot.evaluate(el => getComputedStyle(el, '::before').content), 'none');
+            await advanced.click();
+            assert.ok(!await bot.isVisible());
+            await advanced.click();
+            assert.ok(await bot.isChecked() && !await admin.isChecked());
+            await bot.uncheck();
+
+            const trigger = page.getByRole('button', {name:/选择头像$/});
+            const picker = page.getByRole('dialog', {name:'选择头像'});
+            const choice = name => picker.getByRole('button', {name, exact:true});
+            await trigger.press('Enter');
+            assert.equal(await choice('自动').getAttribute('aria-pressed'), 'true');
+            const previews = await picker.locator('button use').evaluateAll(nodes => nodes.map(n => n.getAttribute('href').split('#')[1]));
+            assert.equal(new Set(previews).size, 30);
+            assert.deepEqual(previews.slice(0,6), ['owl', 'hare', 'fox', 'deer', 'finch', 'bear']);
+            const reserved = picker.getByRole('region', {name:'AI 预留头像'});
+            assert.equal(await reserved.count(), 0);
+            assert.ok(await picker.evaluate(el => el.matches(':modal') && el.scrollWidth <= el.clientWidth));
+            const portrait = choice('指南针');
+            const href = await portrait.locator('use').getAttribute('href');
+            await portrait.press('Space');
+            await picker.waitFor({state:'hidden'});
+            assert.equal(await trigger.locator('use').getAttribute('href'), href);
+            assert.ok(await trigger.evaluate(el => el === document.activeElement));
+
+            await trigger.click();
+            assert.equal(await portrait.getAttribute('aria-pressed'), 'true');
+            await choice('鹿').focus();
+            await page.keyboard.press('Escape');
+            await picker.waitFor({state:'hidden'});
+            assert.ok(await trigger.evaluate(el => el === document.activeElement));
+            await trigger.click();
+            await choice('关闭头像选择').click();
+            await picker.waitFor({state:'hidden'});
+            assert.equal(await trigger.locator('use').getAttribute('href'), href);
+
+            await bot.check();
+            await trigger.click();
+            assert.deepEqual(await reserved.getByRole('button').allTextContents(),
+                ['GPT', 'Claude', 'DeepSeek', 'Gemini', 'Qwen', 'Mistral', '小米 MiMo']);
+            await choice('Claude').press('Enter');
+            await bot.uncheck();
+            assert.match(await trigger.innerText(), /Claude/);
+            assert.match(await trigger.locator('use').getAttribute('href'), /#claude$/);
+            await trigger.click();
+            assert.equal(await reserved.count(), 0);
+            await page.keyboard.press('Escape');
+            await bot.check();
+            await trigger.click();
+            assert.equal(await choice('Claude').getAttribute('aria-pressed'), 'true');
+            await page.keyboard.press('Escape');
+            await bot.uncheck();
+            await trigger.click();
+            await choice('自动').click();
+            assert.match(await trigger.innerText(), /自动/);
+            assert.equal(await trigger.locator('use').count(), 0);
+        }
+    });
+    for (const [route, title] of [['login', '狼人杀'], ['lobby', '狼人杀'], ['table', '狼人杀'], ['replay', '对局复盘']]) {
+        await page.goto(origin + '/#/' + route);
+        await page.reload();
+        await page.getByRole('heading', { name: title, exact: true }).waitFor();
+        assert.equal(await page.title(), '狼人杀');
+        assert.equal(await page.getByRole('banner').getByRole('link', { name: '狼人杀 登录' }).innerText(), '狼人杀');
+    }
+    const rail = page.getByRole('navigation', { name: '侧栏工具' });
+    const tool = name => rail.getByRole('link', { name, exact: true });
+    const mainNav = page.getByRole('navigation', { name: '主导航' });
+    const dialog = page.getByRole('dialog');
+    assert.equal(await mainNav.locator('[aria-current="page"]').innerText(), '复盘');
+    await page.locator('.prism-depth.subtle svg').waitFor();
+    for (const width of [1920, 1100, 320, 360]) {
+        await t.test('nonmodal tool rail at ' + width + 'px', async () => {
+            await page.setViewportSize({ width, height: 500 });
+            await page.goto(origin + '/#/table');
+            const handle=page.locator('#tool-handle');
+            await rail.waitFor({state:'hidden'});
+            const edge = await handle.boundingBox();
+            assert.ok(edge.width>=44 && edge.height>=44);
+            await handle.click();
+            await rail.waitFor();
+            await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+            const before = await rail.boundingBox();
+            const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+            assert.ok(await handle.isHidden());
+            assert.equal(before.x,edge.x);
+            assert.ok(before.height>edge.height && before.width>edge.width);
+            assert.equal(before.y,width<=700 ? 0 : (500-before.height)/2);
+            assert.ok(await tool('帮助').evaluate(el=>el===document.activeElement));
+            await rail.getByRole('button',{name:'收起工具'}).click();
+            await page.locator('#tool-handle:focus').waitFor();
+            assert.deepEqual(await handle.boundingBox(),edge);
+            assert.ok(await rail.isHidden());
+            await handle.click();
+            await rail.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            assert.equal(await page.evaluate(() => scrollY), await page.evaluate(() => Math.max(0, document.scrollingElement.scrollHeight - innerHeight)));
+            assert.deepEqual(await rail.boundingBox(), before);
+            await page.evaluate(() => window.scrollTo(0, 0));
+            const main = page.locator('main');
+            const background = await main.boundingBox();
+            for (const panel of ['帮助', '图鉴', 'AI 管理']) {
+                await tool(panel).click();
+                await dialog.getByRole('heading', { name: panel }).waitFor();
+                assert.deepEqual(await main.boundingBox(), background);
+                await page.reload();
+                await dialog.getByRole('heading', { name: panel }).waitFor();
+                assert.equal(await dialog.evaluate(el => el.matches(':modal')), false);
+                const close = dialog.getByRole('button', { name: '关闭侧栏' });
+                assert.ok(await close.evaluate(el => el === document.activeElement));
+                assert.equal(await tool(panel).getAttribute('aria-expanded'),'true');
+                assert.equal(await tool(panel).getAttribute('aria-controls'),'tool-panel');
+                if (panel === '帮助') {
+                    const questions = page.getByRole('list', { name: '帮助主题' }).getByRole('listitem');
+                    const answers = ['选服注册', '测试联通', 'Esc'];
+                    assert.equal(await questions.count(), answers.length);
+                    for (const [index, row] of (await questions.all()).entries()) {
+                        const button = row.getByRole('button');
+                        const title = await button.innerText();
+                        await row.hover();
+                        assert.notEqual(await row.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+                        await row.click({ position: { x: 3, y: 6 } });
+                        const help = page.getByRole('dialog', { name: title, exact: true });
+                        assert.ok(await help.evaluate(el => el.matches(':modal')));
+                        assert.ok((await help.getByRole('region', { name: '帮助详情' }).innerText()).includes(answers[index]));
+                        await page.keyboard.press('Escape');
+                        await help.waitFor({ state: 'detached' });
+                        assert.ok(await button.evaluate(el => el === document.activeElement));
+                    }
+                }
+                if (panel === 'AI 管理') {
+                    const add = dialog.getByRole('button',{name:'新增 AI',exact:true});
+                    await add.waitFor();
+                    assert.equal(await dialog.getByRole('button',{name:'临时直连'}).count(),0);
+                    await dialog.getByRole('tab',{name:'房间调度'}).click();
+                    await dialog.getByText('请先到「AI 配置」添加 AI。',{exact:true}).waitFor();
+                    await checkTabFrame(dialog.getByRole('tab',{selected:true}));
+                    assert.equal(await dialog.getByRole('tabpanel').getByRole('button').count(),0);
+                    await dialog.getByRole('tab',{name:'AI 配置'}).click();
+                    await add.click();
+                    await dialog.getByLabel('AI 昵称').waitFor();
+                }
+                const box = await dialog.boundingBox();
+                assert.ok(box.x >= before.x + before.width && box.x + box.width <= viewportWidth);
+                assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+                await page.keyboard.press('Escape');
+                await dialog.waitFor({ state: 'detached' });
+                assert.deepEqual(await main.boundingBox(), background);
+                assert.ok(await handle.evaluate(el => el === document.activeElement));
+                await handle.click();
+                assert.ok(page.url().endsWith('#/table'));
+            }
+            await tool('帮助').click();
+            await tool('图鉴').click();
+            await page.locator('.role-card').first().waitFor();
+            const pageY = await page.evaluate(() => scrollY);
+            await page.locator('.panel-body').hover();
+            await page.mouse.wheel(0, 420);
+            await page.waitForFunction(() => document.querySelector('.panel-body').scrollTop > 0);
+            assert.equal(await page.evaluate(() => scrollY), pageY);
+            assert.deepEqual(await rail.boundingBox(), before);
+            await page.getByRole('link', { name: '模板图鉴' }).click();
+            await checkTabFrame(page.locator('.guide-nav [aria-current=page]').filter({hasText:'模板图鉴'}));
+            const entry = page.getByRole('list', { name: '模板图鉴' }).getByRole('listitem').first();
+            await entry.hover();
+            assert.notEqual(await entry.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+            const templateButton = entry.getByRole('button');
+            const templateTitle = await templateButton.innerText();
+            await templateButton.focus();
+            await page.keyboard.press('Enter');
+            const sheet = page.getByRole('dialog', { name: templateTitle, exact: true });
+            await sheet.getByRole('list', { name: '房间规则' }).waitFor();
+            assert.ok(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth));
+            await page.mouse.click(2, 2);
+            await sheet.waitFor({ state: 'detached' });
+            assert.ok(await templateButton.evaluate(el => el === document.activeElement));
+            assert.equal(await page.locator('.panel-body').evaluate(el => el.scrollTop), 0);
+            await mainNav.getByRole('link', { name: '大厅' }).click();
+            await page.getByRole('heading', { name: '狼人杀' }).waitFor();
+            assert.ok(page.url().endsWith('#/lobby?panel=guide&section=templates'));
+            await page.reload();
+            await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
+
+            await page.getByRole('button', { name: '关闭侧栏' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.ok(await handle.evaluate(el => el === document.activeElement));
+            await page.goBack();
+            await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
+            await page.goForward();
+            await dialog.waitFor({ state: 'detached' });
+            await handle.click();
+            await tool('帮助').click();
+            await dialog.getByRole('heading', { name: '帮助' }).waitFor();
+            await tool('帮助').click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.ok(await handle.evaluate(el => el === document.activeElement));
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        });
+        await t.test('role detail keyboard, scrolling and dismissal at ' + width + 'px', async t => {
+            const page = await context.newPage();
+            t.after(() => page.close());
+            const height = width === 1100 ? 330 : 500;
+            await page.setViewportSize({ width, height });
+            await page.goto(origin + '/#/table?panel=guide');
+            const card = page.locator('[data-role="awakened_wolf_king"]');
+            const button = card.getByRole('button', { name: '觉醒狼王' });
+            const detail = page.getByRole('dialog', { name: '觉醒狼王', exact: true });
+            await card.scrollIntoViewIfNeeded();
+            await button.focus();
+            const listTop = () => page.locator('.panel-body').evaluate(el => el.scrollTop);
+            const offset = await listTop();
+            assert.ok(offset > 0);
+            await page.keyboard.press('Enter');
+            await detail.waitFor();
+            const close = detail.getByRole('button', { name: '关闭角色详情' });
+            assert.equal(await close.evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
+            const reading = detail.getByRole('region', { name: '角色详情' });
+            const art = await detail.locator('.role-art').boundingBox();
+            const summary = await detail.locator('.ability').boundingBox();
+            const modal = await detail.boundingBox();
+            const viewport = await reading.boundingBox();
+            const closeBox = await close.boundingBox();
+            assert.equal(modal.width, Math.min(1200, width - 24));
+            assert.ok(closeBox.width >= 44 && closeBox.height >= 44);
+            if (width <= 700) {
+                assert.ok(art.width >= viewport.width - 2 && art.height > 140);
+                assert.ok(art.y + art.height <= summary.y);
+            } else {
+                assert.ok(art.y >= 0 && art.y < modal.y, 'The portrait rises above the panel inside the viewport');
+                assert.ok(Math.abs(art.y + art.height - modal.y - modal.height) < 1);
+                assert.ok(art.width >= modal.width*.48 && art.width <= modal.width*.53);
+                assert.ok(art.x + art.width <= summary.x);
+                // A mask on the scrolling text can clip the absolute stage without changing its bounds.
+                const samples = await readCardDiagonal(detail.locator('.role-art'));
+                assert.ok(samples.filter((value, i) => i % 4 === 0 && value > 180).length > 30,
+                    'The white wolf portrait must be painted beside long skill descriptions');
+            }
+            assert.ok(await close.evaluate(el => el === document.activeElement));
+            const strip = detail.locator('.strip');
+            assert.match(await strip.evaluate(el=>getComputedStyle(el).maskImage), /linear-gradient/);
+            if (width > 700) assert.ok((await strip.boundingBox()).x >= art.x + art.width);
+            await strip.hover();
+            await page.mouse.wheel(0, -600);
+            await page.waitForFunction(() => {
+                const current = document.querySelector('.thumb[aria-current]');
+                return current.getBoundingClientRect().left > current.parentElement.getBoundingClientRect().right;
+            });
+            await page.keyboard.press('Shift+Tab');
+            assert.ok(await detail.locator('.thumb[aria-current=true]').evaluate(el => {
+                const thumb = el.getBoundingClientRect(), viewport = el.parentElement.getBoundingClientRect();
+                return el === document.activeElement && thumb.left >= viewport.left - 1 && thumb.right <= viewport.right + 1;
+            }));
+            await page.keyboard.press('Tab');
+            assert.ok(await close.evaluate(el => el === document.activeElement));
+            await page.keyboard.press('Tab');
+            assert.ok(await reading.evaluate(el => el.scrollHeight > el.clientHeight));
+            await page.keyboard.press('End');
+            await page.waitForFunction(() => {
+                const region = document.activeElement;
+                const play = region.querySelector('.reference-play')?.getBoundingClientRect();
+                const visible = region.getBoundingClientRect();
+                // End scrolls asynchronously. Rounded scroll metrics can match a frame before the text is visible.
+                return region.scrollTop + region.clientHeight >= region.scrollHeight - 1 && play &&
+                    play.top >= visible.top && play.bottom <= visible.bottom + 1;
+            });
+            const scrolledArt = await detail.locator('.role-art').boundingBox();
+            if (width > 700) assert.ok(Math.abs(scrolledArt.y - art.y) < 1);
+            else assert.ok(scrolledArt.y + scrolledArt.height <= viewport.y);
+            assert.deepEqual(await close.boundingBox(), closeBox);
+            await page.keyboard.press('ArrowRight');
+            const gallery = page.locator('dialog.gallery');
+            assert.notEqual(await gallery.getAttribute('aria-label'),'觉醒狼王');
+            assert.equal(await gallery.locator('.folio').evaluate(el => el.scrollTop),0);
+            assert.deepEqual(await gallery.boundingBox(),modal);
+            await gallery.getByRole('button',{name:'上一个角色'}).click();
+            await detail.waitFor();
+            await detail.getByRole('button',{name:'下一个角色'}).click();
+            await page.keyboard.press('ArrowLeft');
+            await detail.getByRole('button',{name:'切换至猎人',exact:true}).click();
+            assert.equal(await gallery.getAttribute('aria-label'),'猎人');
+            await gallery.getByRole('button',{name:'切换至觉醒狼王',exact:true}).click();
+            await detail.waitFor();
+            const box = await detail.boundingBox();
+            assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height);
+            assert.ok(await reading.evaluate(el => el.scrollWidth <= el.clientWidth));
+            await page.keyboard.press('Escape');
+            await detail.waitFor({ state: 'detached' });
+            assert.ok(await button.evaluate(el => el === document.activeElement));
+            assert.equal(await listTop(), offset);
+            assert.ok(page.url().endsWith('#/table?panel=guide'));
+            await page.keyboard.press('Space');
+            await detail.waitFor();
+            // Reactivate the restored opener before the native close event is delivered.
+            await detail.evaluate(async node => {
+                const closed = new Promise(resolve => node.addEventListener('close', resolve, { once: true }));
+                node.close();
+                document.activeElement.click();
+                await closed;
+            });
+            assert.equal(await detail.count(), 1, 'A queued close must not dismiss the reopened card');
+            assert.ok(await close.evaluate(el => el === document.activeElement));
+            await page.mouse.click(2, 2);
+            await detail.waitFor({ state: 'detached' });
+            assert.ok(await button.evaluate(el => el === document.activeElement));
+            // Hit the portrait, outside the role name's text.
+            await card.click({ position: { x: 15, y: 36 } });
+            await detail.waitFor();
+            await close.click();
+            await detail.waitFor({ state: 'detached' });
+            if (width === 1920) {
+                await page.getByRole('button', { name: '平民', exact: true }).click();
+                const villager = page.getByRole('dialog', { name: '平民', exact: true });
+                await villager.getByText('无原生技能', { exact: true }).waitFor();
+                const shortText = villager.getByRole('region', { name: '角色详情' });
+                assert.ok(await shortText.evaluate(el => el.scrollHeight === el.clientHeight));
+                await page.keyboard.press('Escape');
+                await villager.waitFor({ state: 'detached' });
+            }
+            await page.keyboard.press('Escape');
+            await page.locator('#tool-panel').waitFor({ state: 'detached' });
+            assert.ok(await page.locator('#tool-handle').evaluate(el => el === document.activeElement));
+        });
+    }
+
+    await t.test('witch detail paints the same card on first open and reopen', async t => {
+        const guide = await context.newPage();
+        t.after(() => guide.close());
+        await guide.setViewportSize({ width: 1440, height: 900 });
+        await guide.goto(origin + '/#/login?panel=guide');
+        const witch = guide.getByRole('button', { name: '女巫', exact: true });
+        const detail = guide.getByRole('dialog', { name: '女巫', exact: true });
+        await witch.scrollIntoViewIfNeeded();
+        await guide.locator('.role-card[data-role="witch"] img').evaluate(img => img.decode());
+        await witch.click();
+        const art = detail.locator('.role-art');
+        const waitForPortrait = () => guide.waitForFunction(() => {
+            const art = document.querySelector('.catalog-detail .role-art');
+            return art && /\/witch-[\w-]+\.png/.test(getComputedStyle(art).backgroundImage);
+        });
+        await waitForPortrait();
+        const first = await readCardDiagonal(art);
+        for (let i = 0; i < 3; i++) {
+            await detail.getByRole('button', { name: '关闭角色详情' }).click();
+            await detail.waitFor({ state: 'detached' });
+            await witch.click();
+            await waitForPortrait();
+            const next = await readCardDiagonal(art);
+            assert.equal(next.length, first.length);
+            // Allow minor resampling differences. The reported seam shifts a channel by up to 34.
+            assert.ok(next.every((value, index) => Math.abs(value - first[index]) <= 8),
+                'A visible seam appeared along the portrait diagonal');
+        }
+    });
+
+    await t.test('guide overlays preserve page and card positions with and without a page scrollbar', async t => {
+        const visibleBars = await openReleaseBrowser(t, {}, { ignoreDefaultArgs: ['--hide-scrollbars'] });
+        const guide = await visibleBars.context.newPage();
+        const tool = guide.locator('#tool-guide');
+        const card = guide.locator('[data-role="witch"] button');
+        const detail = guide.getByRole('dialog', { name: '女巫', exact: true });
+        const layers = guide.locator('main, .header-inner, #tool-rail, #tool-panel, .panel-body, [data-role="witch"]');
+        const geometry = () => layers.evaluateAll(nodes => nodes.map(el => [el.getBoundingClientRect().toJSON(), el.scrollTop]));
+        for (const [width, height] of [[360, 400], [1100, 1000]]) {
+            await guide.setViewportSize({ width, height });
+            await guide.goto(visibleBars.origin + '/#/table');
+            await guide.getByRole('button', { name: '注册并进入大厅' }).waitFor();
+            // Login now scrolls internally. Give the document its own overflow for the gutter test.
+            await guide.addStyleTag({ content: `
+                html::-webkit-scrollbar { width: 16px; }
+                @media (max-height:400px) {body {min-height:calc(100dvh + 100px);}}
+            ` });
+            await guide.evaluate(() => scrollTo(0, 80));
+            const y = await guide.evaluate(() => scrollY);
+            assert.equal(y > 0, height === 400);
+            assert.equal(await guide.evaluate(() => innerWidth > document.documentElement.clientWidth), y > 0);
+            const pageLayout = await geometry();
+            await guide.locator('#tool-handle').click();
+            await tool.click();
+            await card.scrollIntoViewIfNeeded();
+            // Measure the dock after its opening slide, before opening the detail.
+            await guide.locator('#tool-rail').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+            const panelLayout = await geometry();
+            await card.click();
+            await detail.waitFor();
+            assert.deepEqual(await geometry(), panelLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
+
+            const wheel = guide.evaluate(() => new Promise(resolve => {
+                window.addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(resolve)), { once: true });
+            }));
+            await guide.mouse.move(2, 2);
+            await guide.mouse.wheel(0, 340);
+            await wheel;
+            await guide.keyboard.press('Escape');
+            await detail.waitFor({ state: 'detached' });
+            assert.deepEqual(await geometry(), panelLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
+            assert.ok(await card.evaluate(el => el === document.activeElement));
+            await card.press('Enter');
+            await detail.waitFor();
+            await guide.goBack();
+            await guide.locator('#tool-panel').waitFor({ state: 'detached' });
+            assert.ok(await guide.locator("#tool-handle").evaluate(el => el === document.activeElement));
+            assert.deepEqual(await geometry(), pageLayout);
+            assert.equal(await guide.evaluate(() => scrollY), y);
+        }
+    });
+
+    await t.test('offline guide matches the role dictionary and all built-in decks', async t => {
+        const page = await context.newPage();
+        t.after(() => page.close());
+        await page.goto(origin + '/#/login?panel=guide');
+        const previews = page.locator('.role-card .role-art img');
+        await previews.first().waitFor();
+        await previews.evaluateAll(images => Promise.all(images.map(img => img.decode())));
+        const requested = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
+        assert.ok(requested.every(url => !url.endsWith('.png')), 'Opening the role list must not download full-size PNGs');
+        await page.locator('#role-emblem-sheet symbol').first().waitFor({ state: 'attached' });
+        await page.context().setOffline(true);
+        try {
+            await checkGuide(page);
+            await page.goBack();
+            await page.locator('.role-card').first().waitFor();
+            await page.goForward();
+            await page.getByRole('list', { name: '模板图鉴' }).getByRole('button').first().waitFor();
+        } finally { await page.context().setOffline(false); }
+    });
+});
+
+test('cover, login and table share glass navigation, one responsive version label and matching control palettes', async t => {
+    const {origin, context} = await openReleaseBrowser(t, {viewport:{width:1440,height:930}, reducedMotion:'reduce'});
+    const navOffsets = page => page.locator('.brand, .main-nav').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().left));
+    const paint = el => {
+        const {color, backgroundColor, backgroundImage, boxShadow} = getComputedStyle(el);
+        return {color, backgroundColor, backgroundImage, boxShadow};
+    };
+    const login = await context.newPage();
+    await login.goto(origin);
+    const masthead = await login.locator('.masthead').evaluate(paint);
+    const offsets = await navOffsets(login);
+    assert.equal(offsets[0], 40);
+    await login.setViewportSize({width:2560,height:1080});
+    assert.deepEqual(await navOffsets(login), offsets);
+    assert.equal(masthead.backgroundColor, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(masthead.backgroundImage, 'none');
+    assert.notEqual(await login.locator('.masthead').evaluate(el=>getComputedStyle(el).backdropFilter),'none');
+    const version=login.getByRole('banner').getByText(FRONTEND_VERSION,{exact:true});
+    assert.equal(await login.getByText(FRONTEND_VERSION,{exact:true}).count(),1);
+    const nav=await login.locator('.main-nav').boundingBox();
+    assert.ok((await version.boundingBox()).x >= nav.x+nav.width);
+    await login.getByRole('button', {name:'进入游戏'}).click();
+    await login.getByLabel('昵称').fill('望舒');
+    assert.deepEqual(await navOffsets(login), offsets);
+    assert.deepEqual(await login.locator('.masthead').evaluate(paint), masthead);
+    assert.equal(await login.getByText(FRONTEND_VERSION,{exact:true}).count(),1);
+    const primary = await login.getByRole('button', {name:'注册并进入大厅'}).evaluate(paint);
+    assert.equal(primary.boxShadow,'none');
+    for(const [width,height] of [[900,700],[844,390],[390,844],[320,568]]) {
+        await login.setViewportSize({width,height});
+        assert.equal(await version.isVisible(),width>=900);
+        assert.ok(await login.locator('.masthead').evaluate(el=>
+            el.offsetHeight===parseFloat(getComputedStyle(el).getPropertyValue('--header-height')) &&
+            el.scrollWidth<=el.clientWidth));
+    }
+    await login.close();
+
+    for (const scene of ['waiting', 'night']) {
+        const page = await context.newPage();
+        await page.setViewportSize({width:1920,height:1080});
+        await mirrorRoom(page, origin, {scene});
+        assert.deepEqual(await navOffsets(page), offsets);
+        assert.deepEqual(await page.locator('.masthead').evaluate(paint), masthead);
+        await checkTabFrame(page.locator('.main-nav [aria-current=page]'));
+        assert.ok(await page.getByRole('banner').getByText(FRONTEND_VERSION,{exact:true}).isVisible());
+        if (scene === 'night') await page.locator('[data-target-seat="2"]').click();
+        const action = page.locator(scene === 'night' ? '[data-accept]' : '[data-op="ready"]');
+        assert.deepEqual(await action.evaluate(paint), primary);
+        // The highlights on the two tabs slope in opposite directions.
+        const left = await page.locator('#tool-handle').evaluate(paint);
+        const right = await page.locator('.chat-return').evaluate(paint);
+        assert.equal(left.color, right.color);
+        assert.equal(left.backgroundColor, right.backgroundColor);
+        await page.close();
+    }
+});
+
+test('shared portrait glass and tool overlays leave seats stable during selection',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{viewport:{width:1440,height:930}});
+    for(const options of [{scene:'waiting',count:16,empty:2},{scene:'night'}]){
+        const page=await context.newPage();
+        await mirrorRoom(page,origin,options);
+        const seats=page.locator('.live-board .seat');
+        assert.equal(await seats.count(),options.count ?? 6);
+        const bounds=()=>seats.evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
+        const before=await bounds();
+        assert.equal(await seats.locator('.glimmer').count(),0);
+        assert.ok(await page.locator('[data-outcome]').count()===0);
+        await page.locator('#tool-handle').hover();
+        await page.locator('#tool-rail').waitFor();
+        assert.ok(await page.locator('#tool-handle').isHidden());
+        if(options.empty) await page.mouse.move(700,30);
+        else await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+        await page.locator('#tool-rail').waitFor({state:'hidden'});
+        if(options.empty){
+            assert.equal(await seats.locator('.join').count(),2);
+            assert.equal(await seats.locator('.animal use[href$="#gpt"]').count(),1);
+            await page.locator('.check-start').click();
+            await page.locator('#requirements').waitFor();
+            await page.keyboard.press('Escape');
+        }else{
+            const target=page.locator('[data-target-seat="2"]');
+            await target.click();
+            assert.equal(await target.getAttribute('aria-pressed'),'true');
+            const knowledge=page.locator('.personal-column .table-fold');
+            const hand=await page.locator('.personal-sheet').boundingBox();
+            const backing=await page.locator('.personal-sheet').evaluate(el=>parseFloat(getComputedStyle(el,'::before').height));
+            const action=await page.locator('.turn-slot').boundingBox();
+            assert.equal(hand.y,action.y);
+            assert.equal(backing,action.height);
+            const toggle=await knowledge.locator('summary').boundingBox();
+            const portrait=await page.locator('.personal-art .role-art').evaluate(el=>{
+                const {clipPath,overflow}=getComputedStyle(el);
+                return {clipPath,overflow,fit:getComputedStyle(el.querySelector('img')).objectFit};
+            });
+            assert.deepEqual(portrait,{clipPath:'none',overflow:'visible',fit:'contain'});
+            assert.ok(toggle.y>hand.y+hand.height);
+            await knowledge.locator('summary').click();
+            await knowledge.locator('.fold-body').waitFor();
+            assert.deepEqual(await bounds(),before);
+            await knowledge.locator('summary').click();
+        }
+        assert.deepEqual(await bounds(),before);
+        await page.close();
+    }
+});

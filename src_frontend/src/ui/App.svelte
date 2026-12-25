@@ -1,15 +1,20 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import LanguagePicker from './LanguagePicker.svelte';
+    import { watchLanguage, t, uiError } from '../i18n/ui.ts';
     import { onMount, tick } from 'svelte';
     import mark from '../../assets/mark.svg?no-inline';
     import MirrorScene from './effects/MirrorScene.svelte';
     import Cover from './cover/Cover.svelte';
     import Login from './Login.svelte';
     import Directory from './Lobby.svelte';
-    import { managementText } from './session-errors';
-    import { Overlays, provideOverlays } from './overlays';
+    import { managementKeys, reason } from './session-errors';
+    import Confirmation from './Confirmation.svelte';
+    import { Overlays, provideOverlays, provideConfirm } from './overlays';
     import { HumanSession } from './session.svelte';
     import { FRONTEND_VERSION } from '../data/version';
-    import { storedIdentity } from '../protocol/servers';
+    import { sessionItem, storedIdentity } from '../protocol/servers';
     import Notice from './Notice.svelte';
     import SidePanel from './SidePanel.svelte';
     import Icon from './Icon.svelte';
@@ -17,6 +22,9 @@
     import './app.css';
     import './navigation.css';
 
+    let confirmation:Confirmation;
+    provideConfirm(message=>confirmation.ask(message));
+    onMount(watchLanguage);
     let route = $state(readRoute(location.hash));
     const navigation: View[] = ['lobby', 'table', 'replay'];
     const tools: Panel[] = ['help', 'guide', 'ai'];
@@ -92,7 +100,7 @@
             const previous = route.panel;
             const next = readRoute(location.hash);
             if (session.game.online && session.game.bound !== null && (next.view === 'lobby' || next.view === 'login')) {
-                session.game.issue = new Error('当前仍在房间。如需返回大厅，请在房间管理中选择「离开房间」。');
+                session.game.issue = uiError('stillInARoomChoose');
                 next.view = 'table';
                 history.replaceState(history.state, '', routeHref(next.view, next.panel, next.section));
             }
@@ -105,8 +113,8 @@
             }
         };
         window.addEventListener('hashchange', update);
-        const endpoint = sessionStorage.getItem('lycan:server');
-        if (endpoint && storedIdentity(endpoint) && !sessionStorage.getItem('lycan:paused:' + endpoint)) {
+        const endpoint = sessionItem('lycan:server');
+        if (endpoint && storedIdentity(endpoint) && !sessionItem('lycan:paused:' + endpoint)) {
             entered = true;
             void session.game.login(endpoint);
         }
@@ -123,6 +131,7 @@
     }
 </script>
 
+<Confirmation bind:this={confirmation}/>
 <svelte:window onblur={leaveDock}
     onpointerdown={event=>{cancelPreview();overlays.pointer(event);}}
     onkeydown={event=>{cancelPreview();overlays.key(event);}} />
@@ -144,8 +153,8 @@
 {/if}
 <header class="masthead">
     <div class="header-inner">
-        <a class="brand" href={viewHref(session.game.online ? 'lobby' : 'login')} aria-label={session.game.online ? '狼人杀 大厅' : '狼人杀 登录'}><img src={mark} alt="" width="36" height="36" />狼人杀</a>
-        <nav class="main-nav framed-tabs" aria-label="主导航">
+        <a class="brand" href={viewHref(session.game.online ? 'lobby' : 'login')} aria-label={session.game.online ? t('werewolfLobby') : t('werewolfSignIn')}><img src={mark} alt="" width="36" height="36" /><Caption id="gameTitle"/></a>
+        <nav class="main-nav framed-tabs" aria-label={t('mainNavigation')}>
             {#each navigation as item}
                 <a href={viewHref(item)} aria-current={activeView === item ? 'page' : undefined}>{views[item]}</a>
             {/each}
@@ -155,20 +164,20 @@
 </header>
 <main class={['shell', { 'cover-page': auth, 'at-table': activeView === 'table' }]}>
     <div class="notice-stack">
-        {#if !onCover && session.game.issue}<Notice onclose={()=>session.game.issue=undefined}>{session.notice}</Notice>{/if}
-        {#if session.game.management.state in managementText}{#key session.game.management.state}<Notice>{managementText[session.game.management.state]}</Notice>{/key}{/if}
-        {#if session.game.gap}<Notice>本机录像有缺口</Notice>{/if}
-        {#if session.game.recoveryError}<Notice>历史补取未完成 <button onclick={() => session.game.client?.recover()}>重新补取</button></Notice>{/if}
-        {#if needsRoom}<Notice>请先在大厅创建或加入房间，再进入牌桌。</Notice>{/if}
+        {#if !onCover && session.game.issue}<Notice onclose={()=>session.game.issue=undefined}><Caption value={session.notice} sample={reason(session.game.issue,base)} wrap/></Notice>{/if}
+        {#if managementKeys[session.game.management.state]}{#key session.game.management.state}<Notice><Caption id={managementKeys[session.game.management.state]!} wrap/></Notice>{/key}{/if}
+        {#if session.game.gap}<Notice><Caption id="localRecordingIncomplete" wrap/></Notice>{/if}
+        {#if session.game.recoveryError}<Notice><Caption id="historySyncIncomplete" wrap/><button onclick={() => session.game.client?.recover()}><Caption id="retry"/></button></Notice>{/if}
+        {#if needsRoom}<Notice><Caption id="createOrJoinARoom" wrap/></Notice>{/if}
     </div>
-    {#if session.game.pendingRoom}<p class="loading" role="status">正在恢复房间</p>{/if}
+    {#if session.game.pendingRoom}<p class="loading" role="status">{t('restoringRoom')}</p>{/if}
     {#if route.view === 'replay'}
         {#await import('./Replay.svelte')}
-            <p role="status" class="loading">正在加载复盘…</p>
+            <p role="status" class="loading">{t('loadingReplay')}</p>
         {:then mod}
             <mod.default inRoom={session.game.bound !== null} backHref={viewHref(session.game.bound !== null ? 'table' : 'lobby')} />
         {:catch}
-            <p class="game-notice" role="alert">复盘页面加载失败，请刷新重试。</p>
+            <p class="game-notice" role="alert">{t('replayFailedToLoadRefresh')}</p>
         {/await}
     {:else if !session.game.online}
         <Cover active={onCover} enter={() => showLogin(true)}/>
@@ -178,37 +187,38 @@
     {:else if session.game.bound !== null}
         {#if session.game.pair}
             {#await import('./GameTable.svelte')}
-                <p role="status" class="loading">正在加载牌桌…</p>
+                <p role="status" class="loading">{t('loadingTable')}</p>
             {:then mod}
                 {#key session.game.endpoint + '/' + session.game.bound}<mod.default {session} pair={session.game.pair} />{/key}
             {:catch}
-                <p class="game-notice" role="alert">牌桌加载失败，请刷新重试。</p>
+                <p class="game-notice" role="alert">{t('tableFailedToLoadRefresh')}</p>
             {/await}
-        {:else}<p class="loading" role="status">已进入房间 {session.game.bound}，正在接收座位信息。</p>{/if}
+        {:else}<p class="loading" role="status">{t('joinedRoomLoadingSeats', {room:session.game.bound})}</p>{/if}
     {:else}<Directory {session}/>{/if}
 </main>
 <div role="group" bind:this={dock} class={['room-dock', { 'in-room': roomTools }]} onpointerleave={leaveDock}>
-    <button class="edge-tab" id="tool-handle" aria-label="侧栏工具" aria-controls="tool-rail" aria-expanded={toolsVisible}
+    <button class="edge-tab" id="tool-handle" aria-label={t('sidebarTools')} aria-controls="tool-rail" aria-expanded={toolsVisible}
         hidden={toolsVisible} onpointermove={preview} onclick={openTools}>
         <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor">
             <path d="M14 1 26 13 14 27 2 13Z M2 13 14 9 26 13 14 18Z M14 1V9M14 18V27"/>
             <path fill="currentColor" d="M14 11 20 13 14 16 8 13Z"/>
-        </svg>
-        工具
-    </button>
-<nav id="tool-rail" class="tool-rail" aria-label="侧栏工具" hidden={!toolsVisible}
+        </svg>{t('tools')}</button>
+<div class="tool-stack" hidden={!toolsVisible} role="group" onfocusin={()=>{pinned=true;}}>
+<nav id="tool-rail" class="tool-rail" aria-label={t('sidebarTools')} hidden={!toolsVisible}
     onfocusin={()=>{pinned=true;}}>
-    <button class="tool-fold" aria-label="收起工具" aria-controls="tool-rail" onclick={()=>collapse()}>
-        <Icon name="back"/><span>收起</span>
+    <button class="tool-fold" aria-label={t('hideTools')} aria-controls="tool-rail" onclick={()=>collapse()}>
+        <Icon name="back"/><span><Caption id="hide"/></span>
     </button>
     {#each tools as panel}
         <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}
             aria-controls={route.panel === panel ? 'tool-panel' : undefined}>
-            <Icon name={panel} /><span>{panels[panel]}</span>
+            <Icon name={panel} /><span><Caption value={panels[panel]} sample={panel === 'ai' ? base('ai') : base('help')}/></span>
         </a>
     {/each}
 </nav>
+    {#if toolsVisible}<div class="language-slot"><LanguagePicker /></div>{/if}
+</div>
 {#if route.panel}
     {#key route.panel}
         <SidePanel session={session.game} panel={route.panel} view={route.view} section={route.section} close={closePanel} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { t } from '../i18n/ui.ts';
     import { flushSync } from 'svelte';
     import type { DeckLock } from './deck-lock.svelte';
     import { orderedDeck, roles, type RoleId } from './catalog.ts';
@@ -32,18 +33,18 @@
         <path d="M12 15.5v2"/>
     </svg>
 {/snippet}
-<ul class="deck-cards" aria-label="角色牌">
+<ul class="deck-cards" aria-label={t('roleCards')}>
     {#each orderedDeck(deck) as [role, count] (role)}
         {#each {length:count} as _, copy}
             {const locked = $derived(isLocked(role, copy))}
             <li>
-                <button type="button" class="deck-card" aria-label={roleName(role) + ' 第' + (copy + 1) + '张'}
+                <button type="button" class="deck-card" aria-label={t('card', {role:roleName(role), number:copy + 1})}
                     aria-haspopup="dialog" aria-describedby={locked ? lockId : undefined}
                     onclick={event => open(role, copy, event.currentTarget)}>
                     <span class="card-face">
                         {#if Object.hasOwn(roles, role)}<RoleCardArt role={role as RoleId} emblemFallback/>
                         {:else}<img class="card-back" src={cardBack} alt=""/>{/if}
-                        {#if locked}<span class="card-lock" id={lockId} role="img" aria-label="已锁定">{@render lockIcon(true)}</span>{/if}
+                        {#if locked}<span class="card-lock" id={lockId} role="img" aria-label={t('locked')}>{@render lockIcon(true)}</span>{/if}
                     </span>
                     <span class="card-name">{roleName(role)}</span>
                 </button>
@@ -56,17 +57,17 @@
     {#if Object.hasOwn(roles,role)}
         <CharacterGallery bind:this={detail} start={role as RoleId} onclose={()=>viewing=undefined}>
             {#snippet card()}
-                <small>配牌　{roleName(role)} · 第 {copy + 1} 张</small>
+                <small>{t('deck', {role:roleName(role), number:copy + 1})}</small>
                 {#if lock && copy < deck[role]}
                     {const locked = $derived(isLocked(role, copy))}
-                    <button class="lock-toggle" type="button" aria-label="锁定这张牌" aria-pressed={locked}
-                        onclick={() => lock?.toggle(role, copy)}>{@render lockIcon(locked)}{locked ? '解除锁定' : '锁定这张牌'}</button>
+                    <button class="lock-toggle" type="button" aria-label={t('lockCard')} aria-pressed={locked}
+                        onclick={() => lock?.toggle(role, copy)}>{@render lockIcon(locked)}{locked ? t('unlock') : t('lockCard')}</button>
                 {/if}
             {/snippet}
         </CharacterGallery>
     {:else}
         <DetailDialog bind:this={detail} kind="role" title={roleName(role)} onclose={() => viewing = undefined}>
-            <p>暂无该角色的图鉴资料。</p>
+            <p>{t('noGuideForThisRole')}</p>
         </DetailDialog>
     {/if}
 {/if}

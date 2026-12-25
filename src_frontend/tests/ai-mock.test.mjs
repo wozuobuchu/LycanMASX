@@ -235,7 +235,7 @@ test('seat decisions use one provider-bound call and preserve ordered tool calls
             assert.equal(headers.get('authorization'), 'Bearer fake-' + provider);
             assert.equal(body.model, model);
             const prompt = JSON.stringify(body);
-            assert.match(prompt,/该频道玩家说的中文原话/);
+            assert.match(prompt,/该频道玩家说的简体中文原话/);
             assert.match(prompt,/每次发言最多五句话/);
             assert.match(prompt,/不要向玩家报编号或在发言末尾附上括号私记/);
             if (provider === 'openai') {
@@ -436,7 +436,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
 test('two empty AI tab labels still select separate panels with mouse and keyboard',async t=>{
     const {origin,context}=await openReleaseBrowser(t);
     const page=await context.newPage();
-    await page.route('**/assets/AiManager-*.js',async route=>{
+    await page.route('**/assets/index-*.js',async route=>{
         const response=await route.fetch();
         const body=(await response.text()).replaceAll('房间调度','').replaceAll('AI 配置','');
         await route.fulfill({response,body});

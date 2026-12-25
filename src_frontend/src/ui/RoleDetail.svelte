@@ -1,25 +1,29 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base } from '../i18n/index.ts';
+    import { roles as baseRoles, skills as baseSkills } from '../data/catalog.ts';
+    import { t } from '../i18n/ui.ts';
     import { roles, type RoleId, skills } from './catalog.ts';
     let { role }: { role: RoleId } = $props();
 </script>
 
 <div class="gallery">
     <div class="role-copy">
-        <small title="初始阵营">{roles[role].faction}阵营</small>
-        <p class="ability">{roles[role].summary}</p>
-        <h3>原生技能</h3>
+        <small title={t('initialFaction')}><Caption value={t('side',{faction:roles[role].faction})} sample={base('side',{faction:baseRoles[role].faction})}/></small>
+        <p class="ability"><Caption wrap value={roles[role].summary} sample={baseRoles[role].summary}/></p>
+        <h3>{t('nativeSkills')}</h3>
         {#if roles[role].nativeSkills.length}
             <dl class="skill-list">
                 {#each roles[role].nativeSkills as id (id)}
                     {const skill = $derived(skills[id])}
-                    <div><dt>{skill.name} <small>{skill.trigger}</small></dt><dd>{skill.effect}</dd></div>
+                    <div><dt><Caption value={skill.name} sample={baseSkills[id].name}/> <small><Caption value={skill.trigger} sample={baseSkills[id].trigger}/></small></dt><dd><Caption wrap value={skill.effect} sample={baseSkills[id].effect}/></dd></div>
                 {/each}
             </dl>
         {:else}
-            <p class="subtle">无原生技能</p>
+            <p class="subtle">{t('none')}</p>
         {/if}
-        <h3>参考玩法</h3>
-        <p class="reference-play">{roles[role].play}</p>
+        <h3>{t('tips')}</h3>
+        <p class="reference-play"><Caption wrap value={roles[role].play} sample={baseRoles[role].play}/></p>
     </div>
 </div>
 

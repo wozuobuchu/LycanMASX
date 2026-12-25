@@ -93,9 +93,8 @@ test('every room configuration seats and readies its players using the release U
     await host.reload();
     await button(host,'开始发牌').click();
     await host.locator('[data-running="true"]').waitFor();
-    host.once('dialog', dialog=>dialog.accept());
     await button(host,'房间管理').click();
-    await button(host,'离开房间').click();
+    await button(host,'离开房间').click(); await host.locator('[data-confirm]').click();
     await host.getByRole('heading',{name:'游戏大厅'}).waitFor();
     await pages[1].waitForFunction(() => !document.querySelector('.page-heading')?.textContent.includes('房主 观战房主'));
 });

@@ -1,3 +1,5 @@
+import { ProfileLock } from './profile-lock.ts';
+import { translator } from '../i18n/index.ts';
 import { untrack } from 'svelte';
 import { GameSession } from '../session/game-session.svelte';
 import { actionKey, sameStep } from '../protocol/actions.ts';
@@ -40,7 +42,17 @@ type RecordingOptions = {
 
 export class HostedSeat {
     readonly session: GameSession;
-    profile: Profile;
+    private currentProfile: Profile;
+    private version = new ProfileLock();
+    private get text() { return this.version.active && this.memory.key ? this.memory.text : translator(this.profile.language); }
+    get profile() { return this.currentProfile; }
+    get locked() { return !!this.session.pair?.room.running || (!this.session.pair && this.version.active); }
+    get repairable() { return !this.profile.recoveryOnly && this.blocked === 'model' && !this.locked && !!this.session.pair && this.session.online; }
+    replaceProfile(previous:Profile, next:Profile) {
+        if (!this.repairable || previous !== this.currentProfile || previous.id !== next.id) return false;
+        this.currentProfile = next;
+        return true;
+    }
     blocked = $state<'room'|'model'|null>(null);
     busy = $state(false);
     activity = $state.raw<SeatActivity>({phase:'idle'});
@@ -57,7 +69,7 @@ export class HostedSeat {
     private disposeEffect: () => void;
 
     constructor(profile: Profile, onLeft: (issue?:Error) => void) {
-        this.profile = $state.raw(profile);
+        this.currentProfile = $state.raw(profile);
         try {
             const detail = sessionStorage.getItem('lycan:model-error:'+profile.id);
             if (detail !== null) this.modelError = {detail}; // Key presence disables the model, even for an empty message.
@@ -66,6 +78,7 @@ export class HostedSeat {
         this.session = new GameSession({
             // Receive every paired snapshot synchronously. A single reactive flush can span multiple changes.
             snapshot:(pair,_,changedScope) => {
+                this.version.observe(pair,this.session.endpoint,this.session.client?.credentials?.recordingKey,this.profile);
                 if (changedScope) this.evidenceFrames = [];
                 appendEvidence(this.evidenceFrames,snapshotEvidence(pair));
             },
@@ -75,6 +88,11 @@ export class HostedSeat {
             let entered = false;
             $effect(() => {
                 const s = this.session;
+                const restore=profile.recoveryOnly;
+                if (restore && s.pair && (!s.pair.room.running || s.pair.room.game_id!==restore.game || s.bound!==restore.room)) {
+                    untrack(()=>onLeft());
+                    return;
+                }
                 if (s.bound !== null || s.management.joining) entered = true;
                 // A temporary disconnect also clears bound. Wait for the lobby or definitive loss of the identity.
                 else if (entered && !this.busy && !s.pendingRoom && (s.online || s.identityExpired))
@@ -94,29 +112,37 @@ export class HostedSeat {
         await this.manage(async () => {
             const profile = this.profile;
             const s = this.session;
-            if ((s.online || s.management.joining) && s.endpoint !== endpoint) throw new Error('请先退出原服务器的房间');
+            if ((s.online || s.management.joining) && s.endpoint !== endpoint) throw new Error(this.text('leaveThePreviousServerRoom'));
             // A manual retry after the reconnect budget runs out can only verify the outstanding join.
             if (s.management.joining) {
                 await s.login(endpoint,undefined,true);
-                if (!s.online) throw s.issue ?? new Error('登录失败');
+                if (!s.online) throw s.issue ?? new Error(this.text('loginFailed'));
                 if (s.bound !== null && s.bound !== this.targetRoom) this.blockWrongRoom();
                 return;
             }
             this.targetRoom = room;
             if (!s.online) {
                 const existing = storedIdentity(endpoint, profile.id);
+                const restore=profile.recoveryOnly;
+                if (restore) {
+                    if (!existing || existing.recordingKey!==restore.identity || room!==restore.room) throw new Error(this.text('missingProfile'));
+                    await s.login(endpoint,undefined);
+                    if (!s.online || s.bound!==room || !s.pair?.room.running || s.pair.room.game_id!==restore.game)
+                        throw new Error(this.text('missingProfile'));
+                    return;
+                }
                 const register = {display_name:profile.nickname,bot:true,
                     avatar:providers[profile.provider].avatar};
                 await s.login(endpoint, existing ? undefined : register);
                 if (s.online && s.bound === null && existing && s.displayName !== profile.nickname) {
-                    if (!await s.op('logout')) throw s.issue ?? new Error('旧身份注销结果未确认');
+                    if (!await s.op('logout')) throw s.issue ?? new Error(this.text('oldAccountRemovalUnconfirmed'));
                     await s.login(endpoint,register);
                 }
-                if (!s.online) throw s.issue ?? new Error('登录失败');
+                if (!s.online) throw s.issue ?? new Error(this.text('loginFailed'));
             }
             if (s.bound !== null && s.bound !== room) {
                 this.blockWrongRoom();
-                throw new Error('已恢复到其他房间，请先退出');
+                throw new Error(this.text('reconnectedElsewhereLeaveFirst'));
             }
             if (s.bound === null) {
                 // New rooms may take a directory publication cycle to appear. Only retry reads.
@@ -124,15 +150,15 @@ export class HostedSeat {
                     await new Promise(resolve=>setTimeout(resolve,200));
                     await s.directory();
                 }
-                if (!current()) throw new Error('已离开原房间');
+                if (!current()) throw new Error(this.text('leftPreviousRoom'));
                 await s.join(room,current);
             }
-            if (s.bound !== room) throw s.issue ?? new Error('入房结果未确认');
+            if (s.bound !== room) throw s.issue ?? new Error(this.text('roomEntryUnconfirmed'));
             this.activity = {phase:'joined'};
         });
     }
     async manage(work: () => Promise<void>) {
-        if (this.busy) throw new Error('此席位正在处理上一项操作');
+        if (this.busy) throw new Error(this.text('seatStillBusy'));
         this.busy = true;
         try { await work(); } finally { this.busy = false; }
     }
@@ -199,14 +225,14 @@ export class HostedSeat {
         const onError = () => { if (this.memory === memory) this.session.gap = true; };
         const key: [number,string] = batch?.decisionKey ?? [Date.now(),localId()];
         // Local writes and server receipts can finish in either order. Both revise this same entry.
-        const persist = () => { void archive?.decision(game,stream,recordedEntry(entry),key).catch(onError); };
+        const persist = () => { void archive?.decision(game,stream,recordedEntry({language:memory.language,...entry}),key).catch(onError); };
         persist();
         const correct = async (late:StepCorrection) => {
             const receipt = await late.receipt;
             if (!receipt) return;
             const sameWindow = this.memory === memory && this.window.id === entry.window;
             const prior = memory.feedback ?? {window:this.window.id};
-            const result = correctDecision(entry,prior,late.step,receipt,automaticLabel);
+            const result = correctDecision(entry,prior,late.step,receipt,automaticLabel,memory.text);
             if (!result) return;
             const {decision,feedback,resolved,steps} = result;
             entry = decision;
@@ -241,7 +267,7 @@ export class HostedSeat {
             // The step order is fixed. Keep any game receipt corrected while the notebook was busy.
             const steps = batch.completed.map((step,i) => step.state === 'note_pending' ? written[i] : step);
             const failures = afterRound(batch.priorFailures ?? 0,roundOutcome(steps));
-            entry = {...entry,steps,outcome:batchOutcome(steps),failures};
+            entry = {...entry,steps,outcome:batchOutcome(steps,memory.text),failures};
             persist();
             this.settleNotes(batch,steps,memory);
         });
@@ -277,11 +303,11 @@ export class HostedSeat {
             if (retry === undefined || retry <= now) return true;
             next = Math.min(next,retry);
             return false;
-        }));
+        }), this.memory.language);
         if (!move && next < (s.deadline ?? 0)) this.waitTimer = setTimeout(() => this.update(s.pair),Math.ceil(next-now));
         if (!move && this.window.skipStatus) { this.activity = this.window.skipStatus; return; }
         if (!move) {
-            const detail = menu.length ? '本席保持沉默' : '本席无待办';
+            const detail = menu.length ? this.text('stayingSilent') : this.text('noPendingTasks');
             this.recordAutomatic(pair,reason,detail,[]);
             return;
         }
@@ -332,6 +358,8 @@ export class HostedSeat {
             if (!this.runner?.executing) this.cancel();
             return;
         }
+        const recovery=this.profile.recoveryOnly;
+        if (recovery && (pair.room.room_id!==recovery.room || pair.room.game_id!==recovery.game)) return;
         // Reconcile the in-flight command before dispatching another batch for this seat.
         if (this.runner?.executing) {
             if (!historyPending) {
@@ -353,7 +381,7 @@ export class HostedSeat {
             this.scope = scope;
             const saved = readCheckpoint(key);
             const newMemory = key !== this.memory.key;
-            if (newMemory) this.memory = restoreMemory(key,saved,readFeedback(key));
+            if (newMemory) this.memory = restoreMemory(key,saved,readFeedback(key),this.version.language ?? this.profile.language);
             const memory = this.memory;
             const archive = s.client.recordings;
             this.window = restoreWindow(window,saved,memory.notebook.pending);
@@ -361,7 +389,7 @@ export class HostedSeat {
             if (newMemory) for (const batch of memory.notebook.pending) {
                 const work = memory.notebook.begin(batch,archive,game,stream).finish(batch.completed);
                 this.recordDecision(archive,memory,pair,{kind:'restored',window:batch.window,version:batch.evidence?.version,
-                    seat:pair.self.current_game.seat,steps:batch.completed,outcome:batchOutcome(batch.completed),
+                    seat:pair.self.current_game.seat,steps:batch.completed,outcome:batchOutcome(batch.completed,memory.text),
                     priorFailures:batch.priorFailures,failures:afterRound(batch.priorFailures ?? 0,roundOutcome(batch.completed))},
                     {batch,notes:work});
             }
@@ -405,16 +433,17 @@ export class HostedSeat {
             this.memory.listening = listening;
             this.saveBudget();
         }
-        const restored = recoverProgress(this.window,s.queue?.takeRestoredWrite(pair));
+        const restored = recoverProgress(this.window,s.queue?.takeRestoredWrite(pair),memory.text);
         if (s.queue?.takeReopenedAction(pair)) replace();
         const permit = requestBudget();
         if (!restored && this.window.expired) return;
         const limit = exhausted(permit);
-        if (!restored && (this.blocked === 'model' || this.window.finishAfterNotes || limit)) {
+        const wrongVersion = !this.version.matches(this.profile);
+        if (!restored && (wrongVersion || this.blocked === 'model' || this.window.finishAfterNotes || limit)) {
             clearTimeout(this.waitTimer);
-            const reason = this.blocked === 'model' ? '模型停用（'+this.modelError?.detail+'）' :
-                this.window.finishAfterNotes ? '最后 10 秒仅收到笔记' :
-                limit === 'failures' ? '连续失败 '+permit.failures+' 轮' : '已用完本窗 '+MAX_WINDOW_REQUESTS+' 次调用';
+            const reason = wrongVersion ? this.text('missingProfile') : this.blocked === 'model' ? this.text('modelDisabled', {reason:this.modelError?.detail}) :
+                this.window.finishAfterNotes ? this.text('onlyNotesInTheFinal') :
+                limit === 'failures' ? this.text('consecutiveFailures', {count:permit.failures}) : this.text('allCallsUsed', {count:MAX_WINDOW_REQUESTS});
             if (performance.now() < s.deadline) void this.skipRemaining(pair,reason);
             return;
         }
@@ -423,7 +452,7 @@ export class HostedSeat {
         let menu = available.filter(a => this.window.allows(toolName(a)));
         if (!restored && menu.every(isPrivateChat) && available.some(a => a.action !== 'game_chat')) {
             if (performance.now() < s.deadline)
-                this.skipRemaining(pair,'本窗可用行动已用完两批',available.filter(a => a.action !== 'game_chat'));
+                this.skipRemaining(pair,this.text('twoActionBatchesUsed'),available.filter(a => a.action !== 'game_chat'));
             return;
         }
         if (!restored && !menu.length) {
@@ -436,7 +465,7 @@ export class HostedSeat {
             // At the hard cap a private message alone cannot leave another fetch for the ballot or invitation.
             if (!passive && this.window.attempts === MAX_WINDOW_REQUESTS - 1) menu = menu.filter(a => !isPrivateChat(a));
             if (onlyFinishingActions(menu)) {
-                if (performance.now() < s.deadline) this.skipRemaining(pair,'本窗只剩结束行动',menu);
+                if (performance.now() < s.deadline) this.skipRemaining(pair,this.text('onlyHandoffLeft'),menu);
                 return;
             }
             if (!budget()) return;
@@ -465,7 +494,7 @@ export class HostedSeat {
             dispatchReserve,count:delta => { this.calls += delta; }}).catch(() => {
             if (!runner.controller.signal.aborted) {
                 this.window.pendingBatch = undefined;
-                const detail = '无法处理本席决策';
+                const detail = this.text('cannotProcessDecision');
                 this.activity = {phase:'result',detail};
                 this.setFeedback(memory,{window,requestFailed:true,detail});
                 if (runner.currentTurn()) { this.window.history.rounds.set(localId(),'failed'); this.saveBudget(); }
@@ -496,7 +525,7 @@ export class HostedSeat {
                     this.activity = {phase:'result',detail};
                     this.setFeedback(memory,{window,requestFailed:true,detail});
                 }
-                void record(input === null ? detail : '已过期',input !== null); return;
+                void record(input === null ? detail : this.text('expired'),input !== null); return;
             }
             this.setFeedback(memory,{window,requestFailed:true,detail:result.detail});
             this.activity = {phase:'result',detail:result.detail};
@@ -514,7 +543,7 @@ export class HostedSeat {
         if (decision) this.configurationFailures = 0;
         const batch = restored?.batch ?? decision?.batch;
         if (!batch) {
-            if (decision) this.recordDecision(archive,memory,pair,{...decision.entry,outcome:'行动选项变化，重新评估'});
+            if (decision) this.recordDecision(archive,memory,pair,{...decision.entry,outcome:this.text('optionsChangedReassessing')});
             return;
         }
         const executed = await runner.execute(batch,restored,!!decision?.replaced);
@@ -524,7 +553,7 @@ export class HostedSeat {
         const liveWindow = s.pair?.room.window_id ?? window;
         const same = origin === liveWindow;
         if (origin === this.window.id && steps.some(windowExpired)) this.window.expired = true;
-        const outcome = batchOutcome(steps);
+        const outcome = batchOutcome(steps,this.text);
         if (batch.automatic) {
             const {reason,label} = batch.automatic;
             if (same && steps.some(step => step.state === 'failed') && menu[0]) this.window.autoRetryAt.set(JSON.stringify(menu[0]),performance.now()+1000);

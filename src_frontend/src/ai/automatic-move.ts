@@ -1,29 +1,32 @@
+import { translator, Language } from '../i18n/index.ts';
 import type { Pair, Action, Fields } from '../protocol/messages.ts';
-import { skills, randomTargetSkills, type SkillId } from '../data/catalog.ts';
+import { catalogFor, randomTargetSkills, type SkillId } from '../data/catalog.ts';
 import { moveArgs } from './action-adapter.ts';
 
 /** Choose one remaining server action when this seat must finish without another inference. */
-export function automaticMove(pair: Pair, menu: Action[]) {
+export function automaticMove(pair: Pair, menu: Action[], language:Language = Language.Simplified) {
+    const t = translator(language);
+    const {skills} = catalogFor(language);
     const phase = pair.room.current_game!.phase;
     for (const action of menu) {
         let input: Fields;
         let label: string;
         switch (action.action) {
-            case 'end_speech': input = {}; label = '直接交棒'; break;
-            case 'pass': input = {}; label = '放弃剩余技能'; break;
-            case 'vote': input = {target:null}; label = '弃权'; break;
+            case 'end_speech': input = {}; label = t('endSpeech'); break;
+            case 'pass': input = {}; label = t('passRemainingSkills'); break;
+            case 'vote': input = {target:null}; label = t('abstain'); break;
             case 'sheriff_candidacy':
                 if (phase !== 'sheriff_signup') continue;
-                input = {standing:false}; label = '不竞选'; break;
+                input = {standing:false}; label = t('declineCandidacy'); break;
             case 'decision':
                 input = {choice:phase === 'speech_order' ? 'clockwise' : 'reject',targets:[]};
-                label = phase === 'speech_order' ? '选择顺时针' : '拒绝决策 '+action.decision_id; break;
+                label = phase === 'speech_order' ? t('clockwise') : t('rejectDecision', {id:action.decision_id}); break;
             case 'use_skill': {
                 if (phase !== 'night_actions' || !action.skill || !randomTargetSkills.has(action.skill)) continue;
                 const candidates = action.candidates?.filter(seat => seat !== null);
                 if (!candidates?.length) continue;
                 const target = candidates[Math.floor(Math.random()*candidates.length)];
-                input = {targets:[target]}; label = skills[action.skill as SkillId].name+'选择 '+target+' 号'; break;
+                input = {targets:[target]}; label = t('automaticTarget', {skill:skills[action.skill as SkillId].name, seat:target}); break;
             }
             default: continue;
         }

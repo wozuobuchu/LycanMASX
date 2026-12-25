@@ -17,6 +17,20 @@ export class ChatViewport {
         box.scrollTop = box.scrollHeight;
     }
 
+    // Keep the first visible event at the same offset when judge/system labels change.
+    async keepLine(box:HTMLElement) {
+        const top=box.getBoundingClientRect().top;
+        const line=[...box.children].find(el=>el.getBoundingClientRect().bottom>top);
+        const offset=line?.getBoundingClientRect().top;
+        await tick();
+        if (!box.clientHeight) return;
+        if (this.atBottom) this.bottom(box);
+        else if (line?.isConnected && offset!==undefined) {
+            box.scrollTop+=line.getBoundingClientRect().top-offset;
+            this.remember(box);
+        }
+    }
+
     observe(box:HTMLElement) {
         // The composer can grow without changing the messages.
         const observer = new ResizeObserver(() => {

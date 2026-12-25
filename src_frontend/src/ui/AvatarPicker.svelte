@@ -1,4 +1,9 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { dictionaries, Language } from '../i18n/index.ts';
+    const {avatarNames} = dictionaries[Language.Simplified];
+    import { t } from '../i18n/ui.ts';
     import { flushSync } from 'svelte';
     import { avatarsById, modelAvatars, publicAvatars, type AvatarSymbol } from '../data/avatars';
     import { avatarHref } from '../data/game-art';
@@ -36,32 +41,31 @@
 
 {#snippet option(portrait: {id: number; key: AvatarSymbol; name: string})}
     <button type="button" class="option" aria-pressed={avatar === portrait.id} onclick={() => choose(portrait.id)}>
-        {@render thumbnail(portrait.key)}{portrait.name}
+        {@render thumbnail(portrait.key)}<Caption value={portrait.name} sample={avatarNames[portrait.id] ?? portrait.name}/>
     </button>
 {/snippet}
 
 <button type="button" class="avatar-trigger" aria-haspopup="dialog" onclick={openPicker}>
     {@render thumbnail(selected?.key)}
-    <span class="current"><span>头像</span><strong>{selected?.name ?? '自动'}</strong></span>
-    <span class="change">选择头像 <Icon name="forward"/></span>
+    <span class="current"><span><Caption id="avatar"/></span><strong><Caption value={selected?.name ?? t('auto')} sample={selected ? avatarNames[selected.id] ?? selected.name : base('auto')}/></strong></span>
+    <span class="change"><Caption id="chooseAvatar"/><Icon name="forward"/></span>
 </button>
 
 {#if showing}
     <dialog class="avatar-dialog" closedby="any" aria-labelledby={titleId} bind:this={dialog}
         onclose={event => { if (!event.currentTarget.open) showing = false; }}>
-        <header><h2 id={titleId}>选择头像</h2>
-            <button type="button" class="close" aria-label="关闭头像选择" onclick={() => dialog?.close()}><Icon name="close"/></button>
+        <header><h2 id={titleId}><Caption id="chooseAvatar"/></h2>
+            <button type="button" class="close" aria-label={t('closeAvatarPicker')} onclick={() => dialog?.close()}><Icon name="close"/></button>
         </header>
         <div class="catalog">
             <div class="options">
                 <button type="button" class="option auto-option" aria-pressed={avatar === undefined} onclick={() => choose(undefined)}>
-                    {@render thumbnail(undefined)}自动
-                </button>
+                    {@render thumbnail(undefined)}{t('auto')}</button>
                 {#each publicAvatars as portrait (portrait.id)}{@render option(portrait)}{/each}
             </div>
             {#if bot}
-                <section class="model-gallery" aria-label="AI 预留头像">
-                    <h3>AI 预留头像</h3>
+                <section class="model-gallery" aria-label={t('aiAvatars')}>
+                    <h3>{t('aiAvatars')}</h3>
                     <div class="options">
                         {#each modelAvatars as portrait (portrait.id)}{@render option(portrait)}{/each}
                     </div>
@@ -103,6 +107,7 @@
     .model-gallery { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
     .model-gallery h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
     .option { color:var(--ink); background:var(--control); clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); position: relative; display: grid; place-items: center; gap: 3px; padding: 6px 4px 4px; border-color: var(--line); font-size: 14px; }
+    .option :global(.caption-frame) {width:100%;}
     .option:focus-visible {outline-offset:-3px;}
     .auto-option { grid-column: 1 / -1; display: flex; gap: 10px; padding: 8px; }
     .auto-option > svg { width: 32px; height: 32px; }

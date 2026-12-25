@@ -6,7 +6,7 @@ export const tablePresets = Object.keys(catalog.presets);
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
 // Compare paint-time geometry too: a transient scrollbar can disappear before the click resolves.
-export async function sampleCourt(page, selector, action) {
+export async function sampleCourt(page, selector, action, tolerance=1) {
     await page.evaluate(selector => {
         const frames=[];
         const sample=()=>{
@@ -26,7 +26,7 @@ export async function sampleCourt(page, selector, action) {
     assert.ok(frames.length>1);
     for(const frame of frames) {
         assert.equal(frame.length,frames[0].length);
-        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=1,
+        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=tolerance,
             'layout moved: '+selector+' coordinate '+i+' '+frames[0][i]+' -> '+value));
     }
 }

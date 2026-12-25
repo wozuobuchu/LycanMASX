@@ -1,3 +1,4 @@
+import { defaultText, type Translate } from '../i18n/index.ts';
 import type { ToolCall } from './providers.ts';
 import { isId, type Action, type Fields } from '../protocol/messages.ts';
 import type { ProtocolCheck } from '../protocol/actions.ts';
@@ -26,11 +27,11 @@ export function batchExpired(steps:BatchStep[]) {
     return main.length > 0 && main.every(step => step.state === 'expired');
 }
 
-export function batchOutcome(steps:BatchStep[]) {
+export function batchOutcome(steps:BatchStep[], t = defaultText) {
     const main = mainSteps(steps);
-    if (main.length && main.every(step => step.state === 'expired')) return '已过期';
+    if (main.length && main.every(step => step.state === 'expired')) return t('expired');
     return (main.find(stopsBatch) ?? main.find(step => step.state === 'failed') ??
-        main.slice().reverse().find(step => step.state === 'success') ?? main.at(-1))?.detail ?? '待机';
+        main.slice().reverse().find(step => step.state === 'success') ?? main.at(-1))?.detail ?? t('idle');
 }
 
 /** An authoritative rejection can retire the window before the next paired board arrives. */
@@ -47,8 +48,8 @@ export type PendingBatch = {
     automatic?:{reason:string; label:string};
 };
 
-function skippedStep(call: ToolCall, reason: string): BatchStep {
-    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.invalid ? reason+'。'+(call.error ?? '工具参数无效') : reason};
+function skippedStep(call: ToolCall, reason: string, t:Translate): BatchStep {
+    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.invalid ? reason+'。'+(call.error ?? t('invalidToolArguments')) : reason};
 }
 
 function orderCalls(calls:ToolCall[]) {
@@ -60,27 +61,28 @@ export function startBatch(window:string, calls:ToolCall[], offered:Action[], ev
 }
 
 type Permissions = {live:Action[]; signup?:{standing?:unknown}; passCompleted:boolean};
-type BatchContext = {window:string | null; replayPending?:boolean; closed?:boolean; permissions:Permissions};
+type BatchContext = {text?:Translate; window:string | null; replayPending?:boolean; closed?:boolean; permissions:Permissions};
 type Advance = {progress:PendingBatch} & ({effect:'done'} | {effect:'wait'} | {effect:'apply'; receipt:StepResult} | {effect:'execute'; call:ToolCall; action:Action});
 
-function permitted(call:ToolCall, offered:Action[], permissions:Permissions): Action | StepResult {
+function permitted(call:ToolCall, offered:Action[], permissions:Permissions, t:Translate): Action | StepResult {
     const original = offered.find(a => toolName(a) === call.tool);
-    if (!original) return {state:'failed',detail:'未提供此工具'};
+    if (!original) return {state:'failed',detail:t('toolNotOffered')};
     if (toolPolicy(call.tool).executor !== 'game') return original;
     if (original.action === 'sheriff_candidacy' && permissions.signup) {
         const standing = permissions.signup.standing;
-        if (standing === call.args.standing) return {state:'success',detail:'相同报名选择已确认，无需重复提交'};
-        return {state:'skipped',detail:standing === true ? '已保留上警选择' : standing === false ? '已保留不上警选择' : '已保留原报名选择'};
+        if (standing === call.args.standing) return {state:'success',detail:t('candidacyAlreadyConfirmedDoNot')};
+        return {state:'skipped',detail:standing === true ? t('candidacyRetained') : standing === false ? t('nonCandidacyRetained') : t('previousCandidacyRetained')};
     }
     const live = permissions.live.find(a => toolName(a) === call.tool);
     if (live) return live;
     if (original.action === 'pass' && permissions.passCompleted && !permissions.live.some(a => a.action === 'use_skill'))
-        return {state:'success',detail:'已无剩余技能，无需提交放弃'};
-    return {state:'failed',detail:'该行动已完成、达到频控或权限已变更'};
+        return {state:'success',detail:t('noSkillsLeftNoNeed')};
+    return {state:'failed',detail:t('alreadyCompletedRateLimitedOr')};
 }
 
 /** Apply one receipt before considering the current window. Neither replay nor sorting can change step identity. */
 export function advanceBatch(progress:PendingBatch, context:BatchContext, receipt?:StepResult): Advance {
+    const t = context.text ?? defaultText;
     const [head,...rest] = progress.remaining;
     if (head && receipt) {
         const {confirmed,recall,...batch} = progress;
@@ -96,14 +98,14 @@ export function advanceBatch(progress:PendingBatch, context:BatchContext, receip
         blocker?.tool === 'speak' && blocker.state === 'unconfirmed' && isId(blocker.sequence) &&
         check?.window === progress.window && isId(check?.lastSequence) && BigInt(check.lastSequence) >= BigInt(blocker.sequence);
     if (blocker && !handoff) return {effect:'done',progress:{...progress,remaining:[],
-        completed:[...progress.completed,...progress.remaining.map(call => skippedStep(call,'前项未成功，未执行'))]}};
+        completed:[...progress.completed,...progress.remaining.map(call => skippedStep(call,t('skippedAfterEarlierFailure'),t))]}};
     if (!toolPolicy(next.tool).allowAfterWindow) {
         if (context.window !== progress.window || context.closed || progress.completed.some(windowExpired))
-            return {effect:'apply',progress,receipt:{state:'expired',detail:'原行动窗口已结束'}};
+            return {effect:'apply',progress,receipt:{state:'expired',detail:t('actionWindowClosed')}};
         if (context.replayPending) return {effect:'wait',progress};
     }
-    if (next.invalid) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error ?? '工具参数无效'}};
-    const action = permitted(next,progress.offered,context.permissions);
+    if (next.invalid) return {effect:'apply',progress,receipt:{state:'failed',detail:next.error ?? t('invalidToolArguments')}};
+    const action = permitted(next,progress.offered,context.permissions,t);
     if ('state' in action) return {effect:'apply',progress,receipt:action};
     return {effect:'execute',call:next,progress,action};
 }
@@ -122,7 +124,7 @@ export async function executeBatch(progress:PendingBatch, context:() => BatchCon
         else if (next.effect === 'wait') await wait();
         else {
             try { receipt = await execute(next.call,progress,next.action); }
-            catch { receipt = {state:'failed',detail:'无法完成此项行动'}; }
+            catch { receipt = {state:'failed',detail:(context().text ?? defaultText)('actionCouldNotBeCompleted')}; }
         }
     }
 }

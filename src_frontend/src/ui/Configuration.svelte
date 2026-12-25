@@ -1,8 +1,12 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base, Language } from '../i18n/index.ts';
+    import { roles as baseRoles, type RoleId as BaseRole } from '../data/catalog.ts';
+    import { t } from '../i18n/ui.ts';
     import { onMount, tick } from 'svelte';
     import { GameError, readTemplateCatalog, type Configuration, type Pair, type TemplateCatalog } from '../protocol/messages';
     import type { GameSession } from '../session/game-session.svelte';
-    import { presetName, roleName, ruleNames, ruleValueName } from './game-labels';
+    import { presetName, roleName, ruleName, ruleNames, ruleValueName } from './game-labels';
     import { badgeExplosion, roleIndex, templateIndex, orderedDeck } from './catalog.ts';
     let {session, pair}: {session:GameSession; pair:Pair} = $props();
     let catalog = $state<TemplateCatalog>({roles:[], presets:[]});
@@ -15,9 +19,9 @@
     let countsOpen = $state(false);
     let editor: HTMLDivElement;
     const groups = [
-        {title:'胜负与公开信息', keys:['victory','reveal_eliminated_roles','public_ballots']},
-        {title:'警长与警徽', keys:['sheriff','sheriff_badge_explosion']},
-        {title:'夜间规则', keys:['first_night_attacks','first_night_charm','witch_self_save','guard_and_save']},
+        {get title() { return t('victoryDisclosure'); }, keys:['victory','reveal_eliminated_roles','public_ballots']},
+        {get title() { return t('sheriffBadge'); }, keys:['sheriff','sheriff_badge_explosion']},
+        {get title() { return t('nightRules'); }, keys:['first_night_attacks','first_night_charm','witch_self_save','guard_and_save']},
     ];
     const MIN_PLAYERS = 4, MAX_PLAYERS = 16;
     const playerCount = $derived(Object.values(edited.deck).reduce((total, count) => total + count, 0));
@@ -88,23 +92,22 @@
 <div class="configuration">
     <div class="editor" bind:this={editor}>
         <fieldset class="game-form" disabled={!permissions} oninput={clearValidation}>
-            <label class="preset">板型
-                <select aria-label="板型" aria-busy={readingCatalog} disabled={readingCatalog} value={readingCatalog ? '' : selection} onchange={e => loadPreset(e.currentTarget.value)}>
+            <label class="preset"><Caption id="deckPreset"/><select aria-label={t('deckPreset')} aria-busy={readingCatalog} disabled={readingCatalog} value={readingCatalog ? '' : selection} onchange={e => loadPreset(e.currentTarget.value)}>
                     {#if readingCatalog && !catalog.presets.length}
-                        <option value="">{selection ? presetName(selection) : '读取板型…'}</option>
-                    {:else}<option value="">当前配置</option>{/if}
+                        <option value="">{selection ? presetName(selection) : t('loadingPreset')}</option>
+                    {:else}<option value="">{t('currentRules')}</option>{/if}
                     {#each catalog.presets as key}<option value={key}>{presetName(key)}</option>{/each}
                 </select>
             </label>
-            {#if session.sending['get_template/'+selection]}<span class="sending" role="status">读取板型</span>{/if}
-            {#if !readingCatalog && !catalog.presets.length}<button type="button" onclick={loadCatalog}>重新读取板型</button>{/if}
+            {#if session.sending['get_template/'+selection]}<span class="sending" role="status">{t('loadPreset')}</span>{/if}
+            {#if !readingCatalog && !catalog.presets.length}<button type="button" onclick={loadCatalog}>{t('reloadPreset')}</button>{/if}
             <fieldset disabled={loading} class="rule-grid">
                 {#each groups as group,i}
                     <section class="group">
                         <h3><span aria-hidden="true">0{i+1}</span>{group.title}</h3>
                         {#each group.keys as key}
                             <label class="rule">
-                                {ruleNames[key]}
+                                <Caption value={ruleNames[key]} sample={ruleName(key,Language.Simplified)}/>
                                 {#if choices[key]}
                                     <select name={'rules.'+key} disabled={key === 'sheriff_badge_explosion' && !edited.rules.sheriff}
                                         aria-invalid={invalidField === 'rules.'+key} bind:value={edited.rules[key]}>
@@ -122,10 +125,10 @@
             <details bind:open={countsOpen} ontoggle={e=>{
                 if (e.currentTarget.open && !invalidField) e.currentTarget.querySelector('summary')?.scrollIntoView({block:'start'});
             }}>
-                <summary aria-describedby={invalidField === 'deck' ? 'settings-notice' : undefined}>编辑角色张数</summary>
+                <summary aria-describedby={invalidField === 'deck' ? 'settings-notice' : undefined}>{t('roleCounts')}</summary>
                 <div class="role-counts">
                     {#each catalog.roles as key}
-                        <label class={{ included: edited.deck[key] > 0 }}>{roleName(key)}<input type="number" name={'deck.'+key} min="0" max={MAX_PLAYERS}
+                        <label class={{ included: edited.deck[key] > 0 }}><Caption value={roleName(key)} sample={baseRoles[key as BaseRole]?.name ?? key}/><input type="number" name={'deck.'+key} min="0" max={MAX_PLAYERS}
                             disabled={loading} aria-invalid={invalidField === 'deck.'+key} value={edited.deck[key] ?? 0}
                             oninput={e => edited.deck[key] = e.currentTarget.valueAsNumber || 0} /></label>
                     {/each}
@@ -135,10 +138,10 @@
     </div>
     {#if permissions}
         <footer>
-            <small class={{ invalid: playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS }}>已配 {playerCount} 张，开局需 {MIN_PLAYERS}–{MAX_PLAYERS} 张</small>
+            <small class={{ invalid: playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS }}><Caption wrap value={t('cardsNeed',{count:playerCount,min:MIN_PLAYERS,max:MAX_PLAYERS})} sample={base('cardsNeed',{count:playerCount,min:MIN_PLAYERS,max:MAX_PLAYERS})}/></small>
             <button class="cut primary" aria-busy={!!session.sending.set_template}
                 disabled={!catalog.presets.length || loading || !!session.sending.set_template || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS}
-                onclick={apply}>应用配牌与房规</button>
+                onclick={apply}><Caption id="applyDeckRules"/></button>
         </footer>
     {/if}
 </div>

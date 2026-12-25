@@ -1,28 +1,37 @@
 <script lang="ts">
+    import { getConfirm } from './overlays';
+    const confirmAction=getConfirm();
+    import Caption from './components/Caption.svelte';
+    import LanguagePicker from './LanguagePicker.svelte';
+    import { defaultText as base, type PlainMessage, type Language } from '../i18n/index.ts';
+    import { localized, t, uiLanguage, uiError } from '../i18n/ui.ts';
     import { onMount, onDestroy, tick } from 'svelte';
     import type { GameSession } from '../session/game-session.svelte';
     import AiDispatch from './AiDispatch.svelte';
     import ReasoningChoice from './ReasoningChoice.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import { playerAvatarHref } from '../data/game-art';
-    import { providers, effortLabel, type ReasoningEffort, type Provider, type ProbeResult } from '../ai/providers';
+    import './ai.css';
+    import { effortLabel } from './game-labels';
+    import { providers, type ReasoningEffort, type Provider, type ProbeResult } from '../ai/providers';
     import { profiles, saveProfile, deleteProfile, modelConfig, type Profile } from '../ai/profiles';
     import { hosted, temporary, checked, reports } from '../ai/host.svelte';
     import { bytes, localId } from '../protocol/messages';
 
     let { session }: {session: GameSession} = $props();
     let saved = $state<Profile[]>([]);
+    let profilesLoaded = $state(false);
     let items = $derived.by(() => {
         const profilesById = new Map([...saved, ...temporary.values()].map(p => [p.id,p]));
         // Another tab may edit or delete the saved configuration while this tab is hosting it.
-        for (const bot of hosted.values()) profilesById.set(bot.profile.id,bot.profile);
+        for (const bot of hosted.values()) if (!bot.profile.recoveryOnly) profilesById.set(bot.profile.id,bot.profile);
         return [...profilesById.values()];
     });
     let selected = $state('');
     let active = $derived(items.find(p => p.id === selected));
     let seat = $derived(hosted.get(selected));
     const tabs = ['dispatch','profiles'] as const;
-    const tabNames = {dispatch:'房间调度',profiles:'AI 配置'};
+    const tabNames = localized({dispatch:'dispatch', profiles:'profiles'});
     type Tab = typeof tabs[number];
     let chosenTab = $state<Tab>();
     let tab = $derived(chosenTab ?? (session.bound === null ? 'profiles' : 'dispatch'));
@@ -45,14 +54,17 @@
         document.getElementById('ai-tab-'+dest)?.focus();
     }
     let edit = $state<'new'|'edit'|'copy'|null>(null);
+    let language = $state<Language>(uiLanguage());
+    const locked = $derived(!!seat?.locked);
+    const readOnly = $derived(edit === 'edit' && !!seat && !seat.repairable);
     let nickname = $state(''), provider = $state<Provider>('deepseek'), model = $state(''), apiKey = $state('');
     let originalProvider = $state<Provider>();
     let remember = $state(true), pending = $state(false);
-    let notice = $state<{detail:string; passed?:boolean}>();
+    let notice = $state<{detail:string; sample:string; passed?:boolean}>();
     let probeWorker: Worker | undefined;
     let cancelProbe: (() => void) | undefined;
     async function load() { saved = await profiles(); if (!items.some(p=>p.id === selected)) selected = items[0]?.id ?? ''; }
-    onMount(() => { void load().catch(() => { notice = {detail:'无法读取本地配置，仍可使用临时配置'}; }); });
+    onMount(() => { void load().catch(() => { notice = {sample:base('localProfilesUnavailableTemporaryProfiles'),get detail(){return t('localProfilesUnavailableTemporaryProfiles');}}; }).finally(()=>profilesLoaded=true); });
     onDestroy(() => { cancelProbe?.(); probeWorker?.terminate(); });
     function choose(id: string) { selected = id; edit = null; apiKey = ''; notice = undefined; }
     async function openProfile(id: string) {
@@ -69,6 +81,8 @@
         apiKey = ''; originalProvider = undefined;
     }
     async function startEdit(mode: 'new'|'edit'|'copy') {
+        if (mode === 'edit' && seat && !seat.repairable) return;
+        language = mode === 'new' ? uiLanguage() : active!.language;
         edit = mode; detailOpen = true; notice = undefined; apiKey = '';
         nickname = mode === 'new' ? '' : active?.nickname ?? '';
         provider = mode === 'new' ? 'deepseek' : active?.provider ?? 'deepseek';
@@ -82,7 +96,14 @@
         if (pending) return;
         const trigger = document.activeElement;
         pending = true; notice = undefined;
-        try { await task(); } catch (error) { notice = {detail:error instanceof Error ? error.message : '操作失败'}; return; }
+        try { await task(); } catch (error) {
+            const key=error instanceof Error && 'messageKey' in error ? error.messageKey as PlainMessage : undefined;
+            notice = {
+                sample:key ? base(key) : error instanceof Error ? error.message : base('operationFailed'),
+                get detail(){return error instanceof Error ? error.message : t('operationFailed');},
+            };
+            return;
+        }
         finally {
             pending = false;
             await tick();
@@ -98,15 +119,20 @@
     async function save() {
         const current = edit === 'edit' ? active : undefined;
         const bot = current && hosted.get(current.id);
-        if (bot && bot.blocked !== 'model') throw new Error('请先退出房间再编辑运行中的席位');
+        if (bot && !bot.repairable) throw uiError('leaveTheRoomBeforeEditing');
         const key = apiKey.trim() || (originalProvider === provider ? active?.apiKey : '');
-        if (!nickname.trim() || bytes(nickname.trim()) > 16 || !model.trim() || !key) throw new Error('请填写 1–16 字节昵称、模型和对应厂商的 Key');
-        const profile: Profile = {id:current?.id ?? localId(),nickname:nickname.trim(),model:model.trim(),provider,reasoningEffort:effort,apiKey:key,revision:current?.revision ?? ''};
-        let updated: Profile;
-        if (remember) { updated = await saveProfile(profile); saved = [...saved.filter(p=>p.id!==profile.id),updated]; }
-        else { updated = {...profile,revision:localId()}; temporary.set(profile.id,updated); }
-        if (bot && bot.blocked === 'model') bot.profile = updated;
-        choose(updated.id); detailOpen = false; notice = {detail:remember ? '已保存到本机' : '已添加到本页'};
+        if (!nickname.trim() || bytes(nickname.trim()) > 16 || !model.trim() || !key) throw uiError('enterA116Byte');
+        const profile: Profile = {language,id:current?.id ?? localId(),nickname:nickname.trim(),model:model.trim(),provider,reasoningEffort:effort,apiKey:key,revision:current?.revision ?? ''};
+        const room=bot?.session.pair?.room;
+        const allowed=()=>!current || (active===current && hosted.get(current.id)===bot &&
+            (!bot || (bot.repairable && bot.profile===current && bot.session.pair?.room.game_id===room?.game_id &&
+                bot.session.pair?.room.room_id===room?.room_id)));
+        const updated=remember ? await saveProfile(profile,allowed) : {...profile,revision:localId()};
+        if (!allowed() || (bot && current && !bot.replaceProfile(current,updated))) throw uiError('lockedProfile');
+        if (remember) saved = [...saved.filter(p=>p.id!==profile.id),updated];
+        else temporary.set(profile.id,updated);
+        const stored=remember;
+        choose(updated.id); detailOpen = false; notice = {sample:base(stored ? 'savedLocally' : 'addedToTab'),get detail(){return t(stored ? 'savedLocally' : 'addedToTab');}};
     }
     async function testConnection() {
         if (!active) return;
@@ -114,18 +140,21 @@
         const worker = probeWorker = new Worker(new URL('../ai/probe.worker.ts',import.meta.url),{type:'module'});
         try {
             const result = await new Promise<ProbeResult>((resolve,reject) => {
-                cancelProbe = () => reject(new Error('测试已结束'));
+                cancelProbe = () => reject(uiError('testEnded'));
                 worker.onmessage = ({data}) => resolve(data);
-                worker.onerror = () => reject(new Error('验证模块加载失败'));
+                worker.onerror = () => reject(uiError('probeFailedToLoad'));
                 worker.postMessage(config);
             });
-            notice = {passed:result.passed,detail:result.detail + (result.status ? ' HTTP '+result.status : '')};
+            const suffix=result.status ? ' HTTP '+result.status : '';
+            notice = {passed:result.passed,sample:base(result.message)+suffix,get detail(){return t(result.message)+suffix;}};
         } finally { worker.terminate(); cancelProbe = undefined; probeWorker = undefined; }
     }
     async function removeProfile() {
-        if (!active || seat || !confirm('删除「'+active.nickname+'」的本地配置？')) return;
+        if (!active || seat) return;
+        const target=active;
+        if (!await confirmAction(()=>t('deleteLocalProfile',{name:target.nickname})) || active!==target || hosted.has(target.id)) return;
         const id = active.id;
-        if (!temporary.delete(id)) await deleteProfile(active);
+        if (!temporary.delete(id)) await deleteProfile(active,()=>active===target && !hosted.has(id));
         checked.delete(id); reports.delete(id);
         saved = saved.filter(p => p.id !== id);
         choose(items.find(p => p.id !== id)?.id ?? ''); detailOpen = false;
@@ -133,7 +162,7 @@
 </script>
 
 <div class="manager">
-    <div class="ai-tabs framed-tabs" role="tablist" aria-label="AI 管理分类">
+    <div class="ai-tabs framed-tabs" role="tablist" aria-label={t('aiManagementSections')}>
         {#each tabs as item,i}
             <button role="tab" data-tab={item} id={'ai-tab-'+i} aria-selected={tab === item} aria-controls="ai-content"
                 tabindex={tab === item ? 0 : -1} disabled={pending} onclick={() => switchTab(item)}
@@ -142,17 +171,17 @@
     </div>
     <div role="tabpanel" id="ai-content" aria-labelledby={'ai-tab-'+tabs.indexOf(tab)}>
     {#if tab === 'dispatch'}
-        <AiDispatch {items} {session}
+        <AiDispatch {items} {session} {profilesLoaded}
             repair={id => { switchTab('profiles'); choose(id); void startEdit('edit'); }} />
     {:else}
         <div class={['library', { 'show-detail': detailOpen }]}>
             <div class="library-list">
-                <div class="list-title"><h3>配置名单 <small>{items.length}</small></h3>
-                    <button id="add-ai" class="add" disabled={pending} onclick={() => startEdit('new')}><span aria-hidden="true">＋</span>新增 AI</button></div>
+                <div class="list-title"><h3><Caption id="profileList"/> <small>{items.length}</small></h3>
+                    <button id="add-ai" class="add" disabled={pending} onclick={() => startEdit('new')}><span aria-hidden="true">＋</span><Caption id="addAI"/></button></div>
                 {#if items.length}
-                    <ul aria-label="配置名单">
+                    <ul aria-label={t('profileList')}>
                         {#each items as p (p.id)}
-                            <li><button id={'profile-'+p.id} class="profile" aria-label={'查看 '+p.nickname}
+                            <li><button id={'profile-'+p.id} class="profile" aria-label={t('view', {name:p.nickname})}
                                 aria-current={p.id === selected && edit !== 'new' ? 'true' : undefined} disabled={pending}
                                 onclick={() => openProfile(p.id)}>
                                 <svg class="avatar" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(p.id,providers[p.provider].avatar)} /></svg>
@@ -160,47 +189,52 @@
                             </button></li>
                         {/each}
                     </ul>
-                {:else}<p class="empty">还没有 AI 配置。添加后可在房间里安排席位。</p>{/if}
+                {:else}<p class="empty"><Caption id="addAProfileToAssign" wrap/></p>{/if}
             </div>
             {#if edit || active}
-                <section class="profile-detail" aria-label="配置详情">
-                    <button class="back" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}>‹ 返回名单</button>
+                <section class="profile-detail" aria-label={t('profileDetails')}>
+                    <button class="back" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}><Caption id="back"/></button>
                     {#if edit}
                         <form class="editor" onsubmit={e => { e.preventDefault(); void perform(save,true); }}>
-                            <h3>{edit === 'new' ? '新增 AI' : edit === 'copy' ? '复制配置' : '编辑配置'}</h3>
-                            <label>AI 昵称<input bind:this={nicknameInput} bind:value={nickname} required disabled={pending || (edit==='edit' && !!seat)} /></label>
-                            <label>模型厂商<select value={provider} disabled={pending || (edit==='edit' && !!seat)}
+                            <div class="language-heading">
+                                <LanguagePicker profile={readOnly && active ? active.language : language} disabled={pending || readOnly} locked={readOnly && locked} select={value=>language=value}/>
+                                <h3>{edit === 'new' ? t('addAI') : edit === 'copy' ? t('cloneAI') : t('editAI')}</h3>
+                            </div>
+                            <label>{t('aiName')}<input bind:this={nicknameInput} bind:value={nickname} required disabled={pending || (edit==='edit' && !!seat)} /></label>
+                            <label>{t('provider')}<select value={provider} disabled={pending || (edit==='edit' && !!seat)}
                                 onchange={e => changeProvider(e.currentTarget.value as Provider)}>
                                 {#each Object.entries(providers) as [id,info]}<option value={id}>{info.name}</option>{/each}
                             </select></label>
-                            <label>模型名称<input bind:value={model} required disabled={pending} /></label>
-                            <ReasoningChoice {provider} bind:value={effort} disabled={pending} />
-                            <label>模型 API Key<input type="password" bind:value={apiKey} disabled={pending}
-                                placeholder={originalProvider === provider ? '留空沿用当前 Key' : ''} autocomplete="off" /></label>
+                            <label>{t('model')}<input bind:value={model} required disabled={pending || readOnly} /></label>
+                            <ReasoningChoice {provider} bind:value={effort} disabled={pending || readOnly} />
+                            <label>{t('apiKey')}<input type="password" bind:value={apiKey} disabled={pending || readOnly}
+                                placeholder={originalProvider === provider ? t('blankKeepsCurrentKey') : ''} autocomplete="off" /></label>
                             <small>{providers[provider].endpoint}</small>
-                            <label>保存位置<select bind:value={remember} disabled={pending || edit === 'edit'}>
-                                <option value={true}>本机保存</option><option value={false}>仅当前页面</option>
+                            <label>{t('storage')}<select bind:value={remember} disabled={pending || edit === 'edit'}>
+                                <option value={true}>{t('device')}</option><option value={false}>{t('thisTab')}</option>
                             </select></label>
-                            <div class="ai-actions"><button class="accent-button" disabled={pending}>保存配置</button>
-                                <button type="button" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}>取消</button></div>
+                            <div class="ai-actions"><button class="accent-button" disabled={pending || readOnly}><Caption id="save"/></button>
+                                <button type="button" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}><Caption id="cancel"/></button></div>
                         </form>
                     {:else if active}
                         <div class="detail-heading">
                             <svg class="avatar large" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(active.id,providers[active.provider].avatar)} /></svg>
                             <div><small>{providers[active.provider].name}</small><h3 tabindex="-1" bind:this={detailHeading}>{active.nickname}</h3></div>
+                            <LanguagePicker profile={active.language} {locked} disabled={pending || (!!seat && !seat.repairable)}
+                                select={value=>{void startEdit('edit'); language=value;}}/>
                         </div>
-                        <dl><dt>模型</dt><dd>{active.model}</dd><dt>思考强度</dt><dd>{effortLabel(active.reasoningEffort)}</dd>
-                            <dt>保存位置</dt><dd>{temporary.has(active.id) ? '仅当前页面' : saved.some(p=>p.id===active?.id && p.revision===active.revision) ? '本机保存' : '本席使用启动时的配置'}</dd>
-                            <dt>请求地址</dt><dd>{providers[active.provider].endpoint}</dd></dl>
-                        <div class="ai-actions"><button class="accent-button" disabled={pending} onclick={() => perform(testConnection)}>{pending ? '处理中…' : '测试联通'}</button>
-                            <button disabled={pending || (!!seat && seat.blocked !== 'model')} onclick={() => startEdit('edit')}>编辑</button>
-                            <button disabled={pending} onclick={() => startEdit('copy')}>复制</button>
-                            <button class="delete" disabled={pending || !!seat} onclick={() => perform(removeProfile,true)}>删除</button></div>
+                        <dl><dt><Caption id="modelLabel"/></dt><dd>{active.model}</dd><dt><Caption id="reasoning"/></dt><dd>{effortLabel(active.reasoningEffort)}</dd>
+                            <dt><Caption id="storage"/></dt><dd><Caption id={temporary.has(active.id) ? 'thisTab' : saved.some(p=>p.id===active?.id && p.revision===active.revision) ? 'device' : 'usingOriginalSettings'}/></dd>
+                            <dt><Caption id="endpoint"/></dt><dd>{providers[active.provider].endpoint}</dd></dl>
+                        <div class="ai-actions"><button class="accent-button" disabled={pending} onclick={() => perform(testConnection)}><Caption id={pending ? 'working':'test'}/></button>
+                            <button disabled={pending || (!!seat && !seat.repairable)} onclick={() => startEdit('edit')}><Caption id="edit"/></button>
+                            <button disabled={pending} onclick={() => startEdit('copy')}><Caption id="copy"/></button>
+                            <button class="delete" disabled={pending || !!seat} onclick={() => perform(removeProfile,true)}><Caption id="delete"/></button></div>
                     {/if}
                 </section>
             {/if}
         </div>
-        {#if notice}<p class="notice" role="status" data-probe-passed={notice.passed}>{notice.detail}</p>{/if}
+        {#if notice}<p class="notice" role="status" data-probe-passed={notice.passed}><Caption value={notice.detail} sample={notice.sample} wrap/></p>{/if}
     {/if}
     </div>
 </div>
@@ -214,6 +248,10 @@
     /* Keep save errors and probe results in view even when the editor or roster scrolls. */
     .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0;
         overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+    .language-heading,.detail-heading {position:relative; padding-right:66px;}
+    .language-heading :global([data-language=ai]),.detail-heading :global([data-language=ai]) {position:absolute;right:0;top:50%;transform:translateY(-50%);}
+    .detail-heading > div {min-width:0;}
+    .detail-heading h3,.language-heading h3 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
     .library-list,.profile-detail { min-width:0; }
     .list-title,.detail-heading { display:flex; align-items:center; gap:9px; }
     .list-title { justify-content:space-between; }
@@ -229,8 +267,9 @@
     .profile span { display:grid; min-width:0; overflow-wrap:anywhere; }
     .avatar { width:34px; height:34px; flex:none; } .large { width:44px; height:44px; }
     .profile-detail { background:var(--glass); border:1px solid var(--line); padding:16px; align-self:start; overflow-wrap:anywhere; }
-    dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
-    dt { color:var(--muted); } dd { margin:0; }
+    dl { display:grid; grid-template-columns:4em minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
+    dt { color:var(--muted); }
+    dt :global(.caption-frame) {width:100%;} dd { margin:0; }
     .editor { display:grid; gap:12px; } .back { display:none; }
     .delete { color:var(--pink); }
     .notice { flex:none; max-height:30dvh; overflow:auto; overflow-wrap:anywhere; margin-bottom:8px; padding:8px 12px;

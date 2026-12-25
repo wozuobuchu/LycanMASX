@@ -1,3 +1,4 @@
+import { Language, translator, type Translate } from '../i18n/index.ts';
 import type { StepRef } from '../protocol/actions.ts';
 import type { Fields } from '../protocol/messages.ts';
 import { canUseBatch, chargeBatch, type BatchIds } from '../storage/batches.ts';
@@ -20,12 +21,19 @@ export type Recall = ReturnType<typeof recallPage> & {query:string; gap:boolean}
 /** Shared only across windows of one player, game and private stream. */
 export class GameMemory {
     readonly key:string;
-    readonly notebook = new SeatNotebook();
+    readonly notebook:SeatNotebook;
+    readonly text:Translate;
+    readonly language:Language;
     reviewed:Waters = {};
     feedback?:Feedback;
     listening?:Listening;
     discussion?:Discussion;
-    constructor(key:string) { this.key = key; }
+    constructor(key:string, language:Language = Language.Simplified) {
+        this.key = key;
+        this.language = language;
+        this.text = translator(language);
+        this.notebook = new SeatNotebook(this.text);
+    }
 }
 
 /** Switching windows discards all of these permissions, reservations and retries together. */

@@ -1,18 +1,17 @@
 <script lang="ts">
+    import { t } from '../../i18n/ui.ts';
     import Logotype from './Logotype.svelte';
     let { enter, active }: { active: boolean; enter: () => void } = $props();
 </script>
 
 <section class="cover" inert={!active}>
     <div class="identity">
-        <h1 aria-label="狼人杀">
+        <h1 aria-label={t('gameTitle')}>
             <Logotype/>
         </h1>
         <div class="wordmark">LYCANMASX</div>
     </div>
-    <button id="enter-game" onclick={enter}>
-        进入游戏
-        <svg viewBox="0 0 32 12" aria-hidden="true"><path fill="currentColor" d="M0 8 24 7 19 1 32 8 23 11 25 9Z"/></svg>
+    <button id="enter-game" onclick={enter}>{t('play')}<svg viewBox="0 0 32 12" aria-hidden="true"><path fill="currentColor" d="M0 8 24 7 19 1 32 8 23 11 25 9Z"/></svg>
     </button>
 </section>
 

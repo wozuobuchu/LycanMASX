@@ -1,38 +1,57 @@
-import { skills, roles, templates, badgeExplosion } from './catalog.ts';
-export const phaseNames: Record<string,string> = {
-    preparation:'准备',dealing:'发牌',night_actions:'夜间行动',night_resolution:'夜间结算',sheriff_signup:'上警报名',sheriff_speech:'警上发言',
-    sheriff_vote:'警长投票',dawn:'黎明公告',speech_order:'选择发言方向',day_speech:'白天发言',exile_vote:'放逐投票',tie_speech:'平票 PK 发言',
-    tie_vote:'PK 重投',death_skill:'死亡技能',last_words:'遗言',badge_transfer:'警徽移交',collaboration:'协作答复',before_exile:'放逐前决策',
-    after_vote:'投票后决策',alchemy:'炼金救援',finished:'本局结束',
-};
-export const nightNames: Record<string,string> = {exchange:'换位',fear:'封锁',devour:'吞噬',redirect:'反射',modifiers:'增幅和削弱',idol:'崇拜',
-    copy:'模仿',grant:'授予技能',transfer:'转爪',dream:'摄梦',guard:'守护',bindings:'绑定',mist:'迷雾',wolves:'狼刀',extra_attack:'额外袭击',seer:'查验',hunt:'狩猎',witch:'药剂'};
-export const actions: Record<string,string> = {use_skill:'使用技能',decision:'回应决策',vote:'投票',pass:'放弃本窗剩余行动',end_speech:'结束发言',
-    sheriff_candidacy:'上警或退水',game_chat:'发言',spectator_chat:'观战发言'};
-export const choices: Record<string,string> = {accept:'同意',reject:'放弃',clockwise:'顺时针',counterclockwise:'逆时针'};
-export const factions: Record<string,string> = {'1':'好人','2':'狼人','3':'咒狐'};
-export const outcomeNames: Record<string,string> = {
-    victory:'正常胜负', round_limit_draw:'已达 16 回合，本局平局', administrator_abort:'管理员中止',
-    room_closed:'房间关闭', no_participants:'所有参赛者已离开', resource_failure:'服务端结算失败',
-};
-export const ruleNames: Record<string,string> = {
-    victory:'胜利条件', sheriff:'警长', sheriff_badge_explosion:badgeExplosion.name, reveal_eliminated_roles:'出局亮牌', public_ballots:'公开票型',
-    first_night_attacks:'首夜狼刀', first_night_charm:'首夜魅惑', witch_self_save:'女巫自救', guard_and_save:'同守同救',
-};
-const ruleValues: Record<string,string> = {
-    ...badgeExplosion.modes,
-    eliminate_group:'屠边', eliminate_faction:'屠城', forbidden:'禁止', first_night_only:'仅首夜', allowed:'允许', die:'出局', survive:'存活',
-};
-export function ruleValueName(value: boolean | string) {
-    if (typeof value === 'boolean') return value ? '开启' : '关闭';
-    return ruleValues[value] ?? value;
+import { defaultText, dictionaries, Language } from '../i18n/index.ts';
+import { localized, t, uiLanguage } from '../i18n/ui.ts';
+import { skills, roles, templates } from './catalog.ts';
+export const phaseNamesKeys = {
+    preparation:'readyAction',dealing:'dealing',night_actions:'night',night_resolution:'nightResults',sheriff_signup:'signup',sheriff_speech:'campaign',
+    sheriff_vote:'election',dawn:'dawn',speech_order:'speakOrder',day_speech:'dayTalk',exile_vote:'exileVote',tie_speech:'tieSpeech',
+    tie_vote:'tieVote',death_skill:'deathSkill',last_words:'lastWords',badge_transfer:'passBadge',collaboration:'teamReply',before_exile:'preExile',
+    after_vote:'postVote',alchemy:'rescue',finished:'gameOver',
+} as const;
+export const phaseNames: Record<string,string> = localized(phaseNamesKeys);
+
+export const nightNamesKeys = {exchange:'swap',fear:'block',devour:'devour',redirect:'reflect',modifiers:'modifiers',idol:'idolStep',
+    copy:'mimic',grant:'grant',transfer:'claws',dream:'dream',guard:'guard',bindings:'bind',mist:'mist',wolves:'packStep',extra_attack:'extraHit',seer:'check',hunt:'hunt',witch:'potions'} as const;
+export const nightNames: Record<string,string> = localized(nightNamesKeys);
+
+export const actions: Record<string,string> = localized({use_skill:'useSkill', decision:'respond', vote:'vote', pass:'passActions', end_speech:'endTalk',
+    sheriff_candidacy:'runQuit', game_chat:'speakAction', spectator_chat:'spectatorChat'});
+export const choices: Record<string,string> = localized({accept:'accept', reject:'pass', clockwise:'clockwiseChoice', counterclockwise:'counterclockwise'});
+export const factions: Record<string,string> = localized({'1':'village', '2':'wolves', '3':'cursedFox'});
+export const outcomeNames: Record<string,string> = localized({
+    victory:'victory', round_limit_draw:'drawAfter16Rounds', administrator_abort:'adminStop',
+    room_closed:'roomClosed', no_participants:'allPlayersLeft', resource_failure:'serverResultError',
+});
+export function effortLabel(effort:string, text=t) {
+    return effort==='off' || effort==='on' ? text(effort) : effort;
+}
+
+const ruleKeys = {
+    victory:'winRule', sheriff:'sheriffRole', sheriff_badge_explosion:'badge', reveal_eliminated_roles:'revealOnExit', public_ballots:'showVotes',
+    first_night_attacks:'firstKill', first_night_charm:'firstCharm', witch_self_save:'selfSave', guard_and_save:'guardSave',
+} as const;
+export function ruleName(id:string, language:Language=uiLanguage()) {
+    const {messages,badgeExplosion}=dictionaries[language];
+    const key=ruleKeys[id as keyof typeof ruleKeys];
+    return id==='sheriff_badge_explosion' ? badgeExplosion.name : messages[key];
+}
+export const ruleNames:Record<string,string> = localized(Object.fromEntries(Object.keys(ruleKeys).map(id=>[id,()=>ruleName(id)])));
+export const referenceSeat = (seat:unknown) => seat == null ? defaultText('emptyList') : defaultText('seatNumber',{seat});
+const ruleValues = {
+    eliminate_group:'group', eliminate_faction:'faction', forbidden:'never', first_night_only:'firstNight', allowed:'allowed', die:'die', survive:'alive',
+} as const;
+export function ruleValueName(value:boolean|string, language:Language=uiLanguage()) {
+    const {messages,badgeExplosion}=dictionaries[language];
+    if (typeof value==='boolean') return value ? messages.enabled : messages.disabled;
+    if (value==='single' || value==='double') return badgeExplosion.modes[value];
+    const key=ruleValues[value as keyof typeof ruleValues];
+    return key ? messages[key] : value;
 }
 function catalogName(catalog: Record<string, {name:string}>, key: unknown) {
     return typeof key === 'string' && Object.hasOwn(catalog, key) ? catalog[key].name : String(key);
 }
 export const roleName = (role:unknown) => catalogName(roles, role);
-export const presetName = (key:string|null) => key === null ? '自定义板' : catalogName(templates, key);
+export const presetName = (key:string|null) => key === null ? t('custom') : catalogName(templates, key);
 export const skillName = (skill:unknown) => catalogName(skills, skill);
-export const seatName = (n:unknown) => n == null ? '无' : n + ' 号';
-export const seatList = (v:unknown) => Array.isArray(v) ? v.map(seatName).join('、') || '无' : '无';
-export const sourceName = (source:unknown) => ({role:'原生',granted:'受赠',copied:'模仿',template_specific:'板型',borrowed:'借用'}[String(source)] ?? String(source));
+export const seatName = (n:unknown) => n == null ? t('emptyList') : t('seatNumber', {seat:n});
+export const seatList = (v:unknown) => Array.isArray(v) ? v.map(seatName).join(t('listSeparator')) || t('emptyList') : t('emptyList');
+export const sourceName = (source:unknown) => ({role:t('native'),granted:t('giftQuery'),copied:t('mimic'),template_specific:t('deckPreset'),borrowed:t('loan')}[String(source)] ?? String(source));

@@ -1,4 +1,6 @@
 <script lang="ts">
+    import Caption from '../components/Caption.svelte';
+    import { t } from '../../i18n/ui.ts';
     import type { Snippet } from 'svelte';
     import { getOverlays } from '../overlays';
     let { count, children }: { count: number; children: Snippet } = $props();
@@ -44,13 +46,13 @@
     });
 </script>
 
-<div role="group" aria-label="旁观成员" class={['audience', { up }]} bind:this={box}
+<div role="group" aria-label={t('spectators')} class={['audience', { up }]} bind:this={box}
     onpointerenter={e=>{if(e.pointerType==='mouse') preview=true;}}
     onpointerleave={()=>{if(!box.querySelector(':popover-open') && !box.querySelector('.watchers:focus-within')) preview=false;}}
     onfocusout={e=>{if(!box.contains(e.relatedTarget as Node) && !box.querySelector(':popover-open')) close();}}>
-    <span id="{id}-count" hidden>{count} 名观战成员</span>
-    <button class="spectators" aria-label="观战席" aria-describedby="{id}-count" aria-controls={id} aria-expanded={expanded} disabled={!count} bind:this={trigger}
-        onclick={()=>{if(pinned) close();else pinned=true;}}>观战席 <b>{count}</b><span aria-hidden="true">{pinned?'−':'＋'}</span></button>
+    <span id="{id}-count" hidden>{t('spectatorsCount', {count})}</span>
+    <button class="spectators" aria-label={t('spectator')} aria-describedby="{id}-count" aria-controls={id} aria-expanded={expanded} disabled={!count} bind:this={trigger}
+        onclick={()=>{if(pinned) close();else pinned=true;}}><Caption id="spectator"/><b>{count}</b><span aria-hidden="true">{pinned?'−':'＋'}</span></button>
     <div class="watchers" {id} hidden={!expanded}>
         {@render children()}
     </div>

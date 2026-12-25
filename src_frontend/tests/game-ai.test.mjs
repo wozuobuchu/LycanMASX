@@ -5,7 +5,7 @@ import { openReleaseBrowser } from './release-browser.mjs';
 import { skipNight } from './fixtures/ai-dialogue.mjs';
 import { providers } from '../src/ai/providers.ts';
 import { button, enter, forwardSocket, player } from './room-browser.mjs';
-import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab } from './hosted-room.mjs';
+import { addProfile, addSeat, botRow, holdDecisions, hostedRoom, mockDecisions, mockMove, openSeat, tab, watchRoom } from './hosted-room.mjs';
 
 for (const width of [320,390,1440]) test('multi-select dispatch preserves seats, resumes partial preparation and stops on room change at '+width+'px', {timeout:90000}, async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t,{viewport:{width,height:800}});
@@ -326,11 +326,31 @@ test('a bot waits for restored history and permissions on cross-table recovery a
     await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor();
     const slots=await host.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('["lycan:bot",')));
     const other=await hostedRoom(context,origin,server,'six_player_open',{spectate:true});
-    // Keep the server identity but simulate restoring on a device with no local match history.
-    await other.evaluate(entries=>{for(const [key,value] of entries){
-        const identity=JSON.parse(value);
-        sessionStorage.setItem(key,JSON.stringify({...identity,recordingKey:crypto.randomUUID()}));
-    }},slots);
+    // Drop just the AI recording lookups in this test database. Preserve its identity
+    // and game binding so replay is exercised with the original authorized profile.
+    await other.evaluate(async entries=>{
+        const registrations=new Set();
+        for (const [key,value] of entries) {
+            registrations.add(JSON.parse(value).recordingKey);
+            sessionStorage.setItem(key,value);
+        }
+        await new Promise((resolve,reject)=>{
+            const request=indexedDB.open('lycan-game-recordings');
+            request.onerror=()=>reject(request.error);
+            request.onsuccess=()=>{
+                const db=request.result, tx=db.transaction('recordings','readwrite');
+                tx.oncomplete=()=>{db.close();resolve();};
+                tx.onabort=()=>{db.close();reject(tx.error);};
+                const cursor=tx.objectStore('recordings').openCursor();
+                cursor.onsuccess=()=>{
+                    const row=cursor.result;
+                    if (!row) return;
+                    if (registrations.has(row.key[1])) row.delete();
+                    row.continue();
+                };
+            };
+        });
+    },slots);
     await botRow(other,0).getByRole('checkbox').check();
     const observer=await player(context,origin,server.url,'迟到观众');
     const observerId=await observer.evaluate(url=>sessionStorage.getItem('lycan:user:'+url),server.url);
@@ -464,8 +484,7 @@ test('one browser hosts five isolated AI identities through the management drawe
     const editor=await context.newPage();
     await editor.goto(origin+'/#/lobby?panel=ai');
     await button(editor,'查看 AI-1').click();
-    editor.once('dialog',dialog=>dialog.accept());
-    await button(editor,'删除').click();
+    await button(editor,'删除').click(); await editor.locator('[data-confirm]').click();
     await button(editor,'查看 AI-1').waitFor({state:'detached'});
     await editor.close();
     await button(host,'关闭侧栏').click();
@@ -516,4 +535,53 @@ test('one browser hosts five isolated AI identities through the management drawe
     assert.ok(nextInputs.length);
     assert.deepEqual(nextInputs[0].notes,[]);
     assert.ok(nextInputs.every(v=>!JSON.stringify(v).includes(firstDealMarker)));
+});
+
+test('rehosting missing or changed profiles uses the original seats and automatic actions only',{timeout:90000},async t=>{
+    const server=await gameServer(t);
+    const {context,origin}=await openReleaseBrowser(t);
+    const trace=watchRoom(context),requests=[];
+    await mockDecisions(context,view=>{requests.push(view.private.seat);return mockMove(view);});
+    const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});
+    await holdDecisions(host);
+    for (let i=0;i<6;i++) await addSeat(host,i,'deepseek','offline-only',{remember:i===0 || i===2});
+    await button(host,'关闭侧栏').click();
+    await button(host,'开始发牌').click();
+    await host.locator('.live-phase').waitFor();
+    for(let i=0;i<30;i++){
+        const view=await readGameWindow(host);
+        if (view.phase==='sheriff_signup') break;
+        await server.advance(view);
+        await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
+    }
+    await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor();
+    await host.locator('#tool-handle').click();
+    await host.locator('#tool-ai').click();
+    await tab(host,'AI 配置').click();
+    await button(host,'查看 AI-2').click();
+    assert.equal(await host.locator('[data-language=ai]').isDisabled(),true);
+    const editor=await context.newPage();
+    await editor.goto(origin+'/#/login?panel=ai');
+    await button(editor,'查看 AI-0').click();
+    await button(editor,'删除').click();
+    await editor.locator('[data-confirm]').click();
+    await button(editor,'查看 AI-0').waitFor({state:'detached'});
+    await button(editor,'查看 AI-2').click();
+    await editor.locator('[data-language=ai]').click();
+    await editor.getByRole('menuitemradio').last().click();
+    await editor.getByLabel('模型 API Key').fill('another-fake-key');
+    await button(editor,'保存配置').click();
+    await editor.getByText('已保存到本机',{exact:true}).waitFor();
+    await editor.close();
+    await host.reload();
+    await host.locator('.live-phase[data-phase="sheriff_signup"]').waitFor();
+    await tab(host,'房间调度').click();
+    // One deleted, one tab-only, and one changed in the other tab.
+    for (const i of [0,1,2]) await botRow(host,i).getByRole('checkbox').check();
+    await button(host,'拉入当前房间').click();
+    const signups=()=>trace.accepted.filter(a=>a.phase==='sheriff_signup' && a.action==='sheriff_candidacy');
+    for(let i=0;i<200 && signups().length<3;i++) await new Promise(resolve=>setTimeout(resolve,50));
+    assert.deepEqual(signups().map(a=>a.seat).sort(),[0,1,2]);
+    assert.ok(signups().every(a=>a.standing===false));
+    assert.deepEqual(requests,[]);
 });

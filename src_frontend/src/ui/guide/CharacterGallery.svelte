@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { roles as roleSample } from '../../data/catalog.ts';
+    import { t } from '../../i18n/ui.ts';
     import { tick, untrack, type Snippet } from 'svelte';
     import { roleIndex, roles, type RoleId } from '../catalog.ts';
     import RoleDetail from '../RoleDetail.svelte';
@@ -70,11 +72,11 @@
     bind:this={dialog} onkeydown={keydown} onclose={() => {if (!dialog.open) onclose();}}>
     <div class="backdrop"><ArchiveScene view="gallery"/></div>
     <header>
-        {#key role}<SectionTitle title={roles[role].name} english="CHARACTER"/>{/key}
-        <button class="close" aria-label="关闭角色详情" onclick={() => dialog.close()}><GameGlyph name="close" size={26}/></button>
+        {#key role}<SectionTitle sample={roleSample[role].name} title={roles[role].name} english="CHARACTER"/>{/key}
+        <button class="close" aria-label={t('closeRoleDetails')} onclick={() => dialog.close()}><GameGlyph name="close" size={26}/></button>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling of the skill list.) -->
-    <section class="folio" tabindex="0" aria-label="角色详情" bind:this={copy}
+    <section class="folio" tabindex="0" aria-label={t('roleDetails')} bind:this={copy}
         ontouchstart={e => touch=e.touches.length === 1 ? e.touches[0] : undefined} ontouchend={e => swipe(e.changedTouches[0])}>
         <CharacterStage {role}/>
         <div class="lore" aria-live="polite">

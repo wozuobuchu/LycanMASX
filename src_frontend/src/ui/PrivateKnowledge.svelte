@@ -1,4 +1,7 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { t } from '../i18n/ui.ts';
     import type { Hand } from '../protocol/messages';
     import { seatList, seatName, roleName } from './game-labels';
     import { knowledgeText } from './judge-events';
@@ -8,22 +11,22 @@
 </script>
 
 <details class="table-fold" data-escape-close>
-    <summary>私有知识 <span class="record-count">{hand.knowledge?.length ?? 0} 条记录{#if knownWolves.length} · 已知狼人 {knownWolves.length} 席{/if}</span></summary>
+    <summary><Caption id="privateIntel"/> <span class="record-count"><Caption sample={base('records',{count:hand.knowledge?.length ?? 0})} value={t('records',{count:hand.knowledge?.length ?? 0})}/>{#if knownWolves.length} <Caption sample={base('knownWolves',{seats:knownWolves.length})} value={t('knownWolves',{seats:knownWolves.length})}/>{/if}</span></summary>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The independently scrolling history needs keyboard access.) -->
-    <section class="fold-body" tabindex="0" aria-label="个人记录">
-        <b class="private-label">私有知识　·　仅你可见</b>
-        {#if knownWolves.length}<p>已知狼人　{seatList(knownWolves)}</p>{/if}
-        {#if Array.isArray(hand.mutual_wolves) && hand.mutual_wolves.length}<p>互认狼人　{seatList(hand.mutual_wolves)}</p>{/if}
-        {#if typeof hand.idol === 'number'}<p>崇拜目标　{seatName(hand.idol)}</p>{/if}
-        {#if typeof hand.observed_role === 'string'}<p>查验所见身份　{roleName(hand.observed_role)}</p>{/if}
-        {#if typeof hand.copy_source === 'number'}<p>模仿来源　{seatName(hand.copy_source)}</p>{/if}
-        {#if 'team_attack_target' in hand}<p>团队刀口　{seatName(hand.team_attack_target)}</p>{/if}
-        {#if Array.isArray(hand.rescue_targets)}<p>可救目标　{seatList(hand.rescue_targets)}</p>{/if}
+    <section class="fold-body" tabindex="0" aria-label={t('myLog')}>
+        <b class="private-label">{t('privateOnlyYou')}</b>
+        {#if knownWolves.length}<p>{t('knownPack', {seats:seatList(knownWolves)})}</p>{/if}
+        {#if Array.isArray(hand.mutual_wolves) && hand.mutual_wolves.length}<p>{t('packAllies', {seats:seatList(hand.mutual_wolves)})}</p>{/if}
+        {#if typeof hand.idol === 'number'}<p>{t('idol', {seat:seatName(hand.idol)})}</p>{/if}
+        {#if typeof hand.observed_role === 'string'}<p>{t('apparentRole', {role:roleName(hand.observed_role)})}</p>{/if}
+        {#if typeof hand.copy_source === 'number'}<p>{t('copiedFrom', {seat:seatName(hand.copy_source)})}</p>{/if}
+        {#if 'team_attack_target' in hand}<p>{t('packTarget', {seats:seatName(hand.team_attack_target)})}</p>{/if}
+        {#if Array.isArray(hand.rescue_targets)}<p>{t('canSave', {seats:seatList(hand.rescue_targets)})}</p>{/if}
         {#if Array.isArray(hand.wolf_attack_votes)}
-            {#each hand.wolf_attack_votes as vote}<p>队友狼刀　{seatName(vote.seat)} → {seatName(vote.target)}</p>{/each}
+            {#each hand.wolf_attack_votes as vote}<p>{t('allyVote', {voter:seatName(vote.seat), target:seatName(vote.target)})}</p>{/each}
         {/if}
         {#if hand.knowledge?.length}
             <ol>{#each hand.knowledge as record}<li>{knowledgeText(record)}</li>{/each}</ol>
-        {:else}<small>暂无私有记录</small>{/if}
+        {:else}<small><Caption id="noPrivateRecords"/></small>{/if}
     </section>
 </details>

@@ -25,19 +25,13 @@ export const providers = {
 } as const;
 
 export type Provider = keyof typeof providers;
-export type ModelConfig = { provider: Provider; model: string; apiKey: string; reasoningEffort: ReasoningEffort };
+export type ModelConfig = { language: import('../i18n/index.ts').Language; provider: Provider; model: string; apiKey: string; reasoningEffort: ReasoningEffort };
 export function validEffort(provider: Provider, effort: ReasoningEffort) {
     return Object.hasOwn(providers, provider) && providers[provider].efforts.some(value => value === effort);
 }
 
-export function effortLabel(effort: ReasoningEffort) {
-    if (effort === 'off') return '关';
-    if (effort === 'on') return '开';
-    return effort;
-}
-
 export type ProbeRequest = ModelConfig;
-export type ProbeResult = { passed: boolean; detail: string; status?: number };
+export type ProbeResult = { passed: boolean; message: import('../i18n/index.ts').PlainMessage; detail: string; status?: number };
 export type ToolCall = {id: string; index: number; batchId?: string; tool: string; args: Fields; invalid?: boolean; error?: string};
 export const MAX_MODEL_REQUEST_MS = 60_000;
 export type DecisionRequest = ModelConfig & { kind: 'decision'; observation: string; timeoutMs: number };
