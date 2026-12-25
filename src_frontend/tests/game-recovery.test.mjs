@@ -607,6 +607,18 @@ test('two real invitations stay separate when a target leaves while a helper is 
     const witches=roles.flatMap((r,i)=>r==='awakened_witch' ? [i] : []);
     const villagers=roles.flatMap((r,i)=>r==='villager' ? [i] : []);
     const helper=pages[villagers[0]];
+    const delayed=Promise.withResolvers();
+    let sentChat;
+    await forwardSocket(helper,server.url,server.url,m=>{
+        if(m.data?.text==='只在本邀请讨论')sentChat=m.request_id;
+    },(m,route)=>{
+        if(sentChat && m.request_id===sentChat && m.ok){
+            delayed.resolve(()=>route.send(JSON.stringify(m)));
+            return false;
+        }
+    });
+    await helper.reload();
+    await helper.locator('.live-phase').waitFor();
     async function propose(witch,target,helpers) {
         const form=pages[witch].locator('[data-skill="cooperative_poison"]');
         const ability=pages[witch].locator('[data-ability="cooperative_poison"]:enabled');
@@ -671,11 +683,25 @@ test('two real invitations stay separate when a target leaves while a helper is 
     const channel=helper.locator('[data-channel="collaboration"][data-invite="'+doomed+'"]');
     await channel.getByLabel('发言内容').fill('只在本邀请讨论');
     await button(channel,'发送发言').click();
+    const deliver=await delayed.promise;
+    const editor=channel.getByLabel('发言内容');
+    await editor.fill('');await editor.fill('只在本邀请讨论');
+    await secondTab.click();
+    deliver();
+    assert.equal(await helper.getByLabel('发言内容').inputValue(),'另一份邀请的草稿');
+    await firstTab.click();
+    await channel.locator('.send[aria-busy="false"]').waitFor();
+    assert.equal(await editor.inputValue(),'只在本邀请讨论','a late receipt cannot consume retyped text');
     await peerTab.locator('.chat-unread').waitFor();
     assert.equal(await peerTab.locator('.chat-unread').innerText(),'1');
     await peerTab.click();
     await firstPeer.locator('[data-invite="'+doomed+'"] li').filter({hasText:'只在本邀请讨论'}).waitFor();
     assert.equal(await peerTab.locator('.chat-unread').count(),0);
+    // An unedited draft must still clear on its own receipt, even with another invitation open.
+    await editor.fill('本组第二条消息');
+    await button(channel,'发送发言').click();
+    await firstPeer.locator('[data-invite="'+doomed+'"] li').filter({hasText:'本组第二条消息'}).waitFor();
+    await helper.waitForFunction(el=>el.value==='',await editor.elementHandle());
     await secondTab.click();
     assert.equal(await helper.getByLabel('发言内容').inputValue(),'另一份邀请的草稿');
     await firstTab.click();

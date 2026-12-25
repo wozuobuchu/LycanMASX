@@ -1,5 +1,6 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
+    import { getOverlays } from '../overlays';
     let { count, children }: { count: number; children: Snippet } = $props();
     const id = $props.id();
     let trigger: HTMLButtonElement;
@@ -19,11 +20,17 @@
         up = below < 220 && above > below;
         box.style.setProperty('--available', Math.max(100, up ? above : below) + 'px');
     }
-    function escape(event: KeyboardEvent) {
-        if (!expanded || event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, :modal')) return;
-        if (box.contains(document.activeElement)) trigger.focus({preventScroll:true});
-        close();
-    }
+    const overlays = getOverlays();
+    $effect(()=>{
+        if (expanded) return overlays.show('audience',{
+            element:box,
+            outside:close,
+            escape:()=>{
+                if (box.contains(document.activeElement)) trigger.focus({preventScroll:true});
+                close();
+            },
+        });
+    });
     $effect(()=>{if (!count) close();});
     $effect(()=>{
         if (!expanded) return;
@@ -37,7 +44,6 @@
     });
 </script>
 
-<svelte:window onkeydown={escape} onpointerdown={e=>{if(!box.contains(e.target as Node)) close();}}/>
 <div role="group" aria-label="旁观成员" class={['audience', { up }]} bind:this={box}
     onpointerenter={e=>{if(e.pointerType==='mouse') preview=true;}}
     onpointerleave={()=>{if(!box.querySelector(':popover-open') && !box.querySelector('.watchers:focus-within')) preview=false;}}

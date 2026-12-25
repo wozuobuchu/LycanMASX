@@ -119,11 +119,10 @@
 
 dialog::backdrop { background:var(--scrim); }
 @container table (width < 900px) {
-    .table-heading { flex-wrap:wrap; }
+    .table-heading { --table-compact:1; flex-wrap:wrap; }
     .drawer-tools { flex:1 0 100%; }
     .drawer-tools button {position:relative;}
     .drawer-tools b {position:absolute;right:-2px;top:-4px;padding:0 3px;background:var(--pink);color:var(--on-canvas);font-size:10px;}
-    .table-columns { grid-template-columns:minmax(0,1fr); }
     .side-sheet:modal { position:fixed; margin:auto auto 8px; padding:0; width:min(96vw,500px); max-height:85dvh; overflow:auto; }
     .side-sheet .dismiss { position:absolute; right:6px; top:4px; z-index:1; }
     .player-dock { order:3; }
@@ -132,8 +131,7 @@ dialog::backdrop { background:var(--scrim); }
     .table-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; margin-bottom:8px; }
     .table-heading>div:first-child { grid-column:1 / -1; }
     .heading-tools { grid-area:2 / 2; }
-    .drawer-tools { grid-area:2 / 1; min-height:44px; }
-    .drawer-tools {flex-wrap:nowrap;gap:3px;}
+    .drawer-tools {grid-area:2 / 1; min-height:44px; flex-wrap:nowrap; gap:3px;}
     .live-table .drawer-tools button {color:var(--on-silver); background:var(--tab-glass);white-space:nowrap;gap:3px;padding:4px;font-size:12px;}
     .heading-tools {gap:4px;}
     .watchers { grid-template-columns:repeat(2,minmax(0,1fr)); padding:4px; gap:4px; }

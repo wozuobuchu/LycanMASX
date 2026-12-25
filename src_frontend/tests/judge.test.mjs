@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RoomFeed } from '../src/protocol/feed.ts';
 import { UINT64_MAX } from '../src/protocol/messages.ts';
-import { JudgePlayback, publicCue, BULLETIN_MS } from '../src/ui/judge-playback.ts';
+import { observeClock } from '../src/ui/table/clock.ts';
+import { JudgePlayback, observePlayback, publicCue, BULLETIN_MS } from '../src/ui/judge-playback.ts';
 import { judgeEvent, knowledgeText, privateKnowledge, submissionText, turnResult } from '../src/ui/judge-events.ts';
 
 function snapshot(feed, game, version, pub, priv = '0', period = {day:0, night:1}, stream = '4') {
@@ -15,6 +16,63 @@ function snapshot(feed, game, version, pub, priv = '0', period = {day:0, night:1
 function batch(game, events, extra = {}) {
     return {room_id:'7', game_id:game, version:'2', stream:'public', event:'event_batch', water:events.at(-1).seq, events, ...extra};
 }
+
+function visibility(t) {
+    const original=Object.getOwnPropertyDescriptor(globalThis,'document');
+    const page=new EventTarget();
+    Object.defineProperty(globalThis,'document',{value:page,configurable:true});
+    t.after(()=>{if(original)Object.defineProperty(globalThis,'document',original);else delete globalThis.document;});
+    return hidden=>{page.hidden=hidden;page.dispatchEvent(new Event('visibilitychange'));};
+}
+
+test('the table clock follows its current deadline across visibility changes and cleans up on handoff',t=>{
+    const hide=visibility(t), shown=[];
+    t.mock.timers.enable({apis:['Date','setTimeout'],now:0});
+    t.mock.method(performance,'now',()=>Date.now());
+    const stop=observeClock(2200.5,seconds=>shown.push(seconds));
+    t.mock.timers.tick(201);
+    assert.deepEqual(shown,[3,2]);
+    hide(true);
+    const previous=shown.length;
+    t.mock.timers.tick(1400);
+    assert.equal(shown.length,previous);
+    hide(false);
+    assert.equal(shown.at(-1),1);
+    stop();
+    const next=[];
+    const done=observeClock(Date.now()+1000,s=>next.push(s));
+    t.mock.timers.tick(1000);
+    done();
+    hide(true);hide(false);
+    assert.equal(shown.length,previous+1);
+    assert.deepEqual(next,[1,0]);
+    observeClock(null,s=>next.push(s));
+    assert.equal(next.at(-1),null);
+});
+
+test('hiding or detaching a table cancels queued banners and resumes only with fresh events',t=>{
+    const hide=visibility(t),feed=new RoomFeed('7','2'),shown=[];
+    t.mock.timers.enable({apis:['setTimeout']});
+    snapshot(feed,'8','1','0');
+    const stop=observePlayback(feed,item=>shown.push(item?.seq??null));
+    const deaths=(...seqs)=>feed.receiveBatch(batch('8',seqs.map(seq=>({event:'death',seat:1,seq}))));
+    deaths('1','2');
+    assert.equal(shown.at(-1),'1');
+    hide(true);
+    deaths('3');
+    snapshot(feed,'8','3','3');
+    t.mock.timers.tick(BULLETIN_MS*3);
+    assert.equal(shown.at(-1),null);
+    hide(false);hide(false);
+    deaths('4','5');
+    assert.deepEqual(shown.filter(Boolean),['1','4']);
+    stop();
+    hide(true);hide(false);
+    deaths('6');
+    t.mock.timers.tick(BULLETIN_MS*3);
+    assert.equal(shown.at(-1),null);
+    assert.deepEqual(shown.filter(Boolean),['1','4']);
+});
 
 test('a visible table plays every live bulletin for two seconds across the opening snapshot and settlement', t => {
     t.mock.timers.enable({apis:['setTimeout']});

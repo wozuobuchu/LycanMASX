@@ -1,5 +1,5 @@
 import { compareSeq, type Batch, type Board, type Pair } from '../protocol/messages.ts';
-import type { RoomEventObserver } from '../protocol/feed.ts';
+import type { RoomEventObserver, RoomFeed } from '../protocol/feed.ts';
 import { judgeEvent, periodOf, privateKnowledge, type Bulletin, type Period } from './judge-events.ts';
 
 export const BULLETIN_MS = 2000;
@@ -99,4 +99,25 @@ export class JudgePlayback implements RoomEventObserver {
         this.game = null;
         this.show(null);
     }
+}
+
+/** On return to the visible table, subscribe at the current water without replaying old banners. */
+export function observePlayback(feed:RoomFeed, show:(item:Announcement|null)=>void) {
+    const playback = new JudgePlayback(show);
+    let unsubscribe:(()=>void) | undefined;
+    function stop() {
+        unsubscribe?.();
+        unsubscribe = undefined;
+        playback.clear();
+    }
+    function visibility() {
+        if (document.hidden) stop();
+        else unsubscribe ??= feed.observeEvents(playback);
+    }
+    visibility();
+    document.addEventListener('visibilitychange',visibility);
+    return () => {
+        document.removeEventListener('visibilitychange',visibility);
+        stop();
+    };
 }

@@ -4,7 +4,48 @@ import { ActionQueue, allowed, chatText } from '../src/protocol/actions.ts';
 import { Connection } from '../src/protocol/connection.ts';
 import { GameError } from '../src/protocol/messages.ts';
 import { roomResult } from '../src/protocol/room-result.ts';
+import { acceptDraft, canSend, chatChannels, pruneDrafts } from '../src/ui/chat/channels.ts';
+import { chatHistory, unreadCounts } from '../src/ui/chat/history.ts';
 import { ChatAttention, pendingChoices } from '../src/ui/chat-attention.ts';
+
+test('chat maps stream, invitation and read permission to the right tab and unread count',()=>{
+    const actions=[{action:'game_chat',channel:'game'}, {action:'game_chat',channel:'faction'},
+        ...['1','2'].map(decision_id=>({action:'game_chat',channel:'collaboration',decision_id})),{action:'spectator_chat'}];
+    const self={chat:{game:'write',faction:'read',collaboration:'write',spectator:'write'},actions};
+    const tabs=chatChannels({room:{running:true},self});
+    assert.deepEqual(tabs.map(t=>t.key),['main','faction','invite/1','invite/2','spectator']);
+    assert.deepEqual(tabs.map(t=>canSend(t,true,false)),[true,false,true,true,true]);
+    assert.deepEqual(tabs.map(t=>canSend(t,true,true)),[false,false,false,false,true]);
+    assert.equal(canSend(tabs[0],false,false),false);
+    assert.equal(tabs[3].action,actions[3]);
+    const row=(stream,seq,channel,decision_id)=>({stream,live:true,event:{event:'chat',seq,channel,decision_id}});
+    const lines=[row('public','1','game'),row('public','2','faction'),row('private','1','faction'),
+        row('private','2','collaboration','2'),row('private','3','collaboration','3'),row('private','4','game'),
+        row('private','5','spectator')];
+    const {groups,hiddenIds}=chatHistory(tabs,lines,[]);
+    assert.deepEqual(hiddenIds,['public/2','private/3','private/4']);
+    assert.deepEqual(groups.main.map(l=>l.id),['public/1']);
+    assert.deepEqual(groups['invite/2'].map(l=>l.id),['private/2']);
+    assert.deepEqual(unreadCounts(groups,{main:'public/1',spectator:'private/5'}),
+        {main:0,faction:1,'invite/1':0,'invite/2':1,spectator:0});
+    const lobby=chatChannels({room:{running:false},self:{actions:[actions[4]],chat:{spectator:'write'}}});
+    assert.deepEqual(lobby.map(t=>t.channel),['spectator']);
+    assert.equal(chatHistory(lobby,[],[{local_index:1,event:'chat'}]).groups.main[0].id,'room/1');
+});
+
+test('a withdrawn invitation and its late receipt cannot erase another or a retyped draft',()=>{
+    const drafts={'invite/1':{text:'同样的回复',intentId:'a'},'invite/2':{text:'同样的回复',intentId:'b'}};
+    pruneDrafts(drafts,[{key:'invite/2'}]);
+    assert.deepEqual(Object.keys(drafts),['invite/2']);
+    acceptDraft(drafts,'a');
+    assert.equal(drafts['invite/2'].intentId,'b');
+    drafts['invite/2']={text:'同样的回复'};
+    acceptDraft(drafts,'b');
+    assert.equal(drafts['invite/2'].text,'同样的回复');
+    drafts['invite/2'].intentId='c';
+    acceptDraft(drafts,'c');
+    assert.deepEqual(drafts,{});
+});
 
 test('chat skips initial, replayed, judge and own lines, and only opens for a new peer', () => {
     const policy=new ChatAttention();

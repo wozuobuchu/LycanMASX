@@ -6,6 +6,7 @@
     import Login from './Login.svelte';
     import Directory from './Lobby.svelte';
     import { managementText } from './session-errors';
+    import { Overlays, provideOverlays } from './overlays';
     import { HumanSession } from './session.svelte';
     import { FRONTEND_VERSION } from '../data/version';
     import { storedIdentity } from '../protocol/servers';
@@ -66,11 +67,16 @@
             document.getElementById('tool-handle')?.focus({preventScroll:true});
         }
     }
-    function outside(event: PointerEvent) {
-        cancelPreview();
-        if (event.target instanceof Element && event.target.closest(".main-nav")) return;
-        if (toolsVisible && !dock.contains(event.target as Node) && !document.querySelector('dialog:modal')) collapse(false);
-    }
+    const overlays = provideOverlays(new Overlays());
+    $effect(() => {
+        if (toolsVisible) return overlays.show('tools',{
+            element:dock,
+            escape:restoreFocus => void collapse(restoreFocus && (pinned || !!route.panel)),
+            outside:target => {
+                if (!(target instanceof Element && target.closest('.main-nav'))) void collapse(false);
+            },
+        });
+    });
     function leaveDock() {
         cancelPreview();
         hovered = false;
@@ -117,13 +123,9 @@
     }
 </script>
 
-<svelte:window onpointerdown={outside} onblur={leaveDock} onkeydown={(event) => {
-    cancelPreview();
-    if (event.key === 'Escape' && (route.panel || toolsVisible) && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
-        event.preventDefault();
-        collapse();
-    }
-}} />
+<svelte:window onblur={leaveDock}
+    onpointerdown={event=>{cancelPreview();overlays.pointer(event);}}
+    onkeydown={event=>{cancelPreview();overlays.key(event);}} />
 <svelte:head><link rel="icon" href={mark} /></svelte:head>
 {#if session.game.bound !== null || route.panel === 'guide'}
     {#await import('../../assets/table/cards.svg?raw') then sheet}

@@ -1,0 +1,174 @@
+.player-dock {order:3;position:relative;display:grid;align-items:start;gap:8px;min-width:0;}
+.player-dock .personal-column[open]:not(:modal) {position:relative; inset:auto;max-height:none;overflow:visible;}
+.player-dock .turn-slot {min-width:0;}
+.player-dock .table-fold {margin-top:8px;}
+.player-dock .fold-body {max-height:120px;overflow:auto;}
+.player-dock .personal-sheet {
+    display:grid; grid-template-columns:clamp(102px,14cqw,161px) minmax(0,1fr); gap:6px 14px; align-items:center;
+    padding:8px 12px 8px 0; background:var(--role-glass);
+    border-top-color:var(--tint); min-height:122px;
+}
+.player-dock .personal-sheet>h2 {display:none;}
+.identity-copy {--title-size:21px; min-width:0;}
+.identity-copy .section-title {padding:2px 9px;}
+.identity-copy .section-title h3 {font-size:var(--title-size);margin:0;}
+.identity-copy small {color:var(--muted);}
+.identity-copy>small {display:block; margin:4px 0 0 19px;}
+.personal-column .personal-art {grid-column:1;grid-row:1/3; width:100%; max-width:164px; min-height:106px; margin:0; }
+.personal-column .personal-art>img {width:auto; height:108px; margin:auto;}
+.personal-column .personal-art .role-art {
+    position:absolute; inset:-17px 0 -8px; aspect-ratio:auto; background:none; overflow:visible;
+}
+.personal-column .personal-art .role-art::after {display:none;}
+.personal-column .personal-art .role-art>img {
+    top:auto; height:calc(100% / (1 - var(--portrait-top))); object-fit:contain; object-position:center bottom;
+}
+.personal-column .personal-art .awakening-mark {left:0; width:min(20%,30px);}
+.personal-column .personal-tools {display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px; grid-column:2; margin:0; padding:0; border:0;}
+.personal-column .personal-tools h3 {display:none;}
+.personal-column .personal-tools button {margin:0;width:auto;}
+.personal-notice {position:absolute;z-index:6;pointer-events:none;grid-column:1/-1; grid-row:1;}
+.personal-notice .judge-slot {width:100%;height:100%;margin:auto;}
+.personal-column:modal .personal-sheet {padding:28px 12px 10px;}
+.personal-column:modal .identity-copy {padding-right:38px;}
+
+@container table (width < 530px) {
+    .identity-copy {--title-size:18px;}
+    .personal-column:modal .personal-sheet {gap:5px;grid-template-columns:min(32%,108px) minmax(0,1fr);}
+    .personal-column:modal .identity-copy .section-title small {display:none;}
+}
+
+.private-label {font-size:12px;letter-spacing:.1em;color:var(--role-ink);}
+.dock-rest {
+    display:flex;align-items:center;justify-content:center;gap:14px;color:var(--ink);min-width:0;
+    background:var(--glass);border-block:1px solid var(--hairline);padding:6px 12px;overflow:auto;
+}
+.player-dock .turn-receipt {font-size:14px;overflow-wrap:anywhere;}
+.player-dock .turn-receipt:is([data-submit-state=failed],[data-submit-state=unknown]) {color:var(--red);}
+.turn-description {min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+.turn-description>small {display:block;color:var(--muted);font-weight:600;margin-top:4px;}
+.player-dock :is(.turn-card,.turn-rest) {
+    position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;height:100%;padding:8px 19px 8px 15px;color:var(--ink);
+}
+.turn-card .turn-tabs {flex:none;min-height:45px;margin:0;}
+.player-dock .turn-title {margin:0;line-height:1.3;}
+.turn-card #turn-content {display:flex;flex-direction:column;min-height:0;flex:1;}
+.turn-card .turn-description {flex:1;min-height:0;}
+/* Fit a complete row of choices between the tabs and the fixed confirmation buttons. */
+.turn-card:has(.turn-tabs) .turn-description {container-type:size;}
+.turn-card:has(.turn-tabs) .chips {margin-top:0;}
+.turn-card:has(.turn-tabs) .chips button {min-height:min(44px,100cqh);padding-block:2px;font-size:13px;}
+.turn-card[data-action=sheriff_candidacy] .turn-description {align-content:safe center;}
+.turn-card .turn-controls {flex:none;margin:2px 0 0;flex-wrap:nowrap;}
+.turn-card .turn-controls button {position:relative;min-width:0;line-height:1.25;}
+.turn-card .turn-controls button[aria-busy=true]::before {position:absolute;right:3px;bottom:2px;}
+.turn-controls.signup button {width:104px;}
+.turn-controls.signup button[aria-pressed=true] {
+    opacity:1;clip-path:none;border-color:transparent;color:var(--accent);font-weight:700;
+    background:var(--tab-face);
+}
+.turn-controls.signup button[aria-pressed=true]::after {content:"";position:absolute;pointer-events:none;opacity:1;}
+.turn-rest .turn-receipt,.turn-rest p {
+    margin-block:auto;min-height:0;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;
+}
+.turn-rest .turn-receipt:has(button) {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;}
+.turn-rest .turn-receipt button {flex:none;font-size:13px;clip-path:var(--cut);}
+.turn-rest .turn-title {overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;}
+.turn-rest:not(.turn-result) .turn-title {margin-block:auto;}
+.turn-result .turn-title {font-size:clamp(20px,1.7cqw,24px);color:var(--accent);text-wrap:balance;}
+.turn-result p {width:68%;font-size:14px;}
+.turn-result::after {
+    content:"";position:absolute;inset:6% 3% 6% auto;width:min(32%,196px);pointer-events:none;
+    background:url('../../../assets/table/confirmed.svg') center / contain no-repeat;
+}
+@media(prefers-reduced-motion:no-preference) {
+    @keyframes turn-light {from {opacity:.62;}}
+    .turn-result::after {animation:turn-light .2s ease-out;}
+    @keyframes lift-note {from {opacity:.2;transform:translateY(9px);}}
+    .table-fold[open] .fold-body {animation:lift-note .2s ease-out;}
+    .personal-notice .judge-slot {animation:disclose 1.2s ease-out;}
+    @keyframes disclose {from {transform:scaleX(.85);opacity:.42;} 38% {transform:none;opacity:1;}}
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+    .personal-art:not(.dealing) {animation:hover-card 5.7s ease-in-out infinite alternate;animation-play-state:var(--motion-state,running);}
+    .personal-art:not(.dealing) .role-art {transition:transform .25s ease;}
+    .personal-art:not(.dealing):hover .role-art {transform:rotateY(var(--yaw,0deg)) rotateX(var(--pitch,0deg)) scale(1.04);}
+    @keyframes hover-card {to {translate:0 -3px;}}
+}
+
+/* Keep the two pieces in the same light, without clipping the skill or history popovers. */
+.player-dock .turn-slot, .player-dock .dock-rest, .personal-column .personal-sheet {
+    position:relative; isolation:isolate; border:0; box-shadow:none; background:none;
+}
+.player-dock .turn-slot::before, .player-dock .dock-rest::before, .personal-column .personal-sheet::before {
+    content:""; position:absolute; pointer-events:none; z-index:-1; inset:0;
+    clip-path:polygon(0 7%,17% 0,100% 0,100% 84%,96% 100%,0 100%);
+    background:var(--dots),var(--glass);
+    box-shadow:inset 0 1px var(--tint,var(--accent)),inset 0 -1px var(--hairline);
+}
+.player-dock .personal-sheet::before {
+    clip-path:polygon(4% 0,100% 0,100% 94%,57% 100%,0 100%,0 16%);
+    background:var(--role-glass);
+}
+@container table (min-width:900px) {
+    /* Extend only the backing through the disclosure row, leaving the overlay anchor in place. */
+    .player-dock .personal-sheet[data-hand]::before {
+        height:var(--dock-height);
+        clip-path:polygon(4% 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 12%);
+    }
+}
+.player-dock .personal-art::before {
+    content:""; position:absolute; inset:0 3%; z-index:-1;
+    background:linear-gradient(29deg,#adc8d3ad,transparent 48%,#f6f6ff40 48.5%,#9ba6ae22);
+    clip-path:polygon(0 10%,97% 0,87% 77%,24% 100%);
+}
+.player-dock .turn-caption {width:max-content;padding:0 20px 0 10px;border-left:3px solid var(--accent);background:var(--veil);letter-spacing:.09em;}
+.player-dock .turn-title {font-family:var(--title-font);font-weight:700;letter-spacing:.03em;}
+.player-dock .turn-controls button {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability {clip-path:var(--cut);}
+.player-dock .personal-sheet .ability:focus-visible {outline-offset:-4px;}
+.player-dock .turn-controls button:focus-visible {outline-offset:-5px;}
+.player-dock .submitted {position:absolute;inset:0;margin:0;padding:0;border:0;pointer-events:none;}
+.player-dock .submitted summary {
+    display:flex;align-items:center;justify-content:center;gap:8px;width:max-content;margin-left:auto;margin-right:5px;
+    min-height:44px;padding-inline:8px;color:var(--accent);font-weight:600;pointer-events:auto;
+}
+.player-dock .submitted summary::after {
+    content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);
+}
+.player-dock .submitted[open] summary::after {transform:translateY(2px) rotate(225deg);}
+.player-dock .submitted[open] summary {color:var(--ink);}
+.player-dock .submitted>strong {position:absolute;top:12px;left:16px;color:var(--ink);font-size:14px;}
+.player-dock .submitted>div {
+    position:absolute;inset:44px 16px 8px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;
+    color:var(--ink);font-size:14px;border-top:1px solid var(--hairline);
+}
+.turn-slot:has(.submitted[open]) :is(.turn-card,.turn-rest) {visibility:hidden;}
+.turn-slot:has(.submitted) :is(.turn-tabs,.turn-title),.turn-card:has(.signup) .turn-title {margin-right:96px;}
+.turn-slot:has(.submitted) .turn-card .turn-title {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+
+.personal-column .fold-body {overscroll-behavior:contain;scrollbar-gutter:stable;}
+.personal-column {
+    --role-glass:var(--dots),var(--role-wash),var(--glass);
+}
+.personal-column:modal {background:var(--sheet);}
+.personal-column .table-fold {background:none; border:0;}
+.personal-column .table-fold summary {
+    color:var(--role-ink); background:var(--role-wash),var(--silver);
+    clip-path:var(--cut); outline-offset:-5px;
+}
+.personal-column .record-count {font-weight:500; margin-left:auto;}
+.personal-column .personal-tools button[aria-pressed=true] {
+    color:var(--role-ink); background:var(--role-wash),var(--control);
+    border-color:var(--role-ink);
+}
+.personal-column .table-fold summary:hover {background:var(--raised);}
+.personal-column .table-fold[open] summary {background:var(--role-ink); color:var(--on-canvas);}
+.personal-column .table-fold[open] .record-count {color:inherit;}
+.personal-column .table-fold summary::after {border-color:currentColor; margin-inline-start:4px;}
+.personal-column .table-fold summary:focus-visible {outline-color:currentColor;}
+.personal-column .fold-body {
+    background:var(--role-wash),var(--sheet); color:var(--ink); backdrop-filter:blur(14px);
+    border-top:2px solid var(--role-ink);
+}
+.personal-column .fold-body:focus-visible {outline:2px solid var(--role-ink);outline-offset:-3px;}

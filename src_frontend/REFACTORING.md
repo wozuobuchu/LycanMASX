@@ -1,6 +1,6 @@
 # 前端技术债与重构优先级
 
-**第五轮已拆分 AI 唤醒判断与网络同步状态，梳理了录像及断线恢复。** 下一批建议检查牌桌与聊天交互，重点验证焦点、草稿、阅读位置和窄屏布局。
+**第六轮已完成牌桌、聊天与浮层重构，原评估的七组工作均已落地。** 后续建议先整理全局样式和界面国际化，再结合回归测试和性能数据复评。
 
 本文保留提交 `9d3f9a2` 的评分与规模作为基准。首轮实施前复核了源码、测试入口和已有用例，补充了原测试未直接覆盖的场景。当前行为和测试命令见[前端开发指南](DEVELOPMENT.md)。
 
@@ -33,7 +33,7 @@
 | 4 | 会话分层与文案解耦（已拆分） | 高 | 中高 | 真人和各 AI 席独立恢复，旧连接的回调不会修改新会话 |
 | 5 | [AI 提示词与证据构建](#第四轮实施结果)（已拆分） | 高 | 中 | 相同场景下模型可见的信息、行动和回查范围保持一致 |
 | 6 | [网络同步、录像恢复与 AI 唤醒](#第五轮实施结果)（已拆分） | 中高 | 高 | 公私流分别推进，缺页可识别，已读消息不会重复触发推理 |
-| 7 | 牌桌交互与样式 | 中 | 中 | 宽窄屏切换、焦点恢复、草稿和折叠状态稳定 |
+| 7 | [牌桌交互与样式](#第六轮实施结果)（已拆分） | 中 | 中 | 宽窄屏切换、焦点恢复、草稿和折叠状态稳定 |
 
 ## 1–2. AI 托管
 
@@ -137,9 +137,15 @@
 
 ## 7. 牌桌交互与样式
 
-[GameTable.svelte](src/ui/GameTable.svelte#L57) 同时管理法官播报订阅、尺寸测量、抽屉、聊天折叠和时钟。[Chat.svelte](src/ui/Chat.svelte#L18) 还负责频道权限、消息分组、未读和滚动。建议优先分离聊天数据计算与 DOM 操作，再拆牌桌抽屉和焦点管理。
+### 第六轮实施结果
 
-响应式布局要一起检查 [组件内的宽度判断](src/ui/GameTable.svelte#L128)、[牌桌容器查询](src/ui/table.css#L121)和[浮层布局](src/ui/table/layers.css#L137)。现有测试覆盖 899.625 px 和 900 px 的切换。保留同一份聊天内容，验证切换宽度后草稿不丢、阅读位置不跳，用户手动折叠的[公开票型](tests/game-recovery.test.mjs#L362)不会被新消息重新展开。
+- [真人会话](src/ui/session.svelte.ts)按当前快照生成[可见频道和发送权限](src/ui/chat/channels.ts)，按频道保留已读位置和草稿。协作邀请按决策 ID 隔离，成功回执只清除提交 ID 一致的草稿。[聊天历史](src/ui/chat/history.ts)按公私流和可见频道分组，再计算未读数。
+- [聊天视图](src/ui/Chat.svelte)保留当前频道和输入框。[滚动控制](src/ui/chat/viewport.svelte.ts)在读者位于底部时跟随新消息，切换布局时保留同一列表和阅读位置。主动切换频道仍滚到末尾。
+- [浮层](src/ui/overlays.ts)统一处理外部点击和 Esc。浏览器负责原生模态框和弹出层，工具栏、观战名单和聊天依次处理其余关闭请求。[牌桌抽屉](src/ui/table/sheets.svelte.ts)管理手牌、聊天和固定状态。新待办优先，自动展开聊天不能抢占其他浮层。
+- [布局测量](src/ui/table/layout.ts)读取[容器查询](src/ui/table.css)确定的模式。牌桌净宽小于 900 px 时使用抽屉。[席位](src/ui/table/seats.css)和[个人操作区](src/ui/table/dock.css)各自维护局部样式，[分层布局](src/ui/table/layers.css)协调横屏和低高度。
+- [法官播报](src/ui/judge-playback.ts)随当前事件源订阅和清理。[倒计时](src/ui/table/clock.ts)只在显示秒数变化时唤醒，后台暂停，恢复可见时按截止时间重算。
+
+[聊天联调](tests/game-room/chat.mjs)组合验证 899.625 px 与 900 px 切换、草稿、滚动、未读、逐层关闭和焦点恢复。[恢复联调](tests/game-recovery.test.mjs)覆盖两份协作邀请、迟到回执及手动折叠票型。[消息测试](tests/actions.test.mjs)和[播报测试](tests/judge.test.mjs)分别检查频道隔离与计时清理。
 
 ## 测试维护与回归验证
 
@@ -148,7 +154,7 @@
 | 测试文件 | 基准行数 | 建议保留或提取的场景 |
 | --- | ---: | --- |
 | [game-ai-dialogue.test.mjs](tests/game-ai-dialogue.test.mjs) | 3,915 | 已按场景拆分为[八个对话测试文件](tests/ai-dialogue/)，保留统一入口 |
-| [game-room.test.mjs](tests/game-room.test.mjs) | 1,560 | 保留本机服务端下的牌桌交互、权限与布局 |
+| [game-room.test.mjs](tests/game-room.test.mjs) | 1,560 | 已按[播报、房间权限、配牌、布局和聊天](tests/game-room/)拆分，保留统一入口 |
 | [ai-turn.test.mjs](tests/ai-turn.test.mjs) | 1,193 | 已按[证据、提示词、调度、行动、工具和笔记](tests/ai-turn/)拆分，保留统一入口 |
 | [browser.test.mjs](tests/browser.test.mjs) | 1,174 | 保留离线图鉴、键盘焦点、触摸及资源失败回退 |
 | [actions.test.mjs](tests/actions.test.mjs) | 779 | 实时观察、主动核对和重连恢复已复用同一组证据样例 |

@@ -1,6 +1,7 @@
 import { GameSession } from '../session/game-session.svelte';
 import { isId, type Fields, type Pair, type Participant } from '../protocol/messages';
 import { upgradeSeatMarks } from './seat-marks.svelte';
+import { acceptDraft, chatChannels, pruneDrafts, type ChatChannel, type Drafts } from './chat/channels';
 import { reason } from './session-errors';
 
 type Navigate = (view: 'login' | 'lobby' | 'table') => void;
@@ -12,7 +13,8 @@ export class HumanSession {
     messages = $state.raw<Fields[]>([]);
     // Reading progress follows the retained history. Drafts also depend on who can receive them.
     chatRead = $state<Record<string,string>>({});
-    chatDrafts = $state<Record<string,{text:string;intentId?:string}>>({});
+    chatDrafts = $state<Drafts>({});
+    channels = $state.raw<ChatChannel[]>([]);
     private chatRunning?: boolean;
     private roomMessageIndex = 0;
     closedGame = $state.raw<{room:string; game:string; players:Participant[]} | null>(null);
@@ -37,9 +39,7 @@ export class HumanSession {
             action:state => {
                 if (state === 'unknown') this.reconcileChatEcho();
                 const id = state === 'accepted' && this.game.queue?.acceptedChatId;
-                if (id) for (const [channel,draft] of Object.entries(this.chatDrafts)) {
-                    if (draft.intentId === id) delete this.chatDrafts[channel];
-                }
+                if (id) acceptDraft(this.chatDrafts,id);
             },
         });
     }
@@ -56,6 +56,7 @@ export class HumanSession {
 
     private clearChat() {
         this.messages = [];
+        this.channels = [];
         this.chatRead = {};
         this.chatDrafts = {};
         this.chatRunning = undefined;
@@ -66,6 +67,8 @@ export class HumanSession {
         if (changedScope) this.clearChat();
         else if (this.chatRunning !== pair.room.running) this.chatDrafts = {};
         this.chatRunning = pair.room.running;
+        this.channels = chatChannels(pair);
+        pruneDrafts(this.chatDrafts,this.channels);
         if (previous && previous.room.window_id !== pair.room.window_id && !game.queue?.hasPending && this.turnFeedback)
             game.actionStatus = null;
         game.queue?.restore(pair);

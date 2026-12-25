@@ -5,19 +5,9 @@
 
     let { hand }: { hand: Hand } = $props();
     const knownWolves = $derived(Array.isArray(hand.known_wolves) ? hand.known_wolves : []);
-    let records: HTMLDetailsElement;
-    function dismiss(event: KeyboardEvent) {
-        if (event.key !== 'Escape' || event.defaultPrevented || !records.open ||
-            !(event.target instanceof Node) || !records.contains(event.target)) return;
-        // Dismiss the inner layer first, leaving the mobile hand dialog in place.
-        event.preventDefault();
-        records.open = false;
-        records.querySelector('summary')?.focus({preventScroll: true});
-    }
 </script>
 
-<svelte:window onkeydown={dismiss}/>
-<details class="table-fold" bind:this={records}>
+<details class="table-fold" data-escape-close>
     <summary>私有知识 <span class="record-count">{hand.knowledge?.length ?? 0} 条记录{#if knownWolves.length} · 已知狼人 {knownWolves.length} 席{/if}</span></summary>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The independently scrolling history needs keyboard access.) -->
     <section class="fold-body" tabindex="0" aria-label="个人记录">

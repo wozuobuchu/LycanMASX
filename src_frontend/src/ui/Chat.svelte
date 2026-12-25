@@ -4,7 +4,9 @@
     import type { Fields, Pair } from '../protocol/messages';
     import { actionKey, chatText } from '../protocol/actions';
     import { seatName } from './game-labels';
-    import { judgeEvent, periodOf, type Period } from './judge-events';
+    import { canSend, type ChatChannel } from './chat/channels';
+    import { chatHistory, systemMessages, unreadCounts } from './chat/history';
+    import { ChatViewport, revealTab, scrollTabs } from './chat/viewport.svelte';
     import type { HumanSession } from './session.svelte';
     import { ChatAttention } from './chat-attention';
     import GameGlyph from './GameGlyph.svelte';
@@ -12,46 +14,20 @@
     let selected=$state('main');
     const drafts=$derived(session.chatDrafts), seen=$derived(session.chatRead);
     let box:HTMLOListElement, input:HTMLTextAreaElement, strip:HTMLElement;
-    let atBottom=$state(true);
+    const viewport = new ChatViewport();
     const room=$derived(pair.room), self=$derived(pair.self);
-    const actions=$derived(self.actions.filter(a=>a.action==='game_chat' || a.action==='spectator_chat'));
-    const tabs=$derived.by(()=>{
-        const tabs=[{key:'main',channel:room.running ? 'game' : 'spectator',label:'公共聊天',decision:undefined as string|undefined}];
-        if (room.running && self.chat.faction) tabs.push({key:'faction',channel:'faction',label:'狼队',decision:undefined});
-        for(const a of actions.filter(a=>a.channel==='collaboration' && a.decision_id!==undefined && self.chat.collaboration))
-            tabs.push({key:'invite/'+a.decision_id,channel:'collaboration',label:'协作 '+a.decision_id,decision:a.decision_id});
-        if(room.running && self.chat.spectator) tabs.push({key:'spectator',channel:'spectator',label:'观战',decision:undefined});
-        return tabs;
-    });
+    const tabs=$derived(session.channels);
     const tab=$derived(tabs.find(t=>t.key===selected) ?? tabs[0]);
-    const action=$derived(actions.find(a=>(a.channel ?? 'spectator')===tab.channel && a.decision_id===tab.decision));
-    const writable=$derived(!!action && self.chat[tab.channel]==='write' && !(expired && action.action==='game_chat') && session.game.online);
+    const action=$derived(tab.action);
+    const writable=$derived(canSend(tab, session.game.online, expired));
+    function label(t:ChatChannel) {
+        if (t.key==='main') return '公共聊天';
+        if (t.key==='faction') return '狼队';
+        if (t.key==='spectator') return '观战';
+        return '协作 '+t.decision;
+    }
     const audience=$derived(!room.running ? '全房可见' : tab.key==='main' ? '公开发言' : tab.key==='faction' ? '仅互认狼队友可见' : tab.key==='spectator' ? '仅观战区可见' : '仅本组协助者可见');
-    const system:Record<string,string>={member_joined:'加入了房间',member_left:'离开了房间',member_kicked:'已被移出',host_changed:'成为房主'};
-    type Line={id:string;live?:boolean;m:Fields;kind:'system'|'judge'|'chat';text?:string};
-    const {groups,hiddenIds}=$derived.by(()=>{
-        const groups:Record<string,Line[]> = Object.fromEntries(tabs.map(t=>[t.key,[]]));
-        const hiddenIds:string[]=[];
-        let period:Period|undefined = session.game.history[0]?.stream==='public' && session.game.history[0].event.seq==='1' ? 'start' : undefined;
-        function append(m:Fields,id:string,isPublic:boolean,live:boolean,idle=false) {
-            const event=String(m.event);
-            if(event==='chat') {
-                const key=idle || (isPublic && m.channel==='game') ? 'main' : m.channel==='collaboration' ? 'invite/'+m.decision_id : String(m.channel);
-                const permitted=idle || (isPublic ? m.channel==='game' :
-                    m.channel==='faction' || m.channel==='collaboration' || m.channel==='spectator');
-                if (permitted && Object.hasOwn(groups,key)) groups[key].push({m,id,live,kind:'chat'});
-                else if(live) hiddenIds.push(id);
-            } else if(isPublic && Object.hasOwn(system,event)) groups.main.push({m,id,kind:'system'});
-            else if(isPublic) {
-                const item=judgeEvent(m,period);
-                if(item) groups.main.push({m,id,kind:'judge',text:item.text});
-                if(event==='window_opened') period=periodOf(m) ?? period;
-            }
-        }
-        for(const row of session.game.history) append(row.event,row.stream+'/'+row.event.seq,row.stream==='public',row.live===true);
-        if(!room.running) for(const m of session.messages) append(m,'room/'+m.local_index,true,true,true);
-        return {groups,hiddenIds};
-    });
+    const {groups,hiddenIds}=$derived(chatHistory(tabs,session.game.history,room.running ? [] : session.messages));
     const attention = new ChatAttention();
     $effect(()=>{
         const hint=attention.update(groups,seen,self.user_id,choices,hiddenIds);
@@ -61,63 +37,23 @@
         });
     });
     const lines=$derived(groups[tab.key] ?? []);
-    const counts=$derived.by(()=>Object.fromEntries(tabs.map(t=>{
-        const items=groups[t.key], read=seen[t.key], index=read===undefined ? -1 : items.findIndex(l=>l.id===read);
-        return [t.key,items.length-index-1];
-    })));
+    const counts=$derived(unreadCounts(groups,seen));
     $effect(()=>{unread=Object.values(counts).reduce((a,b)=>a+b,0);});
-    function bottom() {if(box){box.scrollTop=box.scrollHeight;atBottom=true;}}
-    let readingOffset=0;
-    function onScroll() {
-        // A closed dialog can report a zero-sized viewport during a pending scroll event.
-        if(!visible || !box.clientHeight) return;
-        readingOffset=box.scrollTop;
-        atBottom=box.scrollHeight-readingOffset-box.clientHeight<30;
-    }
+    $effect(()=>{if (visible) return viewport.observe(box);});
+    $effect(()=>{if (visible) return revealTab(strip,tab.key);});
     $effect(()=>{
-        if (!visible) return;
-        // Growing the composer shrinks the reading viewport without changing
-        // the message list. Follow the tail only if it was already in view.
-        const resize = new ResizeObserver(()=>{
-            if (box.clientHeight && atBottom) bottom();
-        });
-        resize.observe(box);
-        void tick().then(()=>{
-            if(box && visible && !atBottom) box.scrollTop=readingOffset;
-        });
-        return ()=>resize.disconnect();
-    });
-    $effect(()=>{
-        const key=tab.key,last=lines.at(-1)?.id,show=visible && atBottom;
-        if(show && last) {seen[key]=last; tick().then(()=>{if(visible && tab.key===key && atBottom) bottom();});}
-    });
-    $effect(()=>{
-        const available=tabs.map(t=>t.key);
-        untrack(()=>{for(const key of Object.keys(drafts)) if(!available.includes(key)) delete drafts[key];});
-        if(!available.includes(selected)){selected='main';atBottom=true;}
-    });
-    $effect(()=>{
-        if (!visible) return;
-        const key=tab.key;
-        function revealTab(){
-            const current=strip.querySelector<HTMLElement>('button[aria-pressed="true"]');
-            if (!current || current.dataset.chatTab!==key) return;
-            const item=current.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
-            if (item.left<viewport.left) strip.scrollLeft+=item.left-viewport.left;
-            else if (item.right>viewport.right) strip.scrollLeft+=item.right-viewport.right;
+        const key=tab.key, last=lines.at(-1)?.id;
+        if (visible && viewport.atBottom && last) {
+            seen[key]=last;
+            void tick().then(()=>{if (visible && tab.key===key && viewport.atBottom && box) viewport.bottom(box);});
         }
-        // ResizeObserver also fires on initial layout, once the selected tab is measurable.
-        const observer=new ResizeObserver(revealTab);
-        observer.observe(strip);
-        return ()=>observer.disconnect();
     });
-    function scrollTabs(e:WheelEvent) {
-        if (e.ctrlKey || e.shiftKey || e.deltaX || strip.scrollWidth<=strip.clientWidth) return;
-        const previous=strip.scrollLeft;
-        strip.scrollLeft+=e.deltaY*(e.deltaMode===0 ? 1 : 32);
-        if (strip.scrollLeft!==previous) e.preventDefault();
+    $effect(()=>{if(tab.key!==selected) select(tab.key);});
+    function select(key:string) {
+        selected=key;
+        viewport.atBottom=true;
+        void tick().then(()=>{if (box && visible && tab.key===key) viewport.bottom(box);});
     }
-    function select(key:string){selected=key;atBottom=true;void tick().then(bottom);}
     export async function focusPublic(){select('main');await tick();input?.focus();}
     const participants=$derived((room.current_game ?? room.last_result)?.participants ?? []);
     function senderSeat(m:Fields) {
@@ -153,11 +89,11 @@
         {#if onClose}<button class="icon-button" aria-label={compact ? "关闭聊天" : "收起聊天"} onclick={onClose}>{#if compact}<GameGlyph name="close"/>{:else}<span class="fold-chevron" aria-hidden="true">❯</span>{/if}</button>{/if}
     </header>
     <div class="conversation" data-channel={tab.channel} data-invite={tab.decision}>
-        <ol class="chat-history" bind:this={box} onscroll={onScroll} aria-label={tab.label+'消息'}>
+        <ol class="chat-history" bind:this={box} onscroll={()=>{if(visible) viewport.remember(box);}} aria-label={label(tab)+'消息'}>
             {#each lines as line (line.id)}
                 {const m = $derived(line.m)}
                 <li class={[line.kind, { mine: line.kind === 'chat' && m.sender === self.user_id }]} data-channel-kind={m.channel}>
-                    {#if line.kind==='system'}{person(m,m.user_id)} {system[String(m.event)]}
+                    {#if line.kind==='system'}{person(m,m.user_id)} {systemMessages[String(m.event)]}
                     {:else if line.kind==='judge'}<b><GameGlyph name="judge" size={14}/>法官</b>
                         {#if m.event==='ballots' && Array.isArray(m.votes)}
                             <!-- Only set the initial state so new messages preserve the reader's choice. -->
@@ -179,19 +115,19 @@
                 </li>
             {:else}<li class="empty-chat">暂无消息</li>{/each}
         </ol>
-        {#if !atBottom && counts[tab.key]>0}<button class="new-lines" onclick={bottom}>有新消息 ↓</button>{/if}
+        {#if !viewport.atBottom && counts[tab.key]>0}<button class="new-lines" onclick={()=>viewport.bottom(box)}>有新消息 ↓</button>{/if}
         <form class="composer" onsubmit={e=>{e.preventDefault();send();}}>
             <textarea bind:this={input} aria-label="发言内容" disabled={!writable} placeholder={audience+(writable ? '' : '　当前不可发言')} rows="2" value={drafts[tab.key]?.text ?? ''}
                 oninput={e=>drafts[tab.key]={text:e.currentTarget.value}} onkeydown={e=>{if(e.key==='Enter' && !e.shiftKey && !e.isComposing){e.preventDefault();send();}}}></textarea>
             <nav bind:this={strip} class="chat-tabs framed-tabs" aria-label="聊天频道" onwheel={scrollTabs}>
                 {#each tabs as t (t.key)}
-                    <button type="button" title={t.label} data-chat-tab={t.key} aria-pressed={tab.key===t.key}
+                    <button type="button" title={label(t)} data-chat-tab={t.key} aria-pressed={tab.key===t.key}
                         onmousedown={e=>{if (e.button===0 && document.activeElement===input) e.preventDefault();}}
                         onclick={e=>{select(t.key);e.currentTarget.focus({preventScroll:true});}}>
                         {#if t.decision}
                             协作 <bdi class="tab-title" dir="rtl">{t.decision}</bdi>
                         {:else}
-                            {t.label}
+                            {label(t)}
                         {/if}
                         {#if counts[t.key]>0}<span class="chat-unread" aria-label={counts[t.key]+' 条未读'}>{counts[t.key]}</span>{/if}
                     </button>
