@@ -1,4 +1,4 @@
-import { compareSeq, GameError, isId, object, type Batch, type Fields, type Pair, type Private, type Room } from './messages.ts';
+import { compareSeq, GameError, isId, object, type Batch, type Fields, type Member, type Pair, type Private, type Room } from './messages.ts';
 import { RoomSync } from './sync.ts';
 
 export type RoomEventObserver = {
@@ -28,6 +28,16 @@ export class RoomFeed {
     constructor(roomId: string, userId: string) {
         this.roomId = roomId;
         this.userId = userId;
+    }
+
+    /** Recheck a pending confirmation against the latest complete membership and permissions. */
+    permitsRoomOperation(before:Pair, op:string, target?:Member) {
+        const current = this.pair;
+        if (!current || this.half || current.room.room_id !== before.room.room_id ||
+            current.room.game_id !== before.room.game_id || current.room.running !== before.room.running ||
+            current.self.private_stream_id !== before.self.private_stream_id) return false;
+        if (target && !current.room.members.some(m=>m.user_id===target.user_id && m.seat===target.seat)) return false;
+        return current.self.room_operations.some(o=>o.op===op && (!target || o.target_ids?.includes(target.user_id)));
     }
 
     /** A frozen local read may continue while only the private half of this same window is missing. */

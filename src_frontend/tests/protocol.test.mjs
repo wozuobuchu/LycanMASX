@@ -106,6 +106,31 @@ test('failed session writes shadow stale credentials independently per endpoint 
     assert.equal(storedIdentity(endpoint,'A'),null);
 });
 
+test('pending room confirmations require the same game, private stream and paired permissions',()=>{
+    const feed=new RoomFeed('1','2');
+    const target={user_id:'3',seat:null};
+    const ops=[{op:'close_room'},{op:'kick_member',target_ids:['3']}];
+    let version=0;
+    function publish({game_id='7',running=false,stream='4',permissions=ops}={}) {
+        const stamp={room_id:'1',game_id,version:String(++version),public_seq:'0',remaining_ms:null};
+        feed.snapshot({...stamp,event:'room_snapshot',running,configuration:{},members:[target]});
+        if (version>1) assert.equal(feed.permitsRoomOperation(before,'close_room'),false);
+        return feed.snapshot({...stamp,event:'private_snapshot',user_id:'2',private_stream_id:stream,
+            private_seq:'0',actions:[],chat:{},room_operations:permissions});
+    }
+    const before=publish();
+    publish();
+    assert.ok(feed.permitsRoomOperation(before,'close_room'));
+    assert.ok(feed.permitsRoomOperation(before,'kick_member',target));
+    publish({permissions:[{op:'kick_member',target_ids:['5']}]});
+    assert.equal(feed.permitsRoomOperation(before,'kick_member',target),false);
+    assert.equal(feed.permitsRoomOperation(before,'close_room'),false);
+    for (const update of [{game_id:'8'},{running:true},{stream:'6'}]) {
+        publish(update);
+        assert.equal(feed.permitsRoomOperation(before,'close_room'),false);
+    }
+});
+
 test('paired and paginated feed preserves private scope, water and UTF-8', () => {
     assert.ok(isId('18446744073709551615'));
     assert.deepEqual(['0','1','18446744073709551615'].sort(compareSeq),['18446744073709551615','0','1']);

@@ -3,7 +3,7 @@ import { templates } from '../../src/data/catalog.ts';
 
 // Only the wire boundary is simulated. The Release page still pairs and projects real snapshots.
 export async function mirrorRoom(page, origin, {
-    scene = 'result', watchers = 0, count = 6, empty = 0, invitations = [], spectatorHost = false, playerName,
+    scene = 'result', watchers = 0, count = 6, empty = 0, invitations = [], spectatorHost = false, playerName, onKick,
 } = {}) {
     const endpoint = origin.replace('http:', 'ws:') + '/ws/game';
     const wolf = scene === 'wolves';
@@ -60,14 +60,16 @@ export async function mirrorRoom(page, origin, {
             start_requirements:{satisfied:false,empty_seats:Array.from({length:empty},(_,i)=>count-empty+i),offline_seats:[],unready_seats:[0]},
             last_result:finished ? {...board,phase:'finished',speaker:null,speech:null,outcome} : null});
         send({...pair,event:'private_snapshot',user_id:'1',seat:0,private_seq:'0',private_stream_id:'5',
-            room_operations:[{op:'leave_room'}],chat:running ? chat : {spectator:'write'},
+            room_operations:[{op:'leave_room'},...onKick ? [{op:'kick_member',target_ids:members.slice(1).map(m=>m.user_id)}] : []],
+            chat:running ? chat : {spectator:'write'},
             actions:running ? actions : idleActions,current_game:running ? hand : null,last_result:finished ? hand : null});
     }
     await page.routeWebSocket(endpoint, socket=>{
         send = fields => socket.send(JSON.stringify(fields));
         disconnect = () => { send = () => {}; return socket.close(); };
         socket.onMessage(raw=>{
-            const {op, request_id} = JSON.parse(String(raw));
+            const {op, request_id, target_id} = JSON.parse(String(raw));
+            if (op==='kick_member') onKick?.(target_id);
             send({op,request_id,ok:true,user_id:'1',room_id:'12',after_version:String(version)});
             if (op==='sync_events') {
                 for (const stream of ['public','private']) send({...stamp,version:String(version+1),stream,event:'sync_batch',
@@ -92,6 +94,11 @@ export async function mirrorRoom(page, origin, {
     await page.locator('.live-board').waitFor();
     return {
         disconnect: () => disconnect(),
+        seatWatcher() {
+            members.find(m=>m.seat===null).seat=count-empty;
+            empty--;
+            publish();
+        },
         hostLeaves() {
             members.shift();
             publish();

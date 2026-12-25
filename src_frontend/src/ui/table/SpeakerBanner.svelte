@@ -1,5 +1,5 @@
 <script lang="ts">
-    import Caption from '../components/Caption.svelte';
+    import SeatNumber from './SeatNumber.svelte';
     import type { Participant } from '../../protocol/messages';
     import { playerAvatarHref } from '../../data/game-art';
 
@@ -10,7 +10,7 @@
 <div class="orator" data-speaker={speaker.seat} aria-hidden="true">
     <svg class="portrait" viewBox="0 0 64 64"><use href={playerAvatarHref(speaker.user_id,speaker.avatar)}/></svg>
     <div class="signature">
-        <b>{String(speaker.seat).padStart(2,'0')}<span><Caption id="seatUnit"/></span></b>
+        <b><SeatNumber seat={speaker.seat} speaker/></b>
         <strong title={speaker.display_name}>{speaker.display_name}</strong>
         <span class="signal">
             {#each levels as level, index}
@@ -53,7 +53,6 @@
         font:italic 700 min(8cqw,32cqh)/1 Georgia,serif; color:var(--accent);
         letter-spacing:-.04em; font-variant-numeric:lining-nums tabular-nums;
     }
-    b span {margin-left:.28em; font:700 clamp(10px,min(2.6cqw,13cqh),16px)/1 var(--title-font);}
     strong {
         overflow:hidden; text-overflow:ellipsis;
         font:800 min(6.7cqw,28cqh)/1.2 var(--title-font);
@@ -72,7 +71,6 @@
         .orator {inset:0 0 0 auto; width:66%; height:90%;}
     }
     @container speaker (width < 270px) {
-        b span {display:none;}
         b {font-size:10cqw;}
         strong {font-size:max(14px,7cqw);}
         i:first-child,i:last-child {display:none;}

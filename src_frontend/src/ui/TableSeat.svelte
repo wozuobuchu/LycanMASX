@@ -12,6 +12,7 @@
     import type { TableTurn } from './table-turn.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import IdentityStamp from './IdentityStamp.svelte';
+    import SeatNumber from './table/SeatNumber.svelte';
     import { identityMarks, type IdentityMark, type SeatMarks } from './seat-marks.svelte';
     import RoleEmblem from './RoleEmblem.svelte';
     import type { Announcement } from './judge-playback';
@@ -44,11 +45,11 @@
     }
     async function remove() {
         if (!member || !kick) return;
-        const op=kick.op, target_id=member.user_id, name=member.name, seat=number;
-        const {room_id,game_id}=pair.room;
+        const feed=session.client?.feed, before=pair, target=member, op=kick.op;
+        const {user_id:target_id,name,seat}=target;
         if (!await confirmAction(()=>t('remove',{seat:seat===null ? t('spectator') : t('seatLabel',{seat}),name}))) return;
-        if (session.pair?.room.room_id!==room_id || session.pair.room.game_id!==game_id ||
-            kick?.op!==op || member?.user_id!==target_id || seat!==number) return;
+        // The audience row may have been destroyed while the app-level dialog was open.
+        if (!feed || session.client?.feed!==feed || !feed.permitsRoomOperation(before,op,target)) return;
         void session.perform(op+'/'+target_id,(c,progress)=>session.roomWrite(c,op,{target_id},progress));
     }
 </script>
@@ -70,7 +71,7 @@
                 class={['judge-mark', { receiver: announcement.motion === 'transfer' && announcement.seats[1] === number }]}></span>
         {/key}
     {/if}
-    <div class="seat-head"><b>{#if number===null}{t('watching')}{:else}<em>{String(number).padStart(2,'0')}</em><Caption id="seatUnit"/>{/if}</b>
+    <div class="seat-head"><b>{#if number===null}{t('watching')}{:else}<SeatNumber seat={number}/>{/if}</b>
         {#if number!==null && pair.room.current_game?.sheriff===number}<span class="badge" aria-label={t('sheriffRole')} title={t('sheriffRole')} role="img">✧</span>{/if}
         {#if mark}
             <span class="seat-mark" role="img" aria-label={t('myMark', {mark:mark.label})} title={t('myMark', {mark:mark.label})}><IdentityStamp {mark} compact/></span>

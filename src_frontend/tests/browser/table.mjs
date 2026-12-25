@@ -4,6 +4,28 @@ import { mirrorRoom } from '../fixtures/mirror-room.mjs';
 import { dist, openReleaseBrowser } from '../release-browser.mjs';
 import { checkTabFrame } from './frames.mjs';
 
+test('kick confirmation expires when a watcher takes a seat even if still removable',{timeout:20000},async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'});
+    const page=await context.newPage(), requests=[];
+    const kicked=Promise.withResolvers();
+    const room=await mirrorRoom(page,origin,{scene:'waiting',watchers:1,empty:1,
+        onKick:id=>{requests.push(id);kicked.resolve();}});
+    const ask=async id=>{
+        await page.locator('[popovertarget="member-menu-'+id+'"].member-more').click();
+        await page.locator('#member-menu-'+id).getByRole('button',{name:'踢出'}).click();
+        await page.locator('[data-confirm]').waitFor();
+    };
+    await page.locator('.spectators').click();
+    await ask('6');
+    room.seatWatcher();
+    await page.locator('.seat:not(.watcher) #member-menu-6').waitFor({state:'attached'});
+    await page.locator('[data-confirm]').click();
+    await ask('2');
+    await page.locator('[data-confirm]').click();
+    await kicked.promise;
+    assert.deepEqual(requests,['2']);
+});
+
 test('the result folds beside the audience and never moves the board', async t => {
     const {origin,context} = await openReleaseBrowser(t,{hasTouch:true,reducedMotion:'reduce'});
     for (const watchers of [0,1]) {

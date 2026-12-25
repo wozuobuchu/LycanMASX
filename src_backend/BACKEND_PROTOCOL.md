@@ -118,7 +118,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `room_ids[i]` | ID，列表行的稳定标识。刷新后按 ID 重新匹配。 |
 | `member_counts[i], seated_counts[i], spectator_counts[i]` | 整数，成员、已入座、观战人数。观战人数等于成员数减已入座数。 |
 | `player_counts[i], free_seat_masks[i]` | 整数，模板游玩席总数、16 位空席掩码。第 n 位为 1 表示座位 n 为空。例：6 席的掩码 53 表示 0、2、4、5 可用。 |
-| `preset_keys[i]` | 内置板返回预设 key，前端按[本地预设词典](../src_frontend/src/data/catalog-text.ts)显示中文名。自定义板返回 `null`，显示“自定义板”。 |
+| `preset_keys[i]` | 内置板返回预设 key，前端按[本地词典](../src_frontend/src/i18n/index.ts)显示当前语言的预设名。自定义板返回 `null`，简体中文界面显示“自定义板”。 |
 | `running[i], join_states[i]` | 是否运行。`full` 已满，`seatable` 空闲且有游玩空席，`spectate_only` 可观战。运行中加入只能观战。 |
 
 例如，以下是另一名已认证用户在大厅选择首个房间时的完整收发顺序，每两行依次为请求和回执。收到最后一行才进入房间并等待快照。
@@ -576,7 +576,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 ### 角色与原生技能
 
-[编译后的目录](../docs/game-catalog.json)提供规则数据，[本地文案](../src_frontend/src/data/catalog-text.ts)提供中文名和说明。下列表格由两者生成。公开目录的 `enumId` 用于离线查表和排列条目，联机协议仍通过 key 标识角色、技能和预设。表中的中文名仅供对照。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
+[编译后的目录](../docs/game-catalog.json)提供规则数据，[简体中文词典](../src_frontend/src/i18n/zh-Hans.ts)提供中文名和说明。下列表格由两者生成。公开目录的 `enumId` 用于离线查表和排列条目，联机协议仍通过 key 标识角色、技能和预设。表中的中文名仅供对照。玩家昵称仍由 `display_name` 等字段传递。实际发牌、受赠、借用、模仿后的技能和权限均随快照给出。
 
 <!-- catalog:roles -->
 

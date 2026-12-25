@@ -1051,7 +1051,7 @@ export const messages = {
     packAlly: "仲間の狼",
     knownWolf: "既知の狼",
     remove: "{seat}「{name}」を退室させますか？",
-    seatUnit: "席",
+    seatBadge: "{seat}席",
     sheriffRole: "保安官",
     myMark: "自分の印：{mark}",
     managePlayer: "{name}を管理",

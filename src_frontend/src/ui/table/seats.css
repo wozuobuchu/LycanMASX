@@ -42,7 +42,6 @@
     position:absolute;top:14%;left:var(--start);white-space:nowrap;line-height:1;
     background:none; padding:0; color:var(--glow); font:500 12px var(--title-font);
 }
-.seat-head em {font:italic 600 clamp(19px,10cqw,28px)/1 Georgia,serif; margin-right:4px;}
 .seat-wrap .badge,.seat-wrap .seat-mark {position:absolute;z-index:1;pointer-events:none;}
 .seat-wrap .badge {top:5%;left:1%; color:#fff5d3; font-size:26px; text-shadow:0 1px 4px #4a3330;}
 .seat-wrap .seat-mark {

@@ -1092,7 +1092,7 @@ export const messages = {
     packAlly: "互認狼隊友",
     knownWolf: "已知狼人",
     remove: "確認踢出{seat}「{name}」？",
-    seatUnit: "席",
+    seatBadge: "{seat}席",
     sheriffRole: "警長",
     myMark: "我的標記：{mark}",
     managePlayer: "管理成員 {name}",

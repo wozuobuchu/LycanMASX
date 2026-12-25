@@ -118,7 +118,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 [笔记编号](src/storage/notebook.ts)按本局本席的私有流独立递增。第一次追加得到 1，计数器按无符号 32 位整数回绕，0 也是有效编号。`update_note(note_id, text)` 原位替换并分配新编号，`delete_note(note_id)` 删除指定条目。删除不改变其他编号，清空也不重置计数器。空本只提供 `append_note(text)`，满 16 条时可在同一回复中先删再加。
 
-修改和删除只接受本次提供给模型的编号。例如先修改 4 号，再删除 4 号并追加，第二步的目标已经失效，记录为 `expired`，第三步仍然执行。笔记按编号判断，无需比较版本。新笔记使用独立的存储键，托管检查点和反馈分别使用 `lycan:host:requests:`、`lycan:host:batch:`。旧笔记、旧待写任务和旧托管反馈不迁移，既有账号、配置和对局录像保留。
+修改和删除只接受本次提供给模型的编号。例如先修改 4 号，再删除 4 号并追加，第二步的目标已经失效，记录为 `expired`，第三步仍然执行。笔记按编号判断，无需比较版本。新笔记使用独立的存储键，托管检查点和反馈分别使用 `lycan:host:requests:`、`lycan:host:batch:`。旧笔记、旧待写任务和旧托管反馈不迁移，既有账号和对局录像保留。AI 配置和密钥按[配置库 v4 的升级规则](../README.md#ai)单独清理。
 
 单独返回笔记时，以前端收到模型回复的时刻判断是否进入最后 10 秒。写入期间跨过这条时间线，仍保留原有的续问机会。候选人变化需要重新决策时，旧笔记在后台继续保存。重新托管后，按原请求顺序更新尚未写完的笔记所在批次的连续失败次数。
 
@@ -207,7 +207,8 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
 - **编号和顺序**来自公开目录的 `enumId`，分别对应 `RoleId`、`SkillId` 和 `TemplateId`。[生成器](scripts/catalog-data.mjs)按编号检查连续性并排列条目，[前端目录](src/data/catalog.ts)为每类条目提供键和编号的双向查询。索引 0 无效。图鉴、牌桌和 AI 共用这套顺序。网络、录像和模型仍使用字符串键。同技能的实例按 `skill_instance_id` 区分。
 - **图鉴文案**分别维护在[简体中文](src/i18n/zh-Hans.ts)、[繁體中文](src/i18n/zh-Hant.ts)、[英文](src/i18n/en.ts)和[日语](src/i18n/ja.ts)文件中。简体中文是规则文档的文案来源。`roleText` 填写角色名、简介和参考玩法，`skillText` 填写技能名和效果，`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。只改文案时运行 `node --run catalog:docs` 刷新表格。
-- **生成与使用**。前端构建在类型检查之前将公开目录、文案和 SVG 符号合成 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。新增角色需在 [cards.svg](assets/table/cards.svg) 加同名徽记，[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。
+- **生成与使用**。前端构建在类型检查之前校验公开目录、四语文案和 SVG 符号，把规则和索引写入 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。
+- **新增角色和技能**。新角色还需在 [cards.svg](assets/table/cards.svg) 添加同名徽记，在 [palette.ts](src/ui/guide/palette.ts) 的 `roleTone` 指定配色。新技能沿用已有时机和提交参数时，界面和 AI 从服务端给出的可用行动生成选项。[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。新增触发时机需同步[目录分类](scripts/catalog-data.mjs)。若引入新的参数或私有事件，还需核对[行动校验](src/protocol/actions/rules.ts)、[模型工具](src/ai/tool-input.ts)、[可见字段](src/ai/context/visibility.ts)和[界面反馈](src/ui/judge-events.ts)。
 - **立绘**放在 `assets/roles/<角色 key>.png`。[牌面组件](src/ui/RoleCardArt.svelte)按 PNG、SVG、WebP 顺序选取，保留原始瞳色和透明度，分层绘制[牌底](assets/card-background.svg)、人物和[牌框](assets/card-frame.svg)。缺图显示[徽记](assets/table/cards.svg)，未知身份显示[牌背](assets/card-back.svg)。觉醒角色与原版共用立绘，另加觉醒标识。图鉴用文字标明阵营。
 - **加载与布局**采用 2∶3 牌面，列表使用 160 px 缩略图，底牌立绘按需加载 384 px 版本并保留缩略图回退，详情原图就绪后替换。[图鉴详情](src/ui/guide/CharacterGallery.svelte)在宽度大于 700 px 时采用左右分栏。左右键、触摸或头像带翻页，Esc 原位返回，[配牌](src/ui/DeckCards.svelte)复用同一舞台，传入底部操作区后禁用翻页与滑动，锁定始终绑定打开时的角色和副本序号。大厅冷缓存首次可交互的 JS、CSS、SVG 合计预算为 **150 KiB Brotli**。
 - **立绘取景**由 [palette.ts](src/ui/guide/palette.ts) 统一维护。图鉴详情与个人底牌允许立绘伸出装饰边框，按原图高度的比例在 `topMargin` 中记录人物上方的透明留白，默认值为 0。替换立绘时同步检查头像带的眼睛位置 `eyes` 和强调色 `roleTone`。

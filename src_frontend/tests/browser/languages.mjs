@@ -86,6 +86,26 @@ test('manual choice works without storage, and each cold start uses the browser 
     }
 });
 
+test('seat numbers and the speaker put the English sign first without moving the controls',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce',viewport:{width:1440,height:900}});
+    const page=await context.newPage();
+    await mirrorRoom(page,origin,{scene:'day'});
+    await page.locator('.orator').waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    const labels='.seat-head>b>span, .orator .signature>b>span';
+    await sampleCourt(page,labels+', .seat-head .member-more',async()=>{
+        for (const code of [...languages,'zh-Hans']) {
+            await prefer(page,code);
+            const text=await page.locator(labels).evaluateAll(nodes=>nodes.map(el=>{
+                const unit=side=>getComputedStyle(el,side).content.replace(/^"|"$/g,'').replace(/^none$/,'');
+                return unit('::before')+el.textContent+unit('::after');
+            }));
+            assert.equal(text.length,7);
+            assert.deepEqual(text.sort(),[0,0,1,2,3,4,5].map(n=>code==='en'?'#0'+n:'0'+n+'席'));
+        }
+    },0);
+});
+
 test('turn drafts survive reload and language changes only for the same identity',async t=>{
     const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'});
     const page=await context.newPage();

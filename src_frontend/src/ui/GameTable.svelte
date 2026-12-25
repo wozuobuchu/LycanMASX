@@ -95,11 +95,12 @@
     async function manage(op:string) {
         if(!self.room_operations.some(o=>o.op===op)) return;
         const leaving = op === 'leave_room';
-        const {room_id,game_id,running}=room;
-        if ((!leaving || running) && !await confirmAction(()=>leaving ? t('leavingNowQuitsThisGame') : t('confirmAction', {action:roomOps[op]}))) return;
-        const current=session.game.pair;
-        if (current?.room.room_id===room_id && current.room.game_id===game_id && current.room.running===running &&
-            current.self.room_operations.some(o=>o.op===op)) void session.game.op(op);
+        if (!leaving || room.running) {
+            const feed=session.game.client?.feed, before=pair;
+            if (!await confirmAction(()=>leaving ? t('leavingNowQuitsThisGame') : t('confirmAction', {action:roomOps[op]}))) return;
+            if (!feed || session.game.client?.feed!==feed || !feed.permitsRoomOperation(before,op)) return;
+        }
+        void session.game.op(op);
     }
 </script>
 <div class="live-table" bind:this={table} data-room={room.room_id} data-game={room.game_id} data-running={room.running} data-preset={room.preset_key ?? 'custom'}>

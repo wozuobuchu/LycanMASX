@@ -1051,7 +1051,7 @@ export const messages = {
     packAlly: "Pack ally",
     knownWolf: "Known wolf",
     remove: "Remove {name} ({seat})?",
-    seatUnit: "#",
+    seatBadge: "#{seat}",
     sheriffRole: "Sheriff",
     myMark: "My mark · {mark}",
     managePlayer: "Manage player {name}",
