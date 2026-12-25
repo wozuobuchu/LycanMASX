@@ -2,7 +2,7 @@ import { localized, t } from '../i18n/ui.ts';
 import type { Glyph } from '../data/game-art';
 import { roles, type RoleId } from './catalog.ts';
 import { isId, object, type Fields } from '../protocol/messages.ts';
-import { actions, choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName } from './game-labels.ts';
+import { actions, choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName, voteTitle } from './game-labels.ts';
 
 type Motion = 'window' | 'night' | 'sunrise' | 'speech' | 'out' | 'reveal' | 'skill' |
     'duel' | 'shot' | 'burst' | 'shield' | 'revote' | 'sweep' | 'return' | 'delay' |
@@ -89,7 +89,7 @@ const catalog: Record<string, Describe> = {
                 }
             }
         }
-        const title = (m.kind === 'sheriff' ? t('sheriffRole') : t('exile')) + (m.round === 1 ? t('revote') : t('vote'));
+        const title = voteTitle(m.kind,m.round);
         return {...cue(t('ballots', {title}), 'ballots', 'vote', seats(...affected)), votes};
     },
     crow_votes_added(m) {
@@ -126,7 +126,7 @@ function skillChoiceText(record: Fields) {
     if (record.selected_skill) parts.push(t('gift', {skill:skillName(record.selected_skill)}));
     if (Array.isArray(record.helpers) && record.helpers.length) parts.push(t('invite', {helpers:seatList(record.helpers)}));
     if (typeof record.direction === 'string') parts.push(choices[record.direction] ?? record.direction);
-    return parts.join('，');
+    return parts.join(t('clauseSeparator'));
 }
 
 /** Describe the server's current private submission independently of the last transport receipt. */

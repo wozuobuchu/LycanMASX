@@ -650,6 +650,9 @@ export const messages = {
     explosiveKill: "若发言、票型或本席掌握的信息指向值得带走的关键目标，可以在身份仍隐藏时主动自爆带人。在两种自爆中选择本项，用 targets 指定该席。",
     giveYourLastWords: "轮到你留遗言。",
     listSeparator: "、",
+    clauseSeparator: "，",
+    sentenceSeparator: "。",
+    voteTitle: "{kind}{round}",
     seatNumber: "{seat} 号",
     incompleteRecords: "（记录不全）",
     skipped: "已空过：{seats}{gap}。",
@@ -1400,7 +1403,4 @@ export const messages = {
     badgeUnknown: "本局快照未提供有效的自爆吞警徽门槛。警上和警选 PK 发言期间，{carry}",
     badgeRule: "本局自爆吞警徽选用「{mode}」。警上和警选 PK 发言期间，{rule}{carry}",
     shortLanguage: "简",
-    dialogTitle: "请确认",
-    loadLanguageFailed: "语言加载失败，请重试",
-    pageTitle: "狼人杀 · LycanMASX"
 } as const;

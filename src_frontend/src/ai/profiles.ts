@@ -9,8 +9,19 @@ let connection: Promise<IDBDatabase> | undefined;
 
 function database() {
     connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('lycan-ai-profiles', 3);
-        request.onupgradeneeded = () => {
+        const request = indexedDB.open('lycan-ai-profiles', 4);
+        request.onupgradeneeded = ({oldVersion}) => {
+            // Version 3 was also used by early multilingual builds. Keep their profiles.
+            if (oldVersion === 3) {
+                const scan = request.transaction!.objectStore('profiles').openCursor();
+                scan.onsuccess = () => {
+                    const cursor = scan.result;
+                    if (!cursor) return;
+                    if (!isLanguage(cursor.value.language)) cursor.delete();
+                    cursor.continue();
+                };
+                return;
+            }
             if (request.result.objectStoreNames.contains('profiles')) request.result.deleteObjectStore('profiles');
             request.result.createObjectStore('profiles', { keyPath: 'id' });
         };

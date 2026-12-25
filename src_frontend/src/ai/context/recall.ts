@@ -8,13 +8,19 @@ import { visibleHistory, type Memory } from './history.ts';
 export function recallQuery(query:string, language:Language) {
     const {messages} = dictionaries[language];
     const window = /^(?:窗口|視窗|枠|window)\s*(\d+)$/i.exec(query)?.[1];
-    const seat = /^(?:seat\s*|#)(\d+)$/i.exec(query)?.[1] ?? /^(\d+)\s*(?:号|號|番)(?:席)?$/.exec(query)?.[1];
-    return {window,seat,election:query===messages.electionQuery,earlier:query===messages.earlierQuery,gift:query===messages.giftQuery};
+    const seat = /^(?:seat\s*#?|#)(\d+)$/i.exec(query)?.[1] ?? /^(\d+)\s*(?:号|號|番)(?:席)?$/.exec(query)?.[1];
+    const command = language === Language.English ? query.toLowerCase() : query;
+    return {window,seat,election:command===messages.electionQuery,earlier:command===messages.earlierQuery,gift:command===messages.giftQuery};
 }
 
 function matchingEvents(rows: Memory[], search: string, language:Language) {
-    const {seat,window,gift} = recallQuery(search,language);
+    const {seat,window,gift,election} = recallQuery(search,language);
+    if (election) return [];
     const skills = dictionaries[language].skillText;
+    const term = search.toLowerCase();
+    const skillName = (id:unknown) => typeof id==='string' && Object.hasOwn(skills,id)
+        ? skills[id as keyof typeof skills].name.toLowerCase() : undefined;
+    const receipts = new Set<string>();
     const reference=/^(public|private)#(\d+)$/.exec(search);
     return rows.filter(({event,source}) => {
         if (reference) return source===reference[1] && event.seq===reference[2];
@@ -25,9 +31,14 @@ function matchingEvents(rows: Memory[], search: string, language:Language) {
                 || Array.isArray(event.votes) && event.votes.some(v=>object(v) && (v.seat===n || v.target===n));
         }
         if (window) return event.window_id === window || event.observed_window === window;
-        if (event.kind === 'skill_received' && gift) return true;
-        if (event.kind === 'skill_received' && typeof event.skill === 'string' && Object.hasOwn(skills,event.skill) &&
-            skills[event.skill as keyof typeof skills].name.includes(search)) return true;
+        const name = skillName(event.skill);
+        if (event.kind === 'skill_received') {
+            if (typeof event.skill_instance_id==='string') receipts.add(event.skill_instance_id);
+            if (gift || name?.includes(term)) return true;
+        }
+        if (skillName(event.selected_skill)===term) return true;
+        // A name lookup lists a gift once. Its later use is still addressable by stream or window.
+        if (name===term) return event.kind!=='skill_choice' || typeof event.skill_instance_id!=='string' || !receipts.has(event.skill_instance_id);
         return !search || [event.text,event.event,event.channel,event.skill,event.selected_skill,event.kind].some(value=>typeof value==='string' && value.includes(search));
     });
 }
@@ -42,7 +53,7 @@ export function recallPage(rows: HistoryEntry[], query: string, before?: RecallC
 }
 
 export function recallVisible(rows: Memory[], query: string, before?: RecallCursor, snapshots?: RecalledSnapshot[], language:Language = Language.Simplified) {
-    const hits = recallQuery(query,language).election ? [] : matchingEvents(rows,query,language);
+    const hits = matchingEvents(rows,query,language);
     const streamHits = (stream: HistoryEntry['stream']) => {
         const limit = before?.[stream];
         return hits.filter(row => row.source === stream && limit !== null &&

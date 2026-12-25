@@ -14,7 +14,7 @@ export function rejectedStep(code: string, args:Fields, t = defaultText): StepRe
     if (code === 'stale_window' || code === 'deadline_passed') return {state:'expired',expiry:code,detail:code};
     if (code !== 'invalid_target') return {state:'failed',detail:code};
     const submitted = Object.entries(args).filter(([field]) => ['target','targets','helpers'].includes(field))
-        .map(([field,value]) => field+'='+JSON.stringify(value)).join('、');
+        .map(([field,value]) => field+'='+JSON.stringify(value)).join(t('listSeparator'));
     return {state:'failed',detail:t('invalidTarget', {targets:submitted})};
 }
 

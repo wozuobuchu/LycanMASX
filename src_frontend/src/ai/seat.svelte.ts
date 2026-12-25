@@ -1,5 +1,6 @@
 import { ProfileLock } from './profile-lock.ts';
 import { translator } from '../i18n/index.ts';
+import { uiError } from '../i18n/ui.ts';
 import { untrack } from 'svelte';
 import { GameSession } from '../session/game-session.svelte';
 import { actionKey, sameStep } from '../protocol/actions.ts';
@@ -100,9 +101,14 @@ export class HostedSeat {
             });
             $effect(() => {
                 // Only input changes reschedule the seat; status rendering is independent.
-                const {pair,online,history,actionStatus,deadline,historyPending} = this.session;
+                const s = this.session;
+                const {pair,online} = s;
                 const blocked = this.blocked;
-                untrack(() => this.update(online && blocked !== 'room' ? pair : null, deadline, history.length, actionStatus?.state, historyPending));
+                void s.history;
+                void s.actionStatus;
+                void s.deadline;
+                void s.historyPending;
+                untrack(() => this.update(online && blocked !== 'room' ? pair : null));
             });
         });
     }
@@ -112,11 +118,11 @@ export class HostedSeat {
         await this.manage(async () => {
             const profile = this.profile;
             const s = this.session;
-            if ((s.online || s.management.joining) && s.endpoint !== endpoint) throw new Error(this.text('leaveThePreviousServerRoom'));
+            if ((s.online || s.management.joining) && s.endpoint !== endpoint) throw uiError('leaveThePreviousServerRoom');
             // A manual retry after the reconnect budget runs out can only verify the outstanding join.
             if (s.management.joining) {
                 await s.login(endpoint,undefined,true);
-                if (!s.online) throw s.issue ?? new Error(this.text('loginFailed'));
+                if (!s.online) throw s.issue ?? uiError('loginFailed');
                 if (s.bound !== null && s.bound !== this.targetRoom) this.blockWrongRoom();
                 return;
             }
@@ -125,24 +131,24 @@ export class HostedSeat {
                 const existing = storedIdentity(endpoint, profile.id);
                 const restore=profile.recoveryOnly;
                 if (restore) {
-                    if (!existing || existing.recordingKey!==restore.identity || room!==restore.room) throw new Error(this.text('missingProfile'));
+                    if (!existing || existing.recordingKey!==restore.identity || room!==restore.room) throw uiError('missingProfile');
                     await s.login(endpoint,undefined);
                     if (!s.online || s.bound!==room || !s.pair?.room.running || s.pair.room.game_id!==restore.game)
-                        throw new Error(this.text('missingProfile'));
+                        throw uiError('missingProfile');
                     return;
                 }
                 const register = {display_name:profile.nickname,bot:true,
                     avatar:providers[profile.provider].avatar};
                 await s.login(endpoint, existing ? undefined : register);
                 if (s.online && s.bound === null && existing && s.displayName !== profile.nickname) {
-                    if (!await s.op('logout')) throw s.issue ?? new Error(this.text('oldAccountRemovalUnconfirmed'));
+                    if (!await s.op('logout')) throw s.issue ?? uiError('oldAccountRemovalUnconfirmed');
                     await s.login(endpoint,register);
                 }
-                if (!s.online) throw s.issue ?? new Error(this.text('loginFailed'));
+                if (!s.online) throw s.issue ?? uiError('loginFailed');
             }
             if (s.bound !== null && s.bound !== room) {
                 this.blockWrongRoom();
-                throw new Error(this.text('reconnectedElsewhereLeaveFirst'));
+                throw uiError('reconnectedElsewhereLeaveFirst');
             }
             if (s.bound === null) {
                 // New rooms may take a directory publication cycle to appear. Only retry reads.
@@ -150,15 +156,15 @@ export class HostedSeat {
                     await new Promise(resolve=>setTimeout(resolve,200));
                     await s.directory();
                 }
-                if (!current()) throw new Error(this.text('leftPreviousRoom'));
+                if (!current()) throw uiError('leftPreviousRoom');
                 await s.join(room,current);
             }
-            if (s.bound !== room) throw s.issue ?? new Error(this.text('roomEntryUnconfirmed'));
+            if (s.bound !== room) throw s.issue ?? uiError('roomEntryUnconfirmed');
             this.activity = {phase:'joined'};
         });
     }
     async manage(work: () => Promise<void>) {
-        if (this.busy) throw new Error(this.text('seatStillBusy'));
+        if (this.busy) throw uiError('seatStillBusy');
         this.busy = true;
         try { await work(); } finally { this.busy = false; }
     }
@@ -238,7 +244,7 @@ export class HostedSeat {
             entry = decision;
             if (batch && notes) batch.completed = steps;
             if (sameWindow && entry.kind === 'automatic' && sameStep(this.window.skipStatus?.step,late.step)) {
-                const updated = {...this.window.skipStatus!,detail:entry.reason+'，'+entry.outcome};
+                const updated = {...this.window.skipStatus!,detail:entry.reason+memory.text('clauseSeparator')+entry.outcome};
                 if (this.activity === this.window.skipStatus) this.activity = updated;
                 this.window.skipStatus = updated;
             }
@@ -322,16 +328,16 @@ export class HostedSeat {
     private recordAutomatic(pair:Pair, reason:string, outcome:string, steps:BatchStep[], corrections:StepCorrection[] = [], label?:string,
         window = pair.room.window_id!, currentWindow = window, version:string | undefined = window === pair.room.window_id ? pair.room.version : undefined) {
         const memory = this.memory;
-        const prior = this.memory.feedback;
+        const prior = memory.feedback;
+        const detail = reason+memory.text('clauseSeparator')+outcome;
         const modelBeforeAutomatic = prior?.window === window ?
             prior.automatic ? prior.modelBeforeAutomatic : {window,steps:prior.steps,detail:prior.detail} : undefined;
         if (window === currentWindow) {
             const first = steps[0];
-            const detail = reason+'，'+outcome;
             this.activity = this.window.skipStatus = {phase:'result',detail,
                 step:first?.batchId ? {batchId:first.batchId,index:first.index} : undefined};
             this.setFeedback(memory,{window,automatic:true,detail,steps:steps.length ? steps : undefined,modelBeforeAutomatic});
-        } else this.setBatchFeedback(memory,{window,steps,automatic:true,detail:reason+'，'+outcome,modelBeforeAutomatic},currentWindow);
+        } else this.setBatchFeedback(memory,{window,steps,automatic:true,detail,modelBeforeAutomatic},currentWindow);
         void this.recordDecision(this.session.client?.recordings,memory,pair,{
             kind:'automatic',seat:pair.self.current_game!.seat,version,window,reason,outcome,steps,
         },{corrections,automaticLabel:label});
@@ -348,9 +354,9 @@ export class HostedSeat {
         if (before !== this.window.failures) this.update(this.session.pair);
     }
 
-    private update(pair: Pair | null, _deadline = this.session.deadline, _historyLength?: number, _state?: string,
-        historyPending = this.session.historyPending) {
+    private update(pair: Pair | null) {
         const s = this.session;
+        const historyPending = s.historyPending;
         this.runner?.notify();
         if (pair && s.online && pair.room.room_id !== this.targetRoom) this.blockWrongRoom();
         if (pair) s.queue?.releaseExpired(pair);
@@ -557,7 +563,7 @@ export class HostedSeat {
         if (batch.automatic) {
             const {reason,label} = batch.automatic;
             if (same && steps.some(step => step.state === 'failed') && menu[0]) this.window.autoRetryAt.set(JSON.stringify(menu[0]),performance.now()+1000);
-            this.recordAutomatic(pair,reason,label+'，'+outcome,steps,corrections,label,origin,liveWindow,batch.evidence?.version);
+            this.recordAutomatic(pair,reason,label+memory.text('clauseSeparator')+outcome,steps,corrections,label,origin,liveWindow,batch.evidence?.version);
             this.saveBudget();
             return;
         }

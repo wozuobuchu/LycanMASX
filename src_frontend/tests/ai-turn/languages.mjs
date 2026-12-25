@@ -6,7 +6,10 @@ import { catalogFor } from '../../src/data/catalog.ts';
 import { GameMemory, WindowState } from '../../src/ai/seat-state.ts';
 import { checkpoint, restoreMemory } from '../../src/ai/decision-recovery.ts';
 import { ProfileLock, recoverableSeats } from '../../src/ai/profile-lock.ts';
-import { recallQuery, recallVisible } from '../../src/ai/context/recall.ts';
+import { recallPage, recallQuery, recallVisible } from '../../src/ai/context/recall.ts';
+import { toolInput, parseToolInput } from '../../src/ai/tool-input.ts';
+import { correctDecision } from '../../src/ai/decision-feedback.ts';
+import { judgeEvent, submissionText } from '../../src/ui/judge-events.ts';
 import { mockDecisionRequest, player, decision } from './fixtures.mjs';
 
 test('browser language priority, script overrides, region variants and invalid preferences',()=>{
@@ -18,13 +21,23 @@ test('browser language priority, script overrides, region variants and invalid p
     assert.equal(translator('en')('host',{name:'{name}望月'}),'Host {name}望月');
 });
 
+function mockLanguageEnvironment(t) {
+    const previous=uiLanguage();
+    const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+    globalThis.document={documentElement:{}};
+    Object.defineProperty(globalThis,'localStorage',{configurable:true,writable:true,value:{setItem(){}}});
+    t.after(()=>{
+        setLanguage(previous);
+        delete globalThis.document;
+        if (storage) Object.defineProperty(globalThis,'localStorage',storage);
+        else delete globalThis.localStorage;
+    });
+}
+
 test('four concurrent seats keep their own model language under every UI preference',async t=>{
     const requests=[];
     const request=mockDecisionRequest(t,body=>requests.push(body));
-    const previous=uiLanguage();
-    globalThis.document={documentElement:{}};
-    Object.defineProperty(globalThis,'localStorage',{configurable:true,writable:true,value:{setItem(){}}});
-    t.after(()=>{setLanguage(previous);delete globalThis.document;delete globalThis.localStorage;});
+    mockLanguageEnvironment(t);
     for (const ui of languages) {
         setLanguage(ui);
         requests.length=0;
@@ -76,6 +89,50 @@ test('recall commands identify the same evidence without translating the source'
         assert.equal(recallQuery(messages.electionQuery,language).election,true);
         assert.equal(recallQuery(messages.earlierQuery,language).earlier,true);
     }
+});
+
+test('localized skill recall covers uses and selections without duplicating anonymous gifts',()=>{
+    const rows=[
+        {stream:'public',event:{event:'public_skill_used',skill:'duel',seq:'1',actor:0,targets:[2]}},
+        {stream:'private',event:{event:'knowledge',kind:'skill_choice',skill:'inspect_alignment',seq:'1',targets:[3]}},
+        {stream:'private',event:{event:'knowledge',kind:'skill_choice',skill:'grant_skill',selected_skill:'poison',seq:'2'}},
+        {stream:'private',event:{event:'knowledge',kind:'skill_received',skill:'poison',skill_instance_id:'5',seq:'3'}},
+        {stream:'private',event:{event:'knowledge',kind:'skill_choice',skill:'poison',skill_instance_id:'5',seq:'4',
+            source:{origin:'granted',seat:2},targets:[1]}},
+    ];
+    for (const language of languages) {
+        const {skillText}=dictionaries[language];
+        const lookup=query=>recallPage(rows,query,undefined,undefined,[],language).entries.map(row=>row.event);
+        assert.deepEqual(lookup(skillText.duel.name),[rows[0].event]);
+        assert.deepEqual(lookup(skillText.inspect_alignment.name),[rows[1].event]);
+        assert.deepEqual(lookup(skillText.poison.name),[rows[2].event,rows[3].event]);
+        assert.deepEqual(lookup('private#4')[0].source,{origin:'granted'});
+        if (language==='en') {
+            assert.deepEqual(lookup('duel'),lookup('Seat #0'));
+            assert.equal(recallQuery('Election',language).election,true);
+            assert.equal(recallQuery('Earlier',language).earlier,true);
+        }
+    }
+});
+
+test('ballots and submitted skills follow the UI while validation and late receipts follow the seat',t=>{
+    mockLanguageEnvironment(t);
+    setLanguage('en');
+    const ballot={event:'ballots',kind:'sheriff',round:1};
+    assert.equal(judgeEvent(ballot).text,'Ballots for the Sheriff Revote');
+    assert.equal(submissionText({action:'use_skill',skill:'duel',targets:[1,2]}),'Duel, Target #1, #2');
+    setLanguage('zh-Hans');
+    assert.equal(judgeEvent(ballot).text,'警长重投 公开票型');
+    const en=translator('en');
+    const def=toolInput({action:'use_skill',candidates:[1],min_targets:1,max_targets:1,helpers:[2],helper_count:1},[],undefined,en);
+    assert.match(parseToolInput(def,null,false,en).error,/fields targets, helpers/);
+    const error=parseToolInput(def,{targets:[3],helpers:[4]},false,en).error;
+    assert.match(error,/targets\[0\].*\. helpers\[0\]/);
+    assert.doesNotMatch(error,/[，。、]/);
+    const step={batchId:'a',index:0,state:'unconfirmed',args:{targets:[3],helpers:[4]}};
+    const entry={kind:'automatic',window:'3',reason:'Timeout',steps:[step]};
+    const result=correctDecision(entry,{...entry,automatic:true},step,{state:'failed',code:'invalid_target'},'Pass',en);
+    assert.match(result.feedback.detail,/^Timeout, Pass, invalid_target .*targets=\[3\], helpers=\[4\]/);
 });
 
 test('a restored batch retains its own recall grammar and feedback language',()=>{

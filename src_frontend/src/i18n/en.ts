@@ -609,6 +609,9 @@ export const messages = {
     explosiveKill: "If your evidence identifies a valuable target you may explode and kill them while hidden. Choose this explosion and specify the seat in targets.",
     giveYourLastWords: "Give your last words. ",
     listSeparator: ", ",
+    clauseSeparator: ", ",
+    sentenceSeparator: ". ",
+    voteTitle: "{kind} {round}",
     seatNumber: "#{seat}",
     incompleteRecords: " (incomplete records)",
     skipped: "Skipped {seats}{gap}. ",
@@ -1233,7 +1236,7 @@ export const messages = {
     reveals: "{seat} reveals {role}",
     uses: "{actor} uses {skill}{targets}",
     targetSuffix: " on {seats}",
-    ballots: "{title} ballots",
+    ballots: "Ballots for the {title}",
     crow: "{kind} Crow · {target} +{votes}",
     exileTie: "Exile tie",
     voteResult: "Vote result",
@@ -1359,7 +1362,4 @@ export const messages = {
     badgeUnknown: "No explosion threshold supplied. During campaign and election tie speeches, {carry}",
     badgeRule: "Badge rule — {mode}. During campaign and election tie speeches, {rule} {carry}",
     shortLanguage: "EN",
-    dialogTitle: "Confirm action",
-    loadLanguageFailed: "Language could not load. Retry.",
-    pageTitle: "Werewolf · LycanMASX"
 } as const;

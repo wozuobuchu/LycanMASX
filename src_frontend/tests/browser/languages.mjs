@@ -4,6 +4,7 @@ import { languages, languageNames, dictionaries } from '../../src/i18n/index.ts'
 import { openReleaseBrowser } from '../release-browser.mjs';
 import { mirrorRoom } from '../fixtures/mirror-room.mjs';
 import { sampleCourt } from '../room-browser.mjs';
+import { addProfile, tab } from '../hosted-room.mjs';
 
 const globe='[data-language="ui"]', picker='[data-language="ai"]';
 const settled=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())));
@@ -83,6 +84,102 @@ test('manual choice works without storage, and each cold start uses the browser 
         assert.equal(await page.locator('html').getAttribute('lang'),'en');
         await page.close();
     }
+});
+
+test('turn drafts survive reload and language changes only for the same identity',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'});
+    const page=await context.newPage();
+    await mirrorRoom(page,origin,{scene:'night'});
+    const target=page.locator('[data-target-seat="2"]');
+    await target.click();
+    assert.equal(await target.getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>localStorage.setItem('lycan:language','en'));
+    await page.reload();
+    assert.equal(await target.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('html').getAttribute('lang'),'en');
+    await page.evaluate(()=>{
+        const key=JSON.stringify(['lycan:human',sessionStorage.getItem('lycan:server'),'1']);
+        sessionStorage.setItem(key,JSON.stringify({user_id:'1',token:'b'.repeat(64),recordingKey:crypto.randomUUID()}));
+    });
+    await page.reload();
+    assert.equal(await target.getAttribute('aria-pressed'),'false');
+});
+
+test('registration, reconnect and logout work after switching languages with storage disabled',{timeout:20000},async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'});
+    const page=await context.newPage(), errors=[], requests=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.addInitScript(()=>{
+        for (const key of ['localStorage','sessionStorage'])
+            Object.defineProperty(window,key,{get(){throw new DOMException('Blocked','SecurityError');}});
+    });
+    const token='b'.repeat(64);
+    let connection;
+    const reconnected=Promise.withResolvers();
+    await page.routeWebSocket('**/ws/game',socket=>{
+        connection=socket;
+        const send=data=>socket.send(JSON.stringify(data));
+        socket.onMessage(raw=>{
+            const request=JSON.parse(raw), {op,request_id}=request;
+            requests.push(request);
+            if (op==='reconnect') reconnected.resolve();
+            const data=op==='list_rooms' ? {
+                display_name:'Test',capacity:16,room_ids:[],member_counts:[],seated_counts:[],
+                player_counts:[],spectator_counts:[],join_states:[],preset_keys:[],running:[],
+            } : {user_id:'0',token:op==='register' ? token : undefined};
+            send({op,request_id,ok:true,...data});
+        });
+        send({event:'hello',connection_id:'1',max_message_bytes:8192,max_chat_codepoints:500,max_chat_bytes:2048});
+    });
+    await page.goto(origin);
+    await page.locator('#tool-handle').click();
+    await page.locator(globe).click();
+    await page.getByRole('menuitemradio').nth(3).click();
+    await page.locator('.tool-fold').click();
+    await page.locator('#enter-game').click();
+    const nickname=page.locator('input[autocomplete=nickname]');
+    await nickname.fill('Test');
+    await page.getByRole('button',{name:dictionaries.en.messages.joinLobby}).click();
+    const identity=page.locator('[data-user-id="0"]');
+    await identity.waitFor();
+    await connection.close();
+    await reconnected.promise;
+    await identity.waitFor();
+    const login=requests.filter(r=>r.op==='register' || r.op==='reconnect');
+    assert.deepEqual(login.map(r=>r.op),['register','reconnect']);
+    assert.equal(login[1].token,token);
+    await page.locator('.identity-logout').click();
+    await page.locator('[data-confirm]').click();
+    await nickname.waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'),'en');
+    assert.deepEqual(errors,[]);
+});
+
+test('AI dispatch errors follow the UI language after a seat reconnects to another room',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{locale:'zh-CN',reducedMotion:'reduce'});
+    const page=await context.newPage();
+    await mirrorRoom(page,origin,{scene:'waiting'});
+    await page.goto(origin+'/#/table?panel=ai');
+    await addProfile(page,1,'deepseek','mock-key');
+    const user_id=String(1n<<57n);
+    await page.locator('.profile').evaluate((button,user_id)=>{
+        const key=JSON.stringify(['lycan:bot',sessionStorage.getItem('lycan:server'),button.id.slice('profile-'.length)]);
+        sessionStorage.setItem(key,JSON.stringify({user_id,token:'b'.repeat(64),recordingKey:crypto.randomUUID()}));
+    },user_id);
+    await page.routeWebSocket('**/ws/game',socket=>{
+        socket.onMessage(raw=>{
+            const {op,request_id}=JSON.parse(raw);
+            if (op==='reconnect') socket.send(JSON.stringify({op,request_id,ok:true,user_id,room_id:'13'}));
+        });
+        socket.send(JSON.stringify({event:'hello',connection_id:'2',max_message_bytes:8192,max_chat_codepoints:500,max_chat_bytes:2048}));
+    });
+    await tab(page,'房间调度').click();
+    await page.getByRole('list',{name:'AI 名单'}).getByRole('checkbox').check();
+    await page.getByRole('button',{name:'拉入当前房间'}).click();
+    const report=page.locator('.dispatcher .result[role=status]');
+    assert.equal(await report.innerText(),dictionaries['zh-Hans'].messages.reconnectedElsewhereLeaveFirst);
+    await prefer(page,'en');
+    assert.equal(await report.innerText(),dictionaries.en.messages.reconnectedElsewhereLeaveFirst);
 });
 
 test('profile language defaults at creation, persists and stays independent while editing and copying',async t=>{

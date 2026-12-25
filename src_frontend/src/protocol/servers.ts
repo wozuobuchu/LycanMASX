@@ -25,8 +25,21 @@ function readCredentials(raw: string | null, id?: string): Credentials | null {
     } catch { return null; }
 }
 
+// A denied or full store must not abort login or resurrect a stale credential on reconnect.
+// Only writes that failed need a page-local override, including deletions.
+const overrides = new Map<string,string | null>();
 export function sessionItem(key:string) {
+    const override = overrides.get(key);
+    if (override !== undefined) return override;
     try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
+export function saveSessionItem(key:string, value:string | null) {
+    try {
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key,value);
+        overrides.delete(key);
+    } catch { overrides.set(key,value); }
 }
 
 export function storedIdentity(endpoint: string, profile?: string): Credentials | null {
@@ -35,20 +48,20 @@ export function storedIdentity(endpoint: string, profile?: string): Credentials 
 
 function readIdentity(endpoint:string,profile?:string): Credentials | null {
     if (!profile) {
-        const id = sessionStorage.getItem('lycan:user:' + endpoint);
-        return isId(id) ? readCredentials(sessionStorage.getItem(JSON.stringify(['lycan:human',endpoint,id])),id) : null;
+        const id = sessionItem('lycan:user:' + endpoint);
+        return isId(id) ? readCredentials(sessionItem(JSON.stringify(['lycan:human',endpoint,id])),id) : null;
     }
     const slot = JSON.stringify(['lycan:bot',endpoint,profile]);
-    const saved = sessionStorage.getItem(slot);
+    const saved = sessionItem(slot);
     if (!isId(saved)) return readCredentials(saved);
 
     // Older pages stored a profile pointer and a shared record keyed by the server's numeric ID.
     const prefix = JSON.stringify(['lycan:bot',endpoint]).slice(0,-1) + ',';
     for (let i = 0; i < sessionStorage.length; i++) {
         const other = sessionStorage.key(i);
-        if (other !== slot && other?.startsWith(prefix) && sessionStorage.getItem(other) === saved) return null;
+        if (other !== slot && other?.startsWith(prefix) && sessionItem(other) === saved) return null;
     }
-    const identity = readCredentials(sessionStorage.getItem(JSON.stringify(['lycan:bot-session',endpoint,saved])),saved);
+    const identity = readCredentials(sessionItem(JSON.stringify(['lycan:bot-session',endpoint,saved])),saved);
     if (identity) saveIdentity(endpoint,identity,profile);
     return identity;
 }
@@ -56,18 +69,14 @@ function readIdentity(endpoint:string,profile?:string): Credentials | null {
 export function saveIdentity(endpoint: string, identity: Credentials | null, profile?: string) {
     if (profile) {
         const slot = JSON.stringify(['lycan:bot',endpoint,profile]);
-        const previous = sessionStorage.getItem(slot);
-        if (identity) sessionStorage.setItem(slot,JSON.stringify(identity));
-        else sessionStorage.removeItem(slot);
-        if (isId(previous)) sessionStorage.removeItem(JSON.stringify(['lycan:bot-session',endpoint,previous]));
+        const previous = sessionItem(slot);
+        saveSessionItem(slot,identity ? JSON.stringify(identity) : null);
+        if (isId(previous) && (!identity || !overrides.has(slot)))
+            saveSessionItem(JSON.stringify(['lycan:bot-session',endpoint,previous]),null);
         return;
     }
     const active = 'lycan:user:' + endpoint;
-    if (identity) {
-        sessionStorage.setItem(JSON.stringify(['lycan:human', endpoint, identity.user_id]), JSON.stringify(identity));
-        sessionStorage.setItem(active, identity.user_id);
-    } else {
-        sessionStorage.removeItem(JSON.stringify(['lycan:human', endpoint, sessionStorage.getItem(active)]));
-        sessionStorage.removeItem(active);
-    }
+    const id = identity?.user_id ?? sessionItem(active);
+    if (id) saveSessionItem(JSON.stringify(['lycan:human', endpoint, id]),identity ? JSON.stringify(identity) : null);
+    saveSessionItem(active,identity?.user_id ?? null);
 }

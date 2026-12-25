@@ -6,7 +6,7 @@
     import ArchiveScene from './scenes/ArchiveScene.svelte';
     import type { Pair } from '../protocol/messages';
     import type { GameSession } from '../session/game-session.svelte';
-    import { phaseNamesKeys, nightNamesKeys, referenceSeat, seatName, seatList } from './game-labels';
+    import { phaseNamesKeys, nightNamesKeys, referenceSeat, seatName, seatList, voteTitle } from './game-labels';
     import CelestialMirror from './table/CelestialMirror.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
     import { roles, type RoleId } from './catalog.ts';
@@ -23,7 +23,7 @@
     const result = $derived(!board && room.last_result?.outcome);
     const cards = $derived(result && result.cards ? result.cards.filter(c=>Object.hasOwn(roles,c.role)) : []);
     const speaker = $derived(board?.participants.find(p=>p.seat===board?.speaker));
-    const voted = $derived(board?.vote?.candidates ?? []);
+    const vote = $derived(board?.vote);
     const participated = $derived(result && result.reason==='victory' && room.last_result?.participants.some(p=>p.user_id===pair.self.user_id));
     const verdict = $derived(result && result.reason==='round_limit_draw' ? t('draw')
         : result && participated
@@ -51,7 +51,7 @@
             {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
             <PhaseGlass/>
         </div>
-        <CelestialMirror id={mirrorId} {compact} candidates={voted} ready={lights} {duration} {seconds} night={!!night}/>
+        <CelestialMirror id={mirrorId} {compact} candidates={vote?.candidates ?? []} ready={lights} {duration} {seconds} night={!!night}/>
         {#if cards.length && announcement?.motion!=='reveal'}
             <div class="final-fan" aria-hidden="true">
                 {#each cards as card,i}
@@ -91,9 +91,11 @@
         </div>
     {/if}</div>
     {#if board?.vote || board?.speech || board?.candidates?.length}<div class="phase-details">
-        {#if board.speech}<Caption wrap value={t('order', {order:seatList(board.speech.order)})} sample={base('order',{order:board.speech.order.map(referenceSeat).join('、')})}/>{/if}
-        {#if board.vote}<span><Caption wrap value={(board.vote.kind==='sheriff' ? t('sheriffRole') : t('exile'))+(board.vote.round ? t('revote') : t('vote'))+'　'+seatList(board.vote.candidates)} sample={base(board.vote.kind==='sheriff' ? 'sheriffRole' : 'exile')+base(board.vote.round ? 'revote' : 'vote')+'　'+board.vote.candidates.map(referenceSeat).join('、')}/></span>
-        {:else if board.candidates?.length}<span><Caption wrap value={t('options', {seats:seatList(board.candidates)})} sample={base('options',{seats:board.candidates.map(referenceSeat).join('、')})}/></span>{/if}</div>{/if}
+        {#if board.speech}<Caption wrap value={t('order', {order:seatList(board.speech.order)})} sample={base('order',{order:seatList(board.speech.order,base)})}/>{/if}
+        {#if vote}
+            <span><Caption wrap value={voteTitle(vote.kind,vote.round)+'　'+seatList(vote.candidates)}
+                sample={voteTitle(vote.kind,vote.round,base)+'　'+seatList(vote.candidates,base)}/></span>
+        {:else if board.candidates?.length}<span><Caption wrap value={t('options', {seats:seatList(board.candidates)})} sample={base('options',{seats:seatList(board.candidates,base)})}/></span>{/if}</div>{/if}
     {#if !board}
         <div class="room-controls">
             {#each available as [act,label]}

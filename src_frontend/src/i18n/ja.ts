@@ -609,6 +609,9 @@ export const messages = {
     explosiveKill: "発言や票などから重要な相手を特定できれば、正体を隠したままでも道連れ自爆を選べる。こちらの自爆を使い targets に席を指定する。",
     giveYourLastWords: "遺言の番です。",
     listSeparator: "、",
+    clauseSeparator: "、",
+    sentenceSeparator: "。",
+    voteTitle: "{kind}{round}",
     seatNumber: "{seat}番",
     incompleteRecords: "（記録不完全）",
     skipped: "発言なし：{seats}{gap}。",
@@ -1359,7 +1362,4 @@ export const messages = {
     badgeUnknown: "自爆条件は不明。選挙と選挙決選の発言中、{carry}",
     badgeRule: "バッジ消滅条件は「{mode}」。選挙と選挙決選の発言中、{rule}{carry}",
     shortLanguage: "JA",
-    dialogTitle: "確認",
-    loadLanguageFailed: "言語読込失敗。再試行してください",
-    pageTitle: "人狼 · LycanMASX"
 } as const;

@@ -70,7 +70,7 @@ export async function mirrorRoom(page, origin, {
             const {op, request_id} = JSON.parse(String(raw));
             send({op,request_id,ok:true,user_id:'1',room_id:'12',after_version:String(version)});
             if (op==='sync_events') {
-                for (const stream of ['public','private']) send({...stamp,version:String(version),stream,event:'sync_batch',
+                for (const stream of ['public','private']) send({...stamp,version:String(version+1),stream,event:'sync_batch',
                     private_stream_id:stream==='private' ? '5' : undefined,water:stream==='public' ? stamp.public_seq : '0',
                     events:stream==='public' ? lines : [],truncated:false});
                 publish();
@@ -81,7 +81,8 @@ export async function mirrorRoom(page, origin, {
     await page.addInitScript(endpoint=>{
         sessionStorage.setItem('lycan:server',endpoint);
         sessionStorage.setItem('lycan:user:'+endpoint,'1');
-        sessionStorage.setItem(JSON.stringify(['lycan:human',endpoint,'1']),JSON.stringify({
+        const key=JSON.stringify(['lycan:human',endpoint,'1']);
+        if (!sessionStorage.getItem(key)) sessionStorage.setItem(key,JSON.stringify({
             user_id:'1',token:'a'.repeat(64),recordingKey:crypto.randomUUID(),
         }));
     }, endpoint);

@@ -1,4 +1,5 @@
 import { advanceCursor, mergeHistory } from '../src/session/history.ts';
+import { loginIdentity } from '../src/session/login.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestSettings } from '../request-settings.mjs';
@@ -67,6 +68,42 @@ test('hosted profiles keep their own credentials when a restarted server reuses 
     saveIdentity(endpoint,null,'X');
     assert.equal(storedIdentity(endpoint,'Y'),null);
     assert.deepEqual(storedIdentity(endpoint,'B'),next);
+});
+
+test('failed session writes shadow stale credentials independently per endpoint and profile', t => {
+    const entries = new Map();
+    const original = Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+    let blocked = false;
+    const storage = {
+        getItem: key => entries.get(key) ?? null,
+        setItem(key,value) { if (blocked) throw new Error('quota'); entries.set(key,value); },
+        removeItem(key) { if (blocked) throw new Error('blocked'); entries.delete(key); },
+    };
+    Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:storage});
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis,'sessionStorage',original);
+        else delete globalThis.sessionStorage;
+    });
+    const endpoint = 'ws://quota/ws/game';
+    const old = {user_id:'0',token:'a'.repeat(64),recordingKey:'old'};
+    const next = {...old,token:'b'.repeat(64),recordingKey:'new'};
+    for (const profile of [undefined,'A','B']) saveIdentity(endpoint,old,profile);
+    blocked = true;
+    const login = loginIdentity(endpoint,'A','New');
+    login.save(next);
+    login.pause();
+    assert.ok(login.canRetry());
+    assert.deepEqual(loginIdentity(endpoint,'A').login,next);
+    assert.equal(storedIdentity('ws://other/ws/game','A'),null);
+    assert.deepEqual(storedIdentity(endpoint,'B'),old);
+    assert.deepEqual(storedIdentity(endpoint),old);
+    login.save(null);
+    assert.equal(login.canRetry(),false);
+    assert.equal(storedIdentity(endpoint,'A'),null);
+    blocked = false;
+    saveIdentity(endpoint,next,'A');
+    entries.clear();
+    assert.equal(storedIdentity(endpoint,'A'),null);
 });
 
 test('paired and paginated feed preserves private scope, water and UTF-8', () => {

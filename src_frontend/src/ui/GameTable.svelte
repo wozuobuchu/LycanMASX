@@ -48,13 +48,13 @@
     const tint=$derived(role && Object.hasOwn(roleTone,role) ? roleTone[role as RoleId] : undefined);
     const name=$derived(presetName(room.preset_key));
     const sample=$derived(room.preset_key ? templateSample[room.preset_key as TemplateId]?.name ?? base('custom') : base('custom'));
-    const scope=$derived(JSON.stringify([room.room_id,room.game_id,room.running,self.private_stream_id]));
-    const windowKey=$derived(JSON.stringify([session.game.endpoint,self.user_id,scope,room.window_id]));
+    const gameScope=$derived(JSON.stringify([session.game.endpoint,self.user_id,room.room_id,room.game_id,session.game.client?.credentials?.recordingKey]));
+    const scope=$derived(JSON.stringify([gameScope,room.running,self.private_stream_id]));
+    const windowKey=$derived(JSON.stringify([scope,room.window_id]));
     function turnFor(key:string) { return untrack(()=>new TableTurn(()=>pair,key)); }
     const turn=$derived(turnFor(windowKey));
-    const markScope=$derived(JSON.stringify([session.game.endpoint,self.user_id,room.room_id,room.game_id,session.game.client?.credentials?.recordingKey]));
     const marks=$derived.by(()=>{
-        const key=markScope;
+        const key=gameScope;
         return untrack(()=>new SeatMarks(key));
     });
     $effect(()=>{

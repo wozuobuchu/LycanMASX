@@ -49,7 +49,8 @@ export type PendingBatch = {
 };
 
 function skippedStep(call: ToolCall, reason: string, t:Translate): BatchStep {
-    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail:call.invalid ? reason+'。'+(call.error ?? t('invalidToolArguments')) : reason};
+    const detail = call.invalid ? reason+t('sentenceSeparator')+(call.error ?? t('invalidToolArguments')) : reason;
+    return {id:call.id,index:call.index,batchId:call.batchId,tool:call.tool,args:call.args,state:'skipped',detail};
 }
 
 function orderCalls(calls:ToolCall[]) {

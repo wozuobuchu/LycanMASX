@@ -134,7 +134,7 @@ export function parseToolInput(def: ToolInput, input: unknown, invalid = false, 
     const parsed = def.schema.safeParse(input);
     const args = object(input) ? Object.fromEntries(Object.entries(input).filter(([key]) => def.fields.includes(key))) : {};
     if (parsed.success && !invalid) return {args};
-    const format = def.fields.length ? t('expectedAJSONObjectWith', {fields:def.fields.join('、')}) : t('expectedEmptyObject');
+    const format = def.fields.length ? t('expectedAJSONObjectWith', {fields:def.fields.join(t('listSeparator'))}) : t('expectedEmptyObject');
     if (!object(input) || parsed.success) return {args,invalid:true,error:t('argumentFailure', {expected:received(t,input,false), received:format})};
     const details: string[] = [];
     const itemCounts = new Map<string,number>();
@@ -151,8 +151,8 @@ export function parseToolInput(def: ToolInput, input: unknown, invalid = false, 
                 if (count >= 8) continue;
             }
             const path = item ? field+'['+index+']' : field;
-            details.push(path+' '+received(t,item ? value[index] : value)+'，'+issue.message);
+            details.push(path+' '+received(t,item ? value[index] : value)+t('clauseSeparator')+issue.message);
         }
     }
-    return {args,invalid:true,error:details.join('。')};
+    return {args,invalid:true,error:details.join(t('sentenceSeparator'))};
 }

@@ -10,7 +10,7 @@ const qwenEndpoint = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/comp
 const xiaomiEndpoint = 'https://api.xiaomimimo.com/v1/chat/completions';
 const providerRoutes = /^https:\/\/(?:api\.(?:deepseek|openai|xiaomimimo)\.com|maas\.qianwenaiapi\.com)\//;
 
-for (const version of [1, 2]) test('profile upgrade clears version '+version+' and preserves recordings', async t => {
+for (const version of [1, 2, 3]) test('profile upgrade clears legacy keys from version '+version+' and preserves recordings', async t => {
     const {origin,context} = await openReleaseBrowser(t);
     const page = await context.newPage();
     await page.goto(origin);
@@ -26,7 +26,10 @@ for (const version of [1, 2]) test('profile upgrade clears version '+version+' a
         await seed('lycan-ai-profiles',version,db => {
             const store = db.createObjectStore('profiles',{keyPath:'id'});
             for (const provider of ['deepseek','openai']) store.add({id:provider,provider,model:'old',nickname:'旧席位',
+                reasoningEffort:provider==='deepseek' ? 'off' : 'low',revision:'old',
                 ...(version === 1 ? {encrypted:new Uint8Array([1,2])} : {apiKey:'mock-old'})});
+            if (version === 3) store.add({id:'current',provider:'deepseek',model:'mock',nickname:'保留',
+                apiKey:'mock-current',language:'ja',reasoningEffort:'off',revision:'current'});
         });
         await seed('lycan-game-recordings',2,(db,tx) => {
             for (const name of ['recordings','events','water','snapshots','decisions']) db.createObjectStore(name);
@@ -55,8 +58,10 @@ for (const version of [1, 2]) test('profile upgrade clears version '+version+' a
         return Promise.all([rows('lycan-ai-profiles','profiles'), rows('lycan-game-recordings','recordings')]);
     });
     const [[profileVersion,profiles], recordings] = snapshot;
-    assert.equal(profileVersion,3);
-    assert.deepEqual(profiles.map(p=>[p.nickname,p.apiKey,p.reasoningEffort]),[['新版','mock-new','off']]);
+    assert.equal(profileVersion,4);
+    assert.deepEqual(profiles.filter(p=>p.id!=='current').map(p=>[p.nickname,p.apiKey,p.reasoningEffort]),[['新版','mock-new','off']]);
+    if (version === 3) assert.deepEqual(profiles.find(p=>p.id==='current'),{id:'current',provider:'deepseek',model:'mock',
+        nickname:'保留',apiKey:'mock-current',language:'ja',reasoningEffort:'off',revision:'current'});
     assert.deepEqual(recordings,[2,[{id:'kept'}]]);
     await page.reload();
     await page.getByRole('button',{name:'查看 新版'}).waitFor();

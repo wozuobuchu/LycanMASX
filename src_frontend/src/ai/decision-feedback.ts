@@ -80,8 +80,8 @@ export function correctDecision(entry:DecisionEntry, feedback:Feedback, step:Ste
     const resolved:BatchStep = {...unresolved,...correction,lateReceipt:{previous:unresolved.state,...receipt}};
     if (windowExpired(resolved)) delete resolved.nextAction;
     const steps = entry.steps.map(item => matches(item) ? resolved : item);
-    const outcome = entry.kind === 'automatic' && automaticLabel !== undefined ? automaticLabel+'，'+correction.detail : batchOutcome(steps,t);
-    const next = patchSteps(feedback,matches,steps,entry.kind === 'automatic' ? entry.reason+'，'+outcome : undefined);
+    const outcome = entry.kind === 'automatic' && automaticLabel !== undefined ? automaticLabel+t('clauseSeparator')+correction.detail : batchOutcome(steps,t);
+    const next = patchSteps(feedback,matches,steps,entry.kind === 'automatic' ? entry.reason+t('clauseSeparator')+outcome : undefined);
     next.corrections = [...feedback.corrections ?? [],{...resolved,window:entry.window}];
     const decision:DecisionEntry = {...entry,outcome,steps};
     if (typeof entry.priorFailures === 'number') decision.failures = afterRound(entry.priorFailures,roundOutcome(steps));

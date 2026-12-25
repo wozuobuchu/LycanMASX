@@ -35,7 +35,6 @@ export function ruleName(id:string, language:Language=uiLanguage()) {
     return id==='sheriff_badge_explosion' ? badgeExplosion.name : messages[key];
 }
 export const ruleNames:Record<string,string> = localized(Object.fromEntries(Object.keys(ruleKeys).map(id=>[id,()=>ruleName(id)])));
-export const referenceSeat = (seat:unknown) => seat == null ? defaultText('emptyList') : defaultText('seatNumber',{seat});
 const ruleValues = {
     eliminate_group:'group', eliminate_faction:'faction', forbidden:'never', first_night_only:'firstNight', allowed:'allowed', die:'die', survive:'alive',
 } as const;
@@ -52,6 +51,11 @@ function catalogName(catalog: Record<string, {name:string}>, key: unknown) {
 export const roleName = (role:unknown) => catalogName(roles, role);
 export const presetName = (key:string|null) => key === null ? t('custom') : catalogName(templates, key);
 export const skillName = (skill:unknown) => catalogName(skills, skill);
-export const seatName = (n:unknown) => n == null ? t('emptyList') : t('seatNumber', {seat:n});
-export const seatList = (v:unknown) => Array.isArray(v) ? v.map(seatName).join(t('listSeparator')) || t('emptyList') : t('emptyList');
+export const seatName = (seat:unknown, text=t) => seat == null ? text('emptyList') : text('seatNumber',{seat});
+export const referenceSeat = (seat:unknown) => seatName(seat,defaultText);
+export const seatList = (v:unknown, text=t) => Array.isArray(v) && v.length
+    ? v.map(seat=>seatName(seat,text)).join(text('listSeparator')) : text('emptyList');
+export function voteTitle(kind:unknown, round:unknown, text=t) {
+    return text('voteTitle',{kind:text(kind==='sheriff' ? 'sheriffRole' : 'exile'),round:text(round===1 ? 'revote' : 'vote')});
+}
 export const sourceName = (source:unknown) => ({role:t('native'),granted:t('giftQuery'),copied:t('mimic'),template_specific:t('deckPreset'),borrowed:t('loan')}[String(source)] ?? String(source));

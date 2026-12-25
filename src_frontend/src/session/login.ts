@@ -1,4 +1,4 @@
-import { saveIdentity, storedIdentity } from '../protocol/servers';
+import { saveIdentity, saveSessionItem, storedIdentity } from '../protocol/servers.ts';
 import type { Credentials, Registration } from '../protocol/messages';
 
 /** Identity storage is partitioned by endpoint and the hosted profile, if any. */
@@ -7,11 +7,11 @@ export function loginIdentity(endpoint:string, profile?:string, name?:Registrati
     const identity = supplied ?? (name === undefined ? saved() : null);
     if (!identity && name === undefined) return;
     const pausedKey = profile ? JSON.stringify(['lycan:bot-paused',endpoint,profile]) : 'lycan:paused:'+endpoint;
-    if (!profile) sessionStorage.setItem('lycan:server',endpoint);
-    sessionStorage.removeItem(pausedKey);
+    if (!profile) saveSessionItem('lycan:server',endpoint);
+    saveSessionItem(pausedKey,null);
     return {
         login:identity ?? name!,
-        pause:() => sessionStorage.setItem(pausedKey,'1'),
+        pause:() => saveSessionItem(pausedKey,'1'),
         reconnect:() => !!identity && (!supplied || saved()?.recordingKey === supplied.recordingKey),
         canRetry() {
             const previous = saved();
