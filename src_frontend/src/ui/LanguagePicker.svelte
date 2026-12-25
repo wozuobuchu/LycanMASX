@@ -18,7 +18,7 @@
         if (!open) return;
         const anchor = trigger.getBoundingClientRect();
         const {width,height} = menu.getBoundingClientRect();
-        const left = isAI ? anchor.right - width : trigger.closest('.room-dock')!.getBoundingClientRect().right + 8;
+        const left = isAI ? anchor.left : trigger.closest('.room-dock')!.getBoundingClientRect().right + 8;
         const top = !isAI ? anchor.bottom - height :
             anchor.bottom + height + 16 <= sheet.clientHeight ? anchor.bottom + 8 : anchor.top - height - 8;
         menu.style.left = Math.max(8, Math.min(sheet.clientWidth - width - 8,left)) + 'px';

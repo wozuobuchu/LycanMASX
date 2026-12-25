@@ -196,10 +196,7 @@
                     <button class="back" disabled={pending} onclick={() => { notice = undefined; void backToList(); }}><Caption id="back"/></button>
                     {#if edit}
                         <form class="editor" onsubmit={e => { e.preventDefault(); void perform(save,true); }}>
-                            <div class="language-heading">
-                                <LanguagePicker profile={readOnly && active ? active.language : language} disabled={pending || readOnly} locked={readOnly && locked} select={value=>language=value}/>
-                                <h3>{edit === 'new' ? t('addAI') : edit === 'copy' ? t('cloneAI') : t('editAI')}</h3>
-                            </div>
+                            <h3>{edit === 'new' ? t('addAI') : edit === 'copy' ? t('cloneAI') : t('editAI')}</h3>
                             <label>{t('aiName')}<input bind:this={nicknameInput} bind:value={nickname} required disabled={pending || (edit==='edit' && !!seat)} /></label>
                             <label>{t('provider')}<select value={provider} disabled={pending || (edit==='edit' && !!seat)}
                                 onchange={e => changeProvider(e.currentTarget.value as Provider)}>
@@ -207,6 +204,11 @@
                             </select></label>
                             <label>{t('model')}<input bind:value={model} required disabled={pending || readOnly} /></label>
                             <ReasoningChoice {provider} bind:value={effort} disabled={pending || readOnly} />
+                            <div class="profile-language">
+                                <Caption id="aiLanguage"/>
+                                <LanguagePicker profile={readOnly && active ? active.language : language}
+                                    disabled={pending || readOnly} locked={readOnly && locked} select={value=>language=value}/>
+                            </div>
                             <label>{t('apiKey')}<input type="password" bind:value={apiKey} disabled={pending || readOnly}
                                 placeholder={originalProvider === provider ? t('blankKeepsCurrentKey') : ''} autocomplete="off" /></label>
                             <small>{providers[provider].endpoint}</small>
@@ -220,10 +222,11 @@
                         <div class="detail-heading">
                             <svg class="avatar large" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(active.id,providers[active.provider].avatar)} /></svg>
                             <div><small>{providers[active.provider].name}</small><h3 tabindex="-1" bind:this={detailHeading}>{active.nickname}</h3></div>
-                            <LanguagePicker profile={active.language} {locked} disabled={pending || (!!seat && !seat.repairable)}
-                                select={value=>{void startEdit('edit'); language=value;}}/>
                         </div>
                         <dl><dt><Caption id="modelLabel"/></dt><dd>{active.model}</dd><dt><Caption id="reasoning"/></dt><dd>{effortLabel(active.reasoningEffort)}</dd>
+                            <dt class="language-label"><Caption id="aiLanguage"/></dt>
+                            <dd><LanguagePicker profile={active.language} {locked} disabled={pending || (!!seat && !seat.repairable)}
+                                select={value=>{void startEdit('edit'); language=value;}}/></dd>
                             <dt><Caption id="storage"/></dt><dd><Caption id={temporary.has(active.id) ? 'thisTab' : saved.some(p=>p.id===active?.id && p.revision===active.revision) ? 'device' : 'usingOriginalSettings'}/></dd>
                             <dt><Caption id="endpoint"/></dt><dd>{providers[active.provider].endpoint}</dd></dl>
                         <div class="ai-actions"><button class="accent-button" disabled={pending} onclick={() => perform(testConnection)}><Caption id={pending ? 'working':'test'}/></button>
@@ -248,10 +251,8 @@
     /* Keep save errors and probe results in view even when the editor or roster scrolls. */
     .library { display:grid; grid-template-columns:minmax(190px,.85fr) minmax(0,1.2fr); gap:18px; margin:16px 0;
         overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-    .language-heading,.detail-heading {position:relative; padding-right:66px;}
-    .language-heading :global([data-language=ai]),.detail-heading :global([data-language=ai]) {position:absolute;right:0;top:50%;transform:translateY(-50%);}
     .detail-heading > div {min-width:0;}
-    .detail-heading h3,.language-heading h3 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+    .detail-heading h3 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
     .library-list,.profile-detail { min-width:0; }
     .list-title,.detail-heading { display:flex; align-items:center; gap:9px; }
     .list-title { justify-content:space-between; }
@@ -267,10 +268,12 @@
     .profile span { display:grid; min-width:0; overflow-wrap:anywhere; }
     .avatar { width:34px; height:34px; flex:none; } .large { width:44px; height:44px; }
     .profile-detail { background:var(--glass); border:1px solid var(--line); padding:16px; align-self:start; overflow-wrap:anywhere; }
-    dl { display:grid; grid-template-columns:4em minmax(0,1fr); gap:8px 12px; margin:16px 0; font-size:14px; }
+    dl { display:grid; grid-template-columns:5em minmax(0,1fr); gap:8px; margin:16px 0; font-size:14px; }
     dt { color:var(--muted); }
     dt :global(.caption-frame) {width:100%;} dd { margin:0; }
-    .editor { display:grid; gap:12px; } .back { display:none; }
+    .language-label {align-self:center;}
+    .editor { display:grid; margin:0; gap:12px; } .back { display:none; }
+    .profile-language {display:grid; gap:5px; font-size:14px; font-weight:600;}
     .delete { color:var(--pink); }
     .notice { flex:none; max-height:30dvh; overflow:auto; overflow-wrap:anywhere; margin-bottom:8px; padding:8px 12px;
         background:var(--soft); border-left:3px solid var(--accent); }

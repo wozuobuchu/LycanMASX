@@ -266,6 +266,37 @@ test('AI dispatch errors follow the UI language after a seat reconnects to anoth
     assert.equal(await report.innerText(),dictionaries.en.messages.reconnectedElsewhereLeaveFirst);
 });
 
+test('AI language has its own settings row in the profile form and details',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{locale:'en',reducedMotion:'reduce',hasTouch:true});
+    const page=await context.newPage();
+    await page.goto(origin+'/#/lobby?panel=ai');
+    await page.locator('#add-ai').tap();
+    const language=page.locator(picker);
+    for (const [width,height] of [[1366,900],[320,640],[568,320]]) {
+        await page.setViewportSize({width,height});
+        await language.scrollIntoViewIfNeeded();
+        const effort=await page.locator('.editor fieldset').boundingBox();
+        const field=await page.locator('.editor .profile-language').boundingBox();
+        const key=await page.locator('.editor input[type=password]').boundingBox();
+        assert.ok(effort.y+effort.height<=field.y && field.y+field.height<=key.y);
+        assert.equal(field.x,key.x);
+        await language.tap();
+        const menu=await page.getByRole('menu').boundingBox();
+        assert.ok(menu.x>=8 && menu.x+menu.width<=width-8 && menu.y>=8 && menu.y+menu.height<=height-8);
+        await page.getByRole('menuitemradio',{name:'JA'}).tap();
+    }
+    await page.locator('.editor input').first().fill('望月');
+    await page.locator('.editor input[type=password]').fill('mock-key');
+    await page.locator('.editor .accent-button').tap();
+    await page.locator('.profile').tap();
+    assert.equal(await page.locator('dd '+picker+' [lang=en]').textContent(),'JA');
+    await language.tap();
+    await page.getByRole('menuitemradio',{name:'EN'}).tap();
+    await page.locator('.editor .ai-actions button').last().tap();
+    await page.locator('.profile').tap();
+    assert.equal(await page.locator('dd '+picker+' [lang=en]').textContent(),'JA');
+});
+
 test('profile language defaults at creation, persists and stays independent while editing and copying',async t=>{
     const {origin,context}=await openReleaseBrowser(t,{locale:'ja',reducedMotion:'reduce'});
     const page=await context.newPage();

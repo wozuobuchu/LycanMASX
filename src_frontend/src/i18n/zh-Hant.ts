@@ -807,7 +807,7 @@ export const messages = {
     view: "查看 {name}",
     addAProfileToAssign: "還沒有 AI 設定。添加後可在房間裡安排席位。",
     profileDetails: "設定詳情",
-    back: "? 返回名單",
+    back: "‹ 返回名單",
     cloneAI: "復制設定",
     editAI: "編輯設定",
     aiName: "AI 昵稱",
