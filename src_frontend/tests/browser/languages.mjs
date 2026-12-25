@@ -16,7 +16,7 @@ async function prefer(page,value) {
     await page.evaluate(settled);
 }
 
-test('the language menu uses native names, follows browser changes and consumes clicks and Escape',async t=>{
+test('the language menu retains native tooltips, follows browser changes and consumes clicks and Escape',async t=>{
     const {origin,context}=await openReleaseBrowser(t,{locale:'zh-TW',reducedMotion:'reduce',hasTouch:true});
     const page=await context.newPage();
     await page.goto(origin);
@@ -29,7 +29,7 @@ test('the language menu uses native names, follows browser changes and consumes 
     assert.equal(await choices.count(),5);
     assert.equal(await choices.first().evaluate(el=>el===document.activeElement),true);
     for (const [i,code] of languages.entries()) {
-        assert.ok((await choices.nth(i+1).innerText()).includes(languageNames[code]));
+        assert.equal(await choices.nth(i+1).getAttribute('title'),languageNames[code]);
     }
     await page.keyboard.press('End');
     await page.keyboard.press('ArrowUp');
@@ -47,7 +47,8 @@ test('the language menu uses native names, follows browser changes and consumes 
         await trigger.tap();
         const box=await menu.boundingBox();
         const target=await trigger.boundingBox();
-        assert.deepEqual([target.width,target.height],[44,44]);
+        const ai=await page.locator('#tool-ai').boundingBox();
+        assert.deepEqual([target.width,target.height],[ai.width,ai.height]);
         assert.ok(box.x>=8 && box.y>=8 && box.x+box.width<=width-8 && box.y+box.height<=height-8,JSON.stringify(box));
         await page.keyboard.press('Home');
         await page.keyboard.press('Escape');
@@ -64,6 +65,69 @@ test('the language menu uses native names, follows browser changes and consumes 
     assert.equal(await lang(),'zh-Hant');
     await prefer(page,'ja');
     assert.equal(await lang(),'ja');
+});
+
+test('LANG fits the tool rail and keeps all five choices tappable across phone rotations',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+    const page=await context.newPage();
+    await page.goto(origin);
+    await page.locator('#tool-handle').tap();
+    const rail=page.locator('#tool-rail'), trigger=rail.locator(globe), menu=page.getByRole('menu');
+    assert.equal(await trigger.innerText(),'LANG');
+    await trigger.tap();
+    for (const [width,height] of [[390,844],[844,390],[320,568],[568,320],[320,240],[700,550],[701,550],[1366,768]]) {
+        await page.setViewportSize({width,height});
+        await page.evaluate(settled);
+        const bar=await rail.boundingBox(), popup=await menu.boundingBox();
+        assert.equal(bar.y,width<=700 ? 0 : (height-bar.height)/2);
+        assert.ok(bar.y+bar.height<=height && popup.x>=bar.x+bar.width+8 && popup.x+popup.width<=width-8);
+        assert.ok(popup.y>=8 && popup.y+popup.height<=height-8);
+        const dimensions=await rail.locator(':scope > .tool-item').evaluateAll(items=>items.map(item=>{
+            const {x,y,width,height}=item.getBoundingClientRect();
+            return {x,y,width,height,icon:item.querySelector('.icon').getBoundingClientRect().width};
+        }));
+        assert.equal(dimensions.length,4);
+        const last=dimensions.at(-1);
+        assert.ok(last.width>=44 && last.height>=44 && last.y+last.height<=bar.y+bar.height);
+        for (const [i,box] of dimensions.entries()) {
+            assert.deepEqual({...box,y:last.y},last);
+            if (i) assert.ok(dimensions[i-1].y+box.height<=box.y);
+        }
+        const visible=await menu.getByRole('menuitemradio').evaluateAll(items=>items.map(item=>{
+            const {x,y,width,height}=item.getBoundingClientRect();
+            return height>=44 && item.contains(document.elementFromPoint(x+width/2,y+height/2));
+        }));
+        assert.deepEqual(visible,[true,true,true,true,true],width+'x'+height);
+    }
+    await page.setViewportSize({width:320,height:240});
+    await menu.getByText('JA',{exact:true}).tap();
+    assert.equal(await page.locator('html').getAttribute('lang'),'ja');
+    assert.ok(await trigger.isVisible());
+    await page.locator('.tool-fold').tap();
+    assert.ok(await trigger.isHidden());
+});
+
+test('UI and AI language choices use fixed abbreviations under every UI language',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce',viewport:{width:360,height:740},hasTouch:true,isMobile:true});
+    const page=await context.newPage();
+    await page.goto(origin+'/#/lobby?panel=ai');
+    await page.locator('#add-ai').tap();
+    const codes=['CHS','CHT','EN','JA'];
+    const options=page.getByRole('menuitemradio').locator('bdi');
+    for (const [i,language] of languages.entries()) {
+        await page.locator(globe).tap();
+        assert.deepEqual(await options.allTextContents(),['AUTO',...codes]);
+        await options.nth(i+1).tap();
+        assert.equal(await page.locator('html').getAttribute('lang'),language);
+        await page.locator(picker).tap();
+        assert.deepEqual(await options.allTextContents(),codes);
+        await options.nth(i).tap();
+        assert.equal(await page.locator(picker+' [lang=en]').textContent(),codes[i]);
+    }
+    await page.locator(globe).tap();
+    await options.first().tap();
+    assert.equal(await page.locator('html').getAttribute('lang'),'zh-Hans');
+    assert.equal(await page.locator(picker+' [lang=en]').textContent(),'JA');
 });
 
 test('manual choice works without storage, and each cold start uses the browser locale',async t=>{

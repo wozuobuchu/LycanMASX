@@ -203,22 +203,20 @@
             <path d="M14 1 26 13 14 27 2 13Z M2 13 14 9 26 13 14 18Z M14 1V9M14 18V27"/>
             <path fill="currentColor" d="M14 11 20 13 14 16 8 13Z"/>
         </svg>{t('tools')}</button>
-<div class="tool-stack" hidden={!toolsVisible} role="group" onfocusin={()=>{pinned=true;}}>
 <nav id="tool-rail" class="tool-rail" aria-label={t('sidebarTools')} hidden={!toolsVisible}
     onfocusin={()=>{pinned=true;}}>
     <button class="tool-fold" aria-label={t('hideTools')} aria-controls="tool-rail" onclick={()=>collapse()}>
         <Icon name="back"/><span><Caption id="hide"/></span>
     </button>
     {#each tools as panel}
-        <a id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
+        <a class="tool-item" id={'tool-' + panel} href={routeHref(route.view, route.panel === panel ? undefined : panel, undefined)}
             aria-label={panels[panel]} title={panels[panel]} aria-expanded={route.panel === panel}
             aria-controls={route.panel === panel ? 'tool-panel' : undefined}>
             <Icon name={panel} /><span><Caption value={panels[panel]} sample={panel === 'ai' ? base('ai') : base('help')}/></span>
         </a>
     {/each}
+    {#if toolsVisible}<LanguagePicker />{/if}
 </nav>
-    {#if toolsVisible}<div class="language-slot"><LanguagePicker /></div>{/if}
-</div>
 {#if route.panel}
     {#key route.panel}
         <SidePanel session={session.game} panel={route.panel} view={route.view} section={route.section} close={closePanel} />

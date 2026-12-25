@@ -7,6 +7,10 @@ import * as japanese from './ja.ts';
 export const Language = { Simplified: 'zh-Hans', Traditional: 'zh-Hant', English: 'en', Japanese: 'ja' } as const;
 export type Language = typeof Language[keyof typeof Language];
 export const languages = Object.values(Language);
+export const languageCodes = {
+    [Language.Simplified]: 'CHS', [Language.Traditional]: 'CHT',
+    [Language.English]: 'EN', [Language.Japanese]: 'JA',
+};
 export const languageNames = {
     [Language.Simplified]: '简体中文', [Language.Traditional]: '繁體中文',
     [Language.English]: 'English', [Language.Japanese]: '日本語',

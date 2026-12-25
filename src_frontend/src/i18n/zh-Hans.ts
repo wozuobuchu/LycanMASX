@@ -1402,5 +1402,4 @@ export const messages = {
     decisionSkill: "决策响应",
     badgeUnknown: "本局快照未提供有效的自爆吞警徽门槛。警上和警选 PK 发言期间，{carry}",
     badgeRule: "本局自爆吞警徽选用「{mode}」。警上和警选 PK 发言期间，{rule}{carry}",
-    shortLanguage: "简",
 } as const;

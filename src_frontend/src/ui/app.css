@@ -275,7 +275,7 @@ summary:focus-visible, .manager .profile:focus-visible {outline-offset:-2px;}
 }
 @media(prefers-reduced-motion:no-preference) {
     .tool-rail .icon {transition:transform .2s;}
-    .tool-rail a:hover .icon {transform:translateY(-2px);}
+    .tool-rail .tool-item:hover .icon {transform:translateY(-2px);}
     #tool-panel[open] {animation:panel-in .17s ease-out;}
     @keyframes panel-in {from {opacity:0; clip-path:polygon(12% 0,100% 0,100% 100%,0 100%);}to {opacity:1; clip-path:polygon(0 0,100% 0,100% 100%,0 100%);}}
     .loading::before {animation:game-spin 1.3s linear infinite; animation-play-state:var(--motion-state,running);}

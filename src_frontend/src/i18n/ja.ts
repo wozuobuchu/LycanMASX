@@ -1361,5 +1361,4 @@ export const messages = {
     decisionSkill: "判断応答",
     badgeUnknown: "自爆条件は不明。選挙と選挙決選の発言中、{carry}",
     badgeRule: "バッジ消滅条件は「{mode}」。選挙と選挙決選の発言中、{rule}{carry}",
-    shortLanguage: "JA",
 } as const;

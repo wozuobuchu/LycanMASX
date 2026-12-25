@@ -1361,5 +1361,4 @@ export const messages = {
     decisionSkill: "Response",
     badgeUnknown: "No explosion threshold supplied. During campaign and election tie speeches, {carry}",
     badgeRule: "Badge rule — {mode}. During campaign and election tie speeches, {rule} {carry}",
-    shortLanguage: "EN",
 } as const;
