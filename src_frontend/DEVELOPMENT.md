@@ -1,6 +1,6 @@
 # 前端开发指南
 
-浏览器运行 Svelte 5 和 TypeScript，Vite 构建静态页面。首次运行见[本机启动](../README.md#local)。房主使用 AI 的操作见[AI 管理与入房](../README.md#ai)。
+浏览器运行 Svelte 5 和 TypeScript，Vite 构建静态页面。首次运行见[本机启动](../docs/README.zh-Hans.md#local)。房主使用 AI 的操作见[AI 管理与入房](../docs/README.zh-Hans.md#ai)。
 
 [连接与行动](#连接与行动) · [AI 托管](#ai-托管) · [测试](#测试) · [界面交互](#界面交互) · [图鉴](#左侧工具栏与图鉴) · [待办](#待办)
 
@@ -191,7 +191,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 [笔记编号](src/storage/notebook.ts)按本局本席的私有流独立递增。第一次追加得到 1，计数器按无符号 32 位整数回绕，0 也是有效编号。`update_note(note_id, text)` 原位替换并分配新编号，`delete_note(note_id)` 删除指定条目。删除不改变其他编号，清空也不重置计数器。空本只提供 `append_note(text)`，满 16 条时可在同一回复中先删再加。
 
-修改和删除只接受本次提供给模型的编号。例如先修改 4 号，再删除 4 号并追加，第二步的目标已经失效，记录为 `expired`，第三步仍然执行。笔记按编号判断，无需比较版本。新笔记使用独立的存储键，托管检查点和反馈分别使用 `lycan:host:requests:`、`lycan:host:batch:`。旧笔记、旧待写任务和旧托管反馈不迁移，既有账号和对局录像保留。AI 配置和密钥按[配置库 v4 的升级规则](../README.md#ai)单独清理。
+修改和删除只接受本次提供给模型的编号。例如先修改 4 号，再删除 4 号并追加，第二步的目标已经失效，记录为 `expired`，第三步仍然执行。笔记按编号判断，无需比较版本。新笔记使用独立的存储键，托管检查点和反馈分别使用 `lycan:host:requests:`、`lycan:host:batch:`。旧笔记、旧待写任务和旧托管反馈不迁移，既有账号和对局录像保留。AI 配置和密钥按[配置库 v4 的升级规则](../docs/README.zh-Hans.md#ai)单独清理。
 
 等待本地笔记和存档时，在剩余 20 秒处停止等待，尽量给模型留出 10 秒推理时间。已启动的写入可在后台完成。单独返回笔记后，仅在推理时间内续问。候选人变化需要重新决策时，旧笔记在后台继续保存。重新托管后，按原请求顺序更新尚未写完的笔记所在批次的连续失败次数。
 
@@ -232,7 +232,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 改动断线恢复时，先核对[席位调度和回复交接](tests/ai-turn/seat.mjs)、[旧版检查点](tests/ai-turn/checkpoints.mjs)、[重连顺序](tests/ai-turn/recovery.mjs)及[通信重试](tests/protocol-retry.mjs)。[模型额度联调](tests/ai-dialogue/budget.mjs)同时检查模型请求次数与游戏命令序号。
 
-先从仓库根目录[构建 Release](../README.md#build)，再单独运行[前端普通测试](../README.md#development)。浏览器测试使用本机 Edge，模型调用由本地模拟。以下命令在 `src_frontend/` 内执行。
+先从仓库根目录[构建 Release](../docs/README.zh-Hans.md#build)，再单独运行[前端普通测试](../docs/README.zh-Hans.md#development)。浏览器测试使用本机 Edge，模型调用由本地模拟。以下命令在 `src_frontend/` 内执行。
 
 | 范围 | 命令和检查重点 |
 | --- | --- |

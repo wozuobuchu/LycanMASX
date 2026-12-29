@@ -460,7 +460,7 @@ flowchart LR
 
 ## 回归验证
 
-[构建 Release](../../../README.md#build) 后，在 `src_backend/` 下运行 `ctest --preset release -L pending_rule` 可单独检查[待定裁定的现行表现](../../tests/adversarial_settlement_tests.cpp)。其他测试分组见[后端开发指南](../../DEVELOPMENT.md#测试)。
+[构建 Release](../../../docs/README.zh-Hans.md#build) 后，在 `src_backend/` 下运行 `ctest --preset release -L pending_rule` 可单独检查[待定裁定的现行表现](../../tests/adversarial_settlement_tests.cpp)。其他测试分组见[后端开发指南](../../DEVELOPMENT.md#测试)。
 
 ### 对照固定种子对局
 

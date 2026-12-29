@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="66" viewBox="0 -6 180 66" lang="ja">
+  <title>日本語</title>
+  <style>
+    @media (max-width: 134px) {
+      g { display: none }
+      text { font-size: 26px; transform: translate(-13px, 2px) }
+    }
+    @media (max-width: 92px) {
+      text { font-size: 33px; transform: translate(-13px, 4px) }
+    }
+  </style>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".35">
+      <stop stop-color="#29284a"/><stop offset="1" stop-color="#5a4f83"/>
+    </linearGradient>
+  </defs>
+  <path d="M1 11 11 1H179V43L169 53H1Z" fill="url(#sky)" stroke="#e0cdfd" stroke-opacity=".65"/>
+  <path d="M96 53 145 9 128 39 179 5V43L169 53Z" fill="#e0cdfd" opacity=".08"/>
+  <g color="#e0cdfd" fill="currentColor">
+    <path d="m28 12 3 11 10 4-10 3-3 12-3-12-10-3 10-4Zm12 1 1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5ZM17 34l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>
+    <path d="M53 14v26M158 21l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  </g>
+  <text x="103" y="34" text-anchor="middle" fill="#fff" font-family="Segoe UI, Noto Sans CJK JP, sans-serif" font-size="19" font-weight="600">日本語</text>
+</svg>

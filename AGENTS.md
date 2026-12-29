@@ -1,6 +1,6 @@
 # 项目约定
 
-[构建与运行](README.md#build) · [测试入口](README.md#development) · [后端开发](src_backend/DEVELOPMENT.md) · [前端开发](src_frontend/DEVELOPMENT.md) · [对局引擎](src_backend/src/GAME_LOGIC/ENGINE.md)
+[构建与运行](docs/README.zh-Hans.md#build) · [测试入口](docs/README.zh-Hans.md#development) · [后端开发](src_backend/DEVELOPMENT.md) · [前端开发](src_frontend/DEVELOPMENT.md) · [对局引擎](src_backend/src/GAME_LOGIC/ENGINE.md)
 
 ## 构建与验证
 
@@ -34,4 +34,4 @@
 
 ## 维护文档
 
-使用说明集中在根目录 README，工程细节写入对应开发指南。改动脚本入口、产物路径或 IDE 任务时同步更新相关说明。
+根目录 README 保留双语简介、截图和四语入口。使用说明同步维护在 docs/ 下的四份 README 中，工程细节写入对应开发指南。改动脚本入口、产物路径或 IDE 任务时同步更新相关说明。

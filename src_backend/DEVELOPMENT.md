@@ -1,6 +1,6 @@
 # 后端开发指南
 
-首次运行请按[环境下载](../README.md#setup)、[Release 构建](../README.md#build)、[本机启动](../README.md#local)操作。这里说明依赖选择、线程边界和验证方法。客户端字段查[通信协议](BACKEND_PROTOCOL.md)，局内规则查[配牌与裁定](src/GAME_LOGIC/RULES.md)，跟一条命令读代码从[对局引擎](src/GAME_LOGIC/ENGINE.md)开始。
+首次运行请按[环境下载](../docs/README.zh-Hans.md#setup)、[Release 构建](../docs/README.zh-Hans.md#build)、[本机启动](../docs/README.zh-Hans.md#local)操作。这里说明依赖选择、线程边界和验证方法。客户端字段查[通信协议](BACKEND_PROTOCOL.md)，局内规则查[配牌与裁定](src/GAME_LOGIC/RULES.md)，跟一条命令读代码从[对局引擎](src/GAME_LOGIC/ENGINE.md)开始。
 
 [环境依赖](#环境依赖) · [构建与调试](#构建与调试) · [请求如何进入房间](#请求如何进入房间) · [断线与关闭](#断线与关闭) · [测试](#测试) · [性能测量](#性能测量)
 
@@ -37,7 +37,7 @@ cmake --build --preset release --parallel
 
 用 VS Code 打开仓库根目录，首次运行 **Dependencies: Download Environment**。**Ctrl+Shift+B**（macOS 为 **Cmd+Shift+B**）只执行 Release 构建。运行和测试分别选 **Run Game Server (Release)** 与 **CMake: Test Release**。CMake Tools 选择 `release`，首次配置因缺少依赖失败时，下载完成后重新执行 **CMake: Configure**。
 
-[ServerOptions](src/GAME_NET/game_server.hpp) 设置监听地址、I/O 线程数及停机期限，默认监听 `0.0.0.0:28471`。用本机 `ws://127.0.0.1:28471/ws/game` 联调，公网入口见[部署教程](../README.md#deploy)。游戏端口仅接受符合[握手检查](src/GAME_NET/websocket_handshake.cpp)的升级请求，静态页面由前端服务提供。
+[ServerOptions](src/GAME_NET/game_server.hpp) 设置监听地址、I/O 线程数及停机期限，默认监听 `0.0.0.0:28471`。用本机 `ws://127.0.0.1:28471/ws/game` 联调，公网入口见[部署教程](../docs/README.zh-Hans.md#deploy)。游戏端口仅接受符合[握手检查](src/GAME_NET/websocket_handshake.cpp)的升级请求，静态页面由前端服务提供。
 
 **Drogon 和 Trantor 的默认日志通道保持关闭**，避免同步输出阻塞业务线程。对局异常在所属 worker 上读 [Game::last_failure()](src/GAME_LOGIC/ENGINE.md#故障定位)。
 
@@ -126,7 +126,7 @@ flowchart TD
 
 ## 测试
 
-先[显式构建](../README.md#build)，再从仓库根目录运行[普通测试](../README.md#development)。传入 `release-full` 可跑全部 WebSocket 板型。默认套件在规则层覆盖全部预设，网络整局覆盖标准场、六人明牌场、动物梦境、云端探查。
+先[显式构建](../docs/README.zh-Hans.md#build)，再从仓库根目录运行[普通测试](../docs/README.zh-Hans.md#development)。传入 `release-full` 可跑全部 WebSocket 板型。默认套件在规则层覆盖全部预设，网络整局覆盖标准场、六人明牌场、动物梦境、云端探查。
 
 | 在 `src_backend/` 中执行 | 用途 |
 | --- | --- |
