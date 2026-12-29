@@ -1,0 +1,58 @@
+/* Built-in action groups and standalone controls share the same surface and hit target. */
+:is(.live-table,.table-menu,.ai-actions,.game-box,.game-notice) button,
+.action-button, .cut {
+    min-height:44px; border:1px solid var(--control-line); color:var(--ink); background:var(--control);
+}
+:is(.live-table,.table-menu,.ai-actions) button {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    padding:6px 11px; font:inherit; font-size:14px;
+}
+:is(.game-box,.game-notice) button {padding:7px 12px; border-radius:var(--control-radius);}
+button:disabled {opacity:.55; cursor:default;}
+:focus-visible {outline:2px solid var(--accent); outline-offset:3px;}
+
+/* Keep the cut corners independent of the primary/secondary palette. */
+.cut, button.cut {
+    position:relative; isolation:isolate; clip-path:var(--cut);
+    padding:9px 19px; border:0;
+}
+.cut:not(.primary)::after {
+    content:""; position:absolute; z-index:-1; inset:0; box-shadow:inset 0 0 0 1px var(--control-line);
+    clip-path:var(--cut);
+}
+.cut:not(:disabled):active {transform:translateY(1px);}
+.cut:focus-visible {outline-offset:-6px; outline-color:currentColor;}
+.cut.primary[aria-busy=true]::before {border-top-color:var(--accent); border-right-color:transparent;}
+.primary {
+    display:inline-flex; align-items:center; justify-content:center; justify-self:start; gap:8px;
+    min-width:44px; font-weight:650;
+}
+.primary .icon {width:18px; height:18px;}
+.back {font-size:14px; margin-bottom:4px;}
+
+.cut.primary, .accent-button:enabled {
+    color:var(--on-silver); background:var(--silver); border-color:var(--hairline);
+}
+:is(.live-table,.ai-actions) .accent-button:enabled {font-weight:700;}
+:is(.action-button,.ai-actions .accent-button):disabled {color:var(--muted);}
+.live-table button:where(:not(.seat-hit,.deck-card,.edge-tab,.framed-tabs > button)):enabled:hover,
+:is(.table-menu,.ai-actions,.game-box,.game-notice) button:enabled:hover,
+.action-button:enabled:hover, .action-button.back:enabled:focus-visible,
+.cut:enabled:hover, .cut[href]:hover {
+    background:var(--raised); border-color:var(--accent);
+}
+.accent-button:enabled:hover, .cut:enabled:hover, .cut[href]:hover {color:var(--ink);}
+
+.close {
+    display:grid; place-items:center; width:44px; height:44px; flex:none;
+    padding:0; border:0; border-radius:var(--control-radius); color:var(--ink); background:#b4e4ff09;
+}
+@media (hover:hover) {
+    .close:enabled:hover {background:var(--item-hover);}
+}
+.close:enabled:active {background:var(--item-selected);}
+@media(forced-colors:active) {
+    .cut,button.cut {clip-path:none; border:1px solid ButtonText;}
+    .cut:focus-visible,:focus-visible {outline-color:Highlight;}
+    .cut:disabled {opacity:1; color:GrayText;}
+}

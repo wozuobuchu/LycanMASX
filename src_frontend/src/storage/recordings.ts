@@ -1,78 +1,13 @@
 import { compareSeq, localId, object, UINT64_MAX, type Batch, type Cursor, type GameEvent, type Pair } from '../protocol/messages.ts';
 import type { StepRef } from '../protocol/actions.ts';
-import { chargeBatch, TOOL_BATCH_LIMIT, type BatchIds } from './batches.ts';
+import { editNotebook, emptyNotebook, type NoteEdit, type Notebook } from './notebook.ts';
+import { mergeEvidence, type EvidenceFrame } from '../protocol/snapshot-evidence.ts';
+import { follows, LIVE_EVENTS_PER_STREAM, type HistoryEntry } from '../protocol/history.ts';
 
 type Source = [string, string, string, string, string]; // endpoint, registration, user, room, game
 type Recording = { source: Source; id: string };
 type Water = { seq: string; gap: boolean; version?: string };
-export type HistoryEntry = { stream: 'public' | 'private'; event: GameEvent; live?: boolean };
-export type Note = {id: number; text: string};
-export type Notebook = {version: number; notes: Note[]; window?: string; batches?: BatchIds; writes?: number; receipts?: (StepRef & {noteId:number})[]};
-export function noteReceipt(book:Notebook, window:string, step:StepRef) {
-    return book.window === window ? book.receipts?.find(r => r.batchId === step.batchId && r.index === step.index) : undefined;
-}
-export const MAX_NOTES = 16;
-export const MAX_NOTE_POINTS = 200;
-function noteBatches(book: Notebook, window: string): BatchIds {
-    if (book.window !== window) return [];
-    if (book.batches) return book.batches;
-    const receipts = book.receipts?.filter(step => step.batchId) ?? [];
-    const legacy: BatchIds = [...new Set(receipts.map(step => step.batchId))];
-    const standalone = Math.max(0,(book.writes ?? 0) - receipts.length);
-    return legacy.concat(Array(Math.min(standalone,TOOL_BATCH_LIMIT)).fill(null));
-}
-export function remainingNoteBatches(book: Notebook, window: string) {
-    return Math.max(0,TOOL_BATCH_LIMIT - noteBatches(book,window).length);
-}
-export const emptyNotebook = (): Notebook => ({version:0, notes:[], batches:[]});
-export const LIVE_EVENTS_PER_STREAM = 750;
 const STORAGE_WAIT_MS = 8000;
-
-export function snapshotEvidence({room,self}: Pair) {
-    const board = room.current_game;
-    if (!board) return undefined;
-    const election = board.phase.startsWith('sheriff_') || board.vote?.kind === 'sheriff';
-    const votes = self.current_game?.wolf_attack_votes;
-    return {window:board.window_id, phase:board.phase, night:board.night, version:room.version, bearRoared:board.bear_roared,
-        candidates:election ? board.candidates : undefined,
-        wolfVotes:Array.isArray(votes) ? votes.filter(object).map(({seat,target})=>({seat,target})) : undefined};
-}
-export type EvidenceFrame = NonNullable<ReturnType<typeof snapshotEvidence>>;
-
-/** Keep changes, including a boundary when a campaign ends. Each list belongs to one private stream. */
-export function appendEvidence(frames: EvidenceFrame[], frame: EvidenceFrame | undefined) {
-    if (!frame) return;
-    const last = frames.at(-1);
-    if (!last || last.window !== frame.window || last.bearRoared !== frame.bearRoared ||
-        JSON.stringify(last.candidates) !== JSON.stringify(frame.candidates) ||
-        JSON.stringify(last.wolfVotes) !== JSON.stringify(frame.wolfVotes)) frames.push(frame);
-}
-
-export function campaignEvidence(frames: EvidenceFrame[]) {
-    const changes = [];
-    let previous: number[] | undefined;
-    let signupWindow: string | null = null;
-    let previousNight: number | undefined;
-    for (const {window,version,phase,night,candidates} of frames) {
-        if (!candidates || previousNight !== night) {
-            previous = undefined;
-            signupWindow = null;
-        }
-        previousNight = night;
-        if (!candidates) continue;
-        if (phase === 'sheriff_signup' && signupWindow !== window) {
-            signupWindow = window;
-            previous = undefined;
-        }
-        const prior = previous;
-        const added = prior && candidates.filter(n => !prior.includes(n));
-        const removed = prior?.filter(n => !candidates.includes(n));
-        if (!prior || added?.length || removed?.length)
-            changes.push({signupWindow, window, version, candidates, added, removed});
-        previous = candidates;
-    }
-    return changes;
-}
 
 export class RecordingTimeout extends Error {}
 
@@ -81,7 +16,7 @@ export async function withinRecordingBudget<T>(work: Promise<T>, abort?: () => v
     try {
         return await Promise.race([work, new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
-                reject(new RecordingTimeout('本地录像等待超时'));
+                reject(new RecordingTimeout('recordingTimeout'));
                 abort?.();
             }, STORAGE_WAIT_MS);
         })]);
@@ -97,7 +32,7 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 function completion(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error ?? new Error('录像事务中止'));
+        tx.onabort = () => reject(tx.error ?? new Error('recordingTransactionAborted'));
     });
 }
 
@@ -120,7 +55,7 @@ function database() {
         const open = indexedDB.open('lycan-game-recordings', 3);
         // Share one native open even when an older tab holds the upgrade indefinitely.
         opening = withinRecordingBudget(new Promise<IDBDatabase>((resolve, reject) => {
-            open.onblocked = () => reject(new Error('本地录像库升级受阻'));
+            open.onblocked = () => reject(new Error('recordingUpgradeBlocked'));
             open.onupgradeneeded = () => {
                 for (const name of ['recordings', 'events', 'water', 'snapshots','decisions','notebooks'])
                     if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
@@ -193,9 +128,8 @@ export class Recordings {
             const events = tx.objectStore('events');
             for (const event of batch.events) {
                 const eventKey = [...key, event.seq.padStart(20, '0')];
-                const next = ((BigInt(seq) + 1n) & UINT64_MAX).toString();
-                if (event.seq !== next && await result(events.getKey(eventKey)) !== undefined) continue;
-                if (event.seq !== next) {
+                if (!follows(event.seq,seq)) {
+                    if (await result(events.getKey(eventKey)) !== undefined) continue;
                     if (batch.event === 'sync_batch' && batch.truncated) gap = true;
                     else { needsSync = true; break; }
                 }
@@ -207,7 +141,7 @@ export class Recordings {
                 gap = true;
                 seq = batch.water;
             }
-            if (seq !== batch.water && !batch.events.length && batch.event === 'event_batch') needsSync = true;
+            if (batch.event === 'event_batch' && compareSeq(batch.water,seq) > 0) needsSync = true;
             waters.put({seq, gap, version: batch.version}, key);
             return {gap, needsSync};
         });
@@ -228,30 +162,18 @@ export class Recordings {
     }
 
     /** Combine delivered and archived frames using the original decision's private stream and version. */
-    async evidence(pair: Pair, memory: EvidenceFrame[], window?: string) {
+    async evidence(pair: Pair, memory: EvidenceFrame[], window?: string, through = pair.room.version) {
         const game = pair.room.game_id;
         if (game === null) return {frames:[],gap:false};
         const stream = pair.self.private_stream_id;
         let gap = false;
+        const version = BigInt(through) < BigInt(pair.room.version) ? through : pair.room.version;
         const frames: Pair[] = await this.transaction(game,['snapshots'],async (tx,id) => {
             const key = window ? [id,stream,window,'running'] : [id,stream];
-            const upper = window ? [...key,pair.room.version.padStart(20,'0')] : [...key,[]];
+            const upper = window ? [...key,version.padStart(20,'0')] : [...key,[]];
             return result(tx.objectStore('snapshots').getAll(IDBKeyRange.bound(key,upper)));
         }).catch(() => { gap = true; return [] as Pair[]; });
-        const versions = new Map<string,EvidenceFrame>();
-        for (const frame of [...frames.map(snapshotEvidence),...memory]) {
-            if (frame && (!window || frame.window === window) && BigInt(frame.version) <= BigInt(pair.room.version))
-                versions.set(frame.version,frame);
-        }
-        const changes: EvidenceFrame[] = [];
-        for (const frame of [...versions.values()].sort((a,b)=>BigInt(a.version)<BigInt(b.version)?-1:1))
-            appendEvidence(changes,frame);
-        return {frames:window ? changes.filter(frame =>
-            typeof frame.bearRoared === 'boolean' || frame.wolfVotes || frame.candidates) : changes, gap};
-    }
-
-    async windowEvidence(pair: Pair, window: string, memory: EvidenceFrame[] = []) {
-        return (await this.evidence(pair,memory,window)).frames;
+        return {frames:mergeEvidence(frames,memory,version,window),gap};
     }
 
     async history(game: string, stream: string, recentOnly = false): Promise<HistoryEntry[]> {
@@ -286,7 +208,7 @@ export class Recordings {
         });
     }
 
-    async decision(game: string, stream: string, entry: Record<string, unknown>, key: [number,string] = [Date.now(),localId()], replace = true) {
+    async decision(game: string, stream: string, entry: Record<string, unknown>, key: [number,string]) {
         const storageKey = this.decisionPrefix()+key[1];
         let journal: string | undefined;
         if (Array.isArray(entry.steps) && entry.steps.length) {
@@ -298,16 +220,16 @@ export class Recordings {
         await this.transaction(game, ['decisions'], async (tx,id) => {
             const store = tx.objectStore('decisions');
             const path = [id,stream,...key];
-            // A rehosted note tail knows the step results but not the original prompt or usage.
+            // A restored notebook write knows the step results but not the original prompt or usage.
             // Merge in the transaction so journal replay preserves the same model record too.
-            if (replace && entry.kind === 'restored') {
+            if (entry.kind === 'restored') {
                 const original = await result(store.get(path));
                 if (original) {
                     const {outcome,steps,priorFailures,failures} = entry;
                     entry = {...original,outcome,steps,priorFailures,failures};
                 }
             }
-            await result(replace ? store.put(entry,path) : store.add(entry,path));
+            await result(store.put(entry,path));
         });
         try {
             // A late receipt may already have staged a newer revision at this key.
@@ -318,39 +240,18 @@ export class Recordings {
 
     async notebook(game: string, stream: string): Promise<Notebook> {
         return this.transaction(game, ['notebooks'], async (tx,id) =>
-            await result(tx.objectStore('notebooks').get([id,stream])) ?? emptyNotebook());
+            await result(tx.objectStore('notebooks').get(['notes',id,stream])) ?? emptyNotebook());
     }
 
-    async writeNote(game: string, stream: string, window: string, version: number, text: string, noteId?: number,
-        current: () => boolean = () => true, step?:StepRef) {
-        if (step && !step.batchId) step = undefined;
-        const body = text.trim();
-        if (!body || Array.from(body).length > MAX_NOTE_POINTS) throw new Error('笔记须有正文，每条最多 200 个码点');
-        return this.transaction(game, ['notebooks'], async (tx,id) => {
+    /** Commit the edit and its replay receipt for the original window atomically. */
+    async writeNote(game:string, stream:string, window:string, step:StepRef, edit:NoteEdit) {
+        return this.transaction(game,['notebooks'],async (tx,id) => {
             const store = tx.objectStore('notebooks');
-            const key = [id,stream];
-            const book: Notebook = await result(store.get(key)) ?? emptyNotebook();
-            if (step && noteReceipt(book,window,step)) return book;
-            if (!current()) throw new Error('行动窗口已变更，笔记未写入');
-            if (book.version !== version) throw new Error('笔记版本已更新，请重新核对');
-            const batches = noteBatches(book,window);
-            if (!chargeBatch(batches,step?.batchId ?? localId())) throw new Error('本窗已用完两批笔记写入');
-            if (noteId === undefined) {
-                if (book.notes.length >= MAX_NOTES) throw new Error('笔记已满，请更新已有条目');
-                book.notes.push({id:book.notes.length + 1, text:body});
-            } else {
-                const note = book.notes.find(item => item.id === noteId);
-                if (!note) throw new Error('笔记编号不存在');
-                note.text = body;
-            }
-            book.version++;
-            if (book.window !== window) delete book.receipts;
-            if (step) (book.receipts ??= []).push({...step,noteId:noteId ?? book.notes.at(-1)!.id});
-            book.window = window;
-            book.batches = batches;
-            delete book.writes;
-            await result(store.put(book,key));
-            return book;
+            const key = ['notes',id,stream];
+            const book:Notebook = await result(store.get(key)) ?? emptyNotebook();
+            const next = editNotebook(book,window,step,edit);
+            if (next !== book) await result(store.put(next,key));
+            return next;
         });
     }
 }

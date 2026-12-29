@@ -1,16 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openReleaseBrowser } from './release-browser.mjs';
+import './ai-profiles-v43.test.mjs';
+import { openReleaseBrowser, shareReleaseBrowser } from './release-browser.mjs';
 import { addProfile } from './hosted-room.mjs';
 import { button } from './room-browser.mjs';
-import { decide } from '../src/ai/model.ts';
+import { decide, probe } from '../src/ai/model.ts';
 import { skills } from '../src/data/catalog.ts';
 
+// Keep global fetch mocks serial while reusing the browser for the profile tests.
+shareReleaseBrowser();
+
+test('the provider receives the full inference budget while a profile probe keeps its own timeout',async t=>{
+    const budgets=[];
+    const config={language:'zh-Hans',provider:'deepseek',model:'mock',reasoningEffort:'low',apiKey:'offline'};
+    t.mock.method(AbortSignal,'timeout',ms=>{budgets.push(ms);return new AbortController().signal;});
+    t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:503}));
+    const request=await decide({...config,kind:'decision',timeoutMs:133000,
+        observation:JSON.stringify({notes:[],options:[{action:'vote',task:'投票',candidates:[0,null]}]})});
+    assert.equal(request.status,503);
+    assert.equal((await probe(config)).passed,false);
+    assert.deepEqual(budgets,[133000,60000]);
+});
 const qwenEndpoint = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';
 const xiaomiEndpoint = 'https://api.xiaomimimo.com/v1/chat/completions';
 const providerRoutes = /^https:\/\/(?:api\.(?:deepseek|openai|xiaomimimo)\.com|maas\.qianwenaiapi\.com)\//;
 
-for (const version of [1, 2]) test('profile upgrade clears version '+version+' and preserves recordings', async t => {
+for (const version of [1, 2, 3]) test('profile upgrade clears legacy keys from version '+version+' and preserves recordings', async t => {
     const {origin,context} = await openReleaseBrowser(t);
     const page = await context.newPage();
     await page.goto(origin);
@@ -26,7 +41,10 @@ for (const version of [1, 2]) test('profile upgrade clears version '+version+' a
         await seed('lycan-ai-profiles',version,db => {
             const store = db.createObjectStore('profiles',{keyPath:'id'});
             for (const provider of ['deepseek','openai']) store.add({id:provider,provider,model:'old',nickname:'旧席位',
+                reasoningEffort:provider==='deepseek' ? 'off' : 'low',revision:'old',
                 ...(version === 1 ? {encrypted:new Uint8Array([1,2])} : {apiKey:'mock-old'})});
+            if (version === 3) store.add({id:'current',provider:'deepseek',model:'mock',nickname:'保留',
+                apiKey:'mock-current',language:'ja',reasoningEffort:'off',revision:'current'});
         });
         await seed('lycan-game-recordings',2,(db,tx) => {
             for (const name of ['recordings','events','water','snapshots','decisions']) db.createObjectStore(name);
@@ -55,7 +73,7 @@ for (const version of [1, 2]) test('profile upgrade clears version '+version+' a
         return Promise.all([rows('lycan-ai-profiles','profiles'), rows('lycan-game-recordings','recordings')]);
     });
     const [[profileVersion,profiles], recordings] = snapshot;
-    assert.equal(profileVersion,3);
+    assert.equal(profileVersion,4);
     assert.deepEqual(profiles.map(p=>[p.nickname,p.apiKey,p.reasoningEffort]),[['新版','mock-new','off']]);
     assert.deepEqual(recordings,[2,[{id:'kept'}]]);
     await page.reload();
@@ -88,6 +106,29 @@ test('AI editor keeps validation, focus and effort selection visible on short sc
         }), 'AI save and error must both be visible');
         await page.emulateMedia({forcedColors:'none'});
     }
+});
+
+test('AI profile preview shows the saved language as text until Edit is clicked',async t=>{
+    const {origin,context}=await openReleaseBrowser(t);
+    const page=await context.newPage();
+    await page.goto(origin+'/#/lobby?panel=ai');
+    await addProfile(page,1,'deepseek','mock-key',{remember:true});
+    const preview=page.locator('.profile-detail dl');
+    const picker=page.locator('[data-language=ai]');
+    await preview.waitFor();
+    assert.equal(await picker.count(),0);
+    assert.equal(await preview.getByText('CHS',{exact:true}).getAttribute('title'),'简体中文');
+    await button(page,'编辑').click();
+    await picker.click();
+    await page.getByRole('menuitemradio',{name:'JA'}).click();
+    await button(page,'保存配置').click();
+    await preview.waitFor();
+    assert.equal(await picker.count(),0);
+    assert.equal(await preview.getByText('JA',{exact:true}).getAttribute('title'),'日本語');
+    await page.reload();
+    await button(page,'查看 AI-1').click();
+    assert.equal(await preview.getByText('JA',{exact:true}).innerText(),'JA');
+    assert.equal(await preview.getByRole('button').count(),0);
 });
 
 test('local profiles save, copy and test their selected effort and provider key', async t => {
@@ -235,7 +276,7 @@ test('seat decisions use one provider-bound call and preserve ordered tool calls
             assert.equal(headers.get('authorization'), 'Bearer fake-' + provider);
             assert.equal(body.model, model);
             const prompt = JSON.stringify(body);
-            assert.match(prompt,/该频道玩家说的中文原话/);
+            assert.match(prompt,/该频道玩家说的简体中文原话/);
             assert.match(prompt,/每次发言最多五句话/);
             assert.match(prompt,/不要向玩家报编号或在发言末尾附上括号私记/);
             if (provider === 'openai') {
@@ -303,7 +344,7 @@ test('decision errors identify array entries, dependent target counts and note f
         {action:'use_skill',skill_instance_id:'4',candidates:[0,3],min_targets:1,max_targets:2,helpers:[1,2],helper_count:1},
         {action:'decision',decision_id:'7',choices:['accept','reject'],candidates:[0,3],min_targets:1,max_targets:1},
         {action:'decision',decision_id:'8',choices:['accept','reject'],max_targets:0},
-        {action:'append_note'}, {action:'update_note'}, {action:'recall'}, {action:'end_speech'},
+        {action:'append_note'}, {action:'update_note'}, {action:'delete_note'}, {action:'recall'}, {action:'end_speech'},
     ];
     const cases=[
         ['use_skill_4',{targets:[0,5],helpers:['1']},[/targets\[1\] 收到 5.*\[0,3\]/,/helpers\[0\] 收到 "1".*\[1,2\]/]],
@@ -311,6 +352,9 @@ test('decision errors identify array entries, dependent target counts and note f
         ['reply_7',{choice:'reject',targets:[3]},[/targets 收到 \[3\].*"reject".*空数组 \[\]/]],
         ['reply_7',{choice:'accept',targets:[]},[/targets 收到 \[\].*至少选择 1 个座号.*\[0,3\]/]],
         ['update_note',{note_id:7,text:'   '},[/note_id 收到 7.*\[1,2\]/,/text 收到 "   ".*非空笔记正文.*200/]],
+        ['delete_note',{note_id:7},[/note_id 收到 7.*\[1,2\]/]],
+        ['delete_note',{},[/note_id 未提供/]],
+        ['delete_note',{note_id:2,text:'无关'},[],{note_id:2}],
         ['update_note',{text:'无编号',id:1},[/note_id 未提供/]],
         ['end_speak',{text:'说完了'},[],{}],
         ['reply_8',{choice:'reject',targets:[3]},[],{choice:'reject'}],
@@ -406,10 +450,11 @@ test('provider tools use synthetic credentials and intercepted API responses in 
             const count = calls.length;
             await testConnection.click();
             await status.filter({hasText:expected}).waitFor();
+            assert.equal(await status.getAttribute('data-probe-passed'),String(mode==='valid' || mode==='extra field'));
             assert.deepEqual(calls.slice(count), [{ url, model, key:'Bearer mock-'+id, effort }]);
         }
     }
-    for (const action of ['close', 'switch']) {
+    for (const action of ['close', 'switch', 'language']) {
         scenario = 'pending';
         await button(page,'查看 AI-1').click();
         const reachedProvider = context.waitForEvent('request', {
@@ -420,6 +465,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         const stopped = (await started).waitForEvent('close', { timeout: 10000 });
         await reachedProvider;
         if (action === 'close') await page.getByRole('button', { name: '关闭侧栏' }).click();
+        else if (action === 'language') await page.locator('#tool-language').click();
         else await tool('帮助').click();
         await stopped;
         if(action==='close') await page.locator('#tool-handle').click();
@@ -427,4 +473,24 @@ test('provider tools use synthetic credentials and intercepted API responses in 
         await button(page,'查看 AI-1').waitFor();
         assert.equal(await status.count(),0);
     }
+});
+
+test('two empty AI tab labels still select separate panels with mouse and keyboard',async t=>{
+    const {origin,context}=await openReleaseBrowser(t);
+    const page=await context.newPage();
+    await page.route('**/assets/index-*.js',async route=>{
+        const response=await route.fetch();
+        const body=(await response.text()).replaceAll('房间调度','').replaceAll('AI 配置','');
+        await route.fulfill({response,body});
+    });
+    await page.goto(origin+'/#/lobby?panel=ai');
+    const profiles=page.locator('[data-tab="profiles"]'), dispatch=page.locator('[data-tab="dispatch"]');
+    await page.locator('.manager .library').waitFor();
+    for(const item of [profiles,dispatch])assert.equal((await item.innerText()).trim(),'');
+    await dispatch.click();
+    await page.locator('.manager .dispatcher').waitFor();
+    assert.equal(await dispatch.getAttribute('aria-selected'),'true');
+    await dispatch.press('ArrowRight');
+    await page.locator('.manager .library').waitFor();
+    assert.equal(await profiles.getAttribute('aria-selected'),'true');
 });

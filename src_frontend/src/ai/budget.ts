@@ -1,25 +1,17 @@
-import { isNote, toolFamily } from './tool-policy.ts';
-
 export const MAX_WINDOW_REQUESTS = 10;
-export const MAX_CONSECUTIVE_FAILURES = 3;
-export const RETRY_CUTOFF_MS = 8000;
-// Public speech only. Adjust the interval here and rebuild the frontend.
+const MAX_CONSECUTIVE_FAILURES = 3;
+// Only inference stops early. Commands use the actual game deadline.
+export const SUBMISSION_MS = 10_000;
+// Bound local I/O so a slow archive still leaves time to ask the model.
+export const ARCHIVE_RESERVE_MS = SUBMISSION_MS + 10_000;
+// Public listening and both private discussion channels use the same per-seat interval.
 export const LISTEN_COOLDOWN_MS = 20_000;
-export const LISTEN_CUTOFF_MS = 8_000;
 
-export type Purpose = 'first'|'reserved'|'followup'|'correction'|'replacement';
-export type RequestBudget = {count:number; failures:number; purpose:Purpose; listening?:boolean};
-
-export function hasBatchLimit(tool: string) {
-    return tool !== 'wait' && tool !== 'end_speak' && tool !== 'pass';
-}
-
-export function toolGroup(tool: string) {
-    return isNote(tool) ? 'notes' : toolFamily(tool);
-}
+type Purpose = 'first'|'reserved'|'followup'|'correction'|'replacement';
+export type RequestBudget = {count:number; failures:number; purpose:Purpose};
 
 export function requestPurpose(count:number, failures:number, reserved:boolean, replacement:boolean): Purpose {
-    // Refreshing the menu before the first fetch still uses the first request's deadline.
+    // Keep the request purpose for recordings, independent of dispatch timing.
     if (count === 0) return failures > 0 ? 'correction' : 'first';
     if (replacement) return 'replacement';
     // An interrupted note preserves both the action slot and any earlier failure streak.
@@ -28,18 +20,12 @@ export function requestPurpose(count:number, failures:number, reserved:boolean, 
 }
 
 export function exhausted({count,failures}:Pick<RequestBudget,'count'|'failures'>) {
-    if (failures >= MAX_CONSECUTIVE_FAILURES) return '连续失败 '+failures+' 轮';
-    if (count >= MAX_WINDOW_REQUESTS) return '已用完本窗 '+MAX_WINDOW_REQUESTS+' 次调用';
-    return '';
-}
-
-export function dispatchMargin({purpose,listening}:RequestBudget) {
-    if (listening) return LISTEN_CUTOFF_MS;
-    return purpose === 'first' || purpose === 'reserved' ? 0 : RETRY_CUTOFF_MS;
+    if (failures >= MAX_CONSECUTIVE_FAILURES) return 'failures' as const;
+    if (count >= MAX_WINDOW_REQUESTS) return 'requests' as const;
+    return undefined;
 }
 
 /** The budget describes the seat immediately before this request is charged. */
 export function canDispatch(budget:RequestBudget, remainingMs:number) {
-    const margin = dispatchMargin(budget);
-    return !exhausted(budget) && (budget.listening ? remainingMs >= margin : remainingMs > margin);
+    return !exhausted(budget) && remainingMs >= SUBMISSION_MS + 1;
 }

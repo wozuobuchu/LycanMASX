@@ -20,17 +20,29 @@ namespace {
         return keys;
     }
 
+    // Numeric IDs are for offline indexing only. Wire messages keep their string keys.
+    template <class Id>
+    void validate_ids(const Json& entries, auto lookup) {
+        if (entries.size() + 1 != static_cast<std::size_t>(Id::SIZE)) throw std::invalid_argument("Incomplete catalog");
+        for (const auto& [key, entry] : entries.items()) {
+            const auto id = lookup(key);
+            if (!id || entry.at("enumId") != static_cast<unsigned>(*id)) throw std::invalid_argument("Catalog ID mismatch");
+        }
+    }
+
     Json roles() {
         constexpr std::array groups{"none", "villager", "deity", "werewolf", "independent"};
         static_assert(groups.size() == static_cast<std::size_t>(VictoryGroup::SIZE));
         auto result = Json::object();
         for (const auto& role : ROLE_CATALOG) {
             auto& entry = result[role.key];
+            entry["enumId"] = static_cast<unsigned>(role.id);
             entry["faction"] = role.initial_faction;
             entry["group"] = groups.at(static_cast<std::size_t>(role.victory_group));
             entry["native"] = skill_keys(role.initial_skills);
             entry["copied"] = skill_keys(role.copied_skills());
         }
+        validate_ids<RoleId>(result, role_by_key);
         return result;
     }
 
@@ -38,8 +50,10 @@ namespace {
         constexpr std::array triggers{"active", "night_start", "dawn", "before_elimination", "investigated_or_poisoned", "exile_report", "self_destruction"};
         static_assert(triggers.size() == static_cast<std::size_t>(SkillTrigger::SIZE));
         auto result = Json::object();
-        for (const auto& skill : builtin_skills()) {
+        for (unsigned id = 1; id < static_cast<unsigned>(SkillId::SIZE); ++id) {
+            const auto& skill = skill_definition(static_cast<SkillId>(id));
             auto& entry = result[skill.key];
+            entry["enumId"] = id;
             entry["trigger"] = triggers.at(static_cast<std::size_t>(skill.trigger));
             if (skill.trigger == SkillTrigger::active) {
                 if (skill.night_step != NightStep::SIZE) {
@@ -55,6 +69,7 @@ namespace {
             if (skill.max_uses_per_game) entry["uses"] = *skill.max_uses_per_game;
             if (skill.timeout == SkillTimeout::random_target) entry["randomTarget"] = true;
         }
+        validate_ids<SkillId>(result, skill_by_key);
         return result;
     }
 
@@ -65,6 +80,7 @@ namespace {
             for (const auto& card : preset.deck)
                 deck.push_back(Json::array({role_definition(card.role_id).key, card.count}));
             auto& entry = result[preset.key];
+            entry["enumId"] = static_cast<unsigned>(preset.id);
             entry["deck"] = std::move(deck);
             entry["sheriff"] = preset.sheriff_enabled;
             entry["sheriffBadgeExplosion"] = preset.sheriff_badge_explosion == BadgeExplosionPolicy::single ? "single" : "double";
@@ -74,6 +90,7 @@ namespace {
             entry["revealEliminatedRoles"] = preset.reveal_eliminated;
             entry["firstNightActions"] = preset.first_night_actions;
         }
+        validate_ids<TemplateId>(result, template_by_key);
         return result;
     }
 

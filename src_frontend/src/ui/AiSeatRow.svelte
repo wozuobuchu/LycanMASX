@@ -1,14 +1,25 @@
 <script lang="ts">
+    import { languages, translator, type Translate } from '../i18n/index.ts';
+    import { t, uiError } from '../i18n/ui.ts';
     import { checked, dispatch, hosted, isReady, releaseSeat, reports, roomCommand } from '../ai/host.svelte';
     import type { Profile } from '../ai/profiles';
-    import type { Session } from './session.svelte';
+    import type { GameSession } from '../session/game-session.svelte';
+    import { reason } from './session-errors';
     import ActionReceipt from './ActionReceipt.svelte';
 
-    import { providers, effortLabel } from '../ai/providers';
+    import Caption from './components/Caption.svelte';
+    import { effortLabel } from './game-labels';
+    import { providers } from '../ai/providers';
     import { playerAvatarHref } from '../data/game-art';
     import GameGlyph from './GameGlyph.svelte';
 
-    let { profile, session, repair }: {profile: Profile; session: Session; repair: (id: string) => void} = $props();
+    const seatActions = [['spectate','spectate'],['ready','readyUp'],['unready','unready']] as const;
+    const phases = {
+        idle:'idle', joined:'inRoom', wrong_room:'restoredElsewhereChecking', waiting:'waitingForEvents',
+        loading_notes:'loadingNotes', queued:'aiQueued', thinking:'thinking', syncing:'waitingForSync', executing:'acting',
+    } as const;
+    let { profile, session, repair }: {profile: Profile; session: GameSession; repair: (id: string) => void} = $props();
+    const effort = (text:Translate) => text('effort',{level:effortLabel(profile.reasoningEffort,text)});
     let bot = $derived(hosted.get(profile.id));
     let s = $derived(bot?.session);
     let pair = $derived(s?.pair);
@@ -21,87 +32,100 @@
     let expanded = $state(false);
     let report = $derived(reports.get(profile.id));
 
-    let roomStatus = $derived.by(() => {
+    function status(t:Translate) {
         if (s?.bound == null) {
-            if (s?.connecting) return '正在连接';
-            if (s && !s.online && !bot?.busy) return '已断线';
-            return '未入房';
+            if (s?.retryScheduled) return t('reconnecting');
+            if (s?.connecting) return t('connecting');
+            if (s && !s.online && !bot?.busy) return t('disconnected');
+            return t('outside');
         }
-        const parts = [pair ? pair.self.seat === null ? '观战' : pair.self.seat+' 号席' : '正在同步席位'];
-        if (s.bound !== session.bound || s.endpoint !== session.endpoint) parts.unshift('房间 '+s.bound);
-        if (pair && pair.self.seat !== null && !pair.room.running) parts.push(isReady(pair) ? '已准备' : '未准备');
-        if (!s.online) parts.push(s.connecting ? '正在重连' : '已断线');
-        else if (bot && (bot.blocked || pair?.room.running)) parts.push(bot.status);
+        const parts = [pair ? pair.self.seat === null ? t('watching') : t('seatLabel', {seat:pair.self.seat}) : t('syncingSeat')];
+        if (s.bound !== session.bound || s.endpoint !== session.endpoint) parts.unshift(t('room', {room:s.bound}));
+        if (pair && pair.self.seat !== null && !pair.room.running) parts.push(isReady(pair) ? t('playerReady') : t('notReady'));
+        if (!s.online) parts.push(s.connecting ? t('reconnecting') : t('disconnected'));
+        else if (bot?.delivery === 'backoff') parts.push(t('retryingGameCommand'));
+        // Results are the original model and tool diagnostics. UI translations belong in this view.
+        else if (bot && (bot.blocked || pair?.room.running)) parts.push(bot.activity.phase === 'result' ? bot.activity.detail : t(phases[bot.activity.phase]));
         return parts.join(' ');
-    });
+    }
+    const statusText = $derived(status(t));
 
     async function act(action: string, args = {}) {
         const seat = bot;
         if (!seat || !pair || busy) return;
-        if (action === 'leave' && leaveScope !== null && !confirmLeave) { confirming = leaveScope; return; }
+        if (action === 'leave') {
+            if (!seat.session.client?.feed?.permitsRoomOperation(pair,'leave_room')) return;
+            if (leaveScope !== null && !confirmLeave) { confirming = leaveScope; return; }
+        }
         reports.delete(profile.id);
         try {
             await seat.manage(async () => {
                 if (action === 'leave') {
                     if (!await seat.session.op('leave_room') || seat.session.bound !== null)
-                        throw new Error(seat.session.notice || '离房结果未确认');
+                        throw seat.session.issue ?? uiError('exitUnconfirmed');
                     releaseSeat(profile.id);
                     expanded = false;
-                    reports.set(profile.id,'已退出房间');
+                    reports.set(profile.id,'left');
                 } else await roomCommand(seat,action,args);
             });
-        } catch (error) { reports.set(profile.id,error instanceof Error ? error.message : '房间操作失败'); }
+        } catch (error) { reports.set(profile.id,error instanceof Error ? error : uiError('roomOperationFailed')); }
         confirming = null;
     }
 </script>
 
-<li class:attention={bot?.blocked || report || (s && !s.online && !s.connecting)}>
+<li data-hosted={!!bot} data-delivery={bot?.delivery} data-retrying={s?.retryScheduled} data-phase={bot?.activity.phase} data-blocked={bot?.blocked} class={{ attention: bot?.blocked || report || (s && !s.online && !s.connecting) }}>
     <div class="identity">
         <label class="ai-check">
-            <input type="checkbox" aria-label={'选择 '+profile.nickname} checked={checked.has(profile.id)} disabled={dispatch.running}
+            <input type="checkbox" aria-label={t('select', {name:profile.nickname})} checked={checked.has(profile.id)} disabled={dispatch.running}
                 onchange={e => e.currentTarget.checked ? checked.add(profile.id) : checked.delete(profile.id)} />
             <svg class="portrait" viewBox="0 0 64 64" aria-hidden="true"><use href={playerAvatarHref(profile.id,providers[profile.provider].avatar)} /></svg>
         </label>
         <div class="description">
             <div class="name"><strong>{profile.nickname}</strong>
-                <span class="state" class:ready={pair && s?.online && isReady(pair)} role="status">
-                    <GameGlyph size={14} name={bot?.blocked || report ? 'question' : s && !s.online ? 'offline' : pair && isReady(pair) ? 'ready' : s?.bound != null ? 'seated' : 'empty'} />{roomStatus}
+                <span class={['state', { ready: pair && s?.online && isReady(pair) }]} role="status">
+                    <GameGlyph size={14} name={bot?.blocked || report ? 'question' : s && !s.online ? 'offline' : pair && isReady(pair) ? 'ready' : s?.bound != null ? 'seated' : 'empty'} />
+                    <span class="state-text" title={statusText}>
+                        {#each languages as language}
+                            <span aria-hidden="true" lang={language} data-sample={status(translator(language))}></span>
+                        {/each}
+                        <bdi>{statusText}</bdi>
+                    </span>
                 </span>
             </div>
-            <small>{profile.model} <span class="effort">思考 {effortLabel(profile.reasoningEffort)}</span></small>
+            <small>{#if profile.recoveryOnly}{t('missingProfile')}{:else}{profile.model} <span class="effort"><Caption value={effort(t)} sample={languages.map(lang=>effort(translator(lang)))}/></span>{/if}</small>
         </div>
         {#if s?.bound != null}
-            <button class="row-toggle" aria-label={'管理 '+profile.nickname} aria-expanded={expanded}
-                onclick={() => { expanded = !expanded; confirming = null; }}><GameGlyph name="more"/><span>席位操作</span></button>
+            <button class="row-toggle" aria-label={t('manage', {name:profile.nickname})} aria-expanded={expanded}
+                onclick={() => { expanded = !expanded; confirming = null; }}><GameGlyph name="more"/><span><Caption id="seatTools"/></span></button>
         {/if}
     </div>
-    {#if report}<p class="result" role="status">{report}</p>{/if}
+    {#if report}<p class="result" role="status">{report instanceof Error ? reason(report) : t('leftRoom')}</p>{/if}
     {#if bot?.blocked && s?.online && pair && session.online && s.bound === session.bound && s.endpoint === session.endpoint}
         <div class="ai-actions">
-            {#if bot.blocked === 'model'}<button disabled={busy} onclick={() => repair(profile.id)}>编辑配置</button>{/if}
+            {#if bot.blocked === 'model'}<button disabled={busy || !bot.repairable} title={bot.locked ? t('lockedProfile') : undefined} onclick={() => repair(profile.id)}><Caption id="editAI"/></button>{/if}
             <button disabled={busy} onclick={() => { bot?.retry(session.endpoint,session.bound); reports.delete(profile.id); }}>
-            {bot.blocked === 'room' ? '在本房重新启用' : '重试模型连接'}
+            <Caption id={bot.blocked === 'room' ? 'enableHere':'retryModel'}/>
         </button></div>
     {/if}
     {#if expanded && s?.bound != null}
         <div class="ai-actions details">
             {#if seats.length}
-                <label>游玩席位<select value={target != null && seats.includes(target) ? target : seats[0]}
+                <label><Caption id="playerSeat"/><select value={target != null && seats.includes(target) ? target : seats[0]}
                     onchange={e => target = Number(e.currentTarget.value)}>
-                    {#each seats as n}<option value={n}>{n} 号席</option>{/each}
+                    {#each seats as n}<option value={n}>{t('seatLabel', {seat:n})}</option>{/each}
                 </select></label>
-                <button disabled={busy} onclick={() => act('sit',{seat: target != null && seats.includes(target) ? target : seats[0]})}>移到游玩席</button>
+                <button disabled={busy} onclick={() => act('sit',{seat: target != null && seats.includes(target) ? target : seats[0]})}><Caption id="takeSeat"/></button>
             {/if}
-            {#each [['spectate','移到观战席'],['ready','准备参赛'],['unready','取消参赛准备']] as [action,label]}
-                {#if pair?.self.actions.some(a => a.action === action)}<button disabled={busy} onclick={() => act(action)}>{label}</button>{/if}
+            {#each seatActions as [action,label]}
+                {#if pair?.self.actions.some(a => a.action === action)}<button disabled={busy} onclick={() => act(action)}><Caption id={label}/></button>{/if}
             {/each}
-            {#if confirmLeave}<span>局中离房将按离场处理。</span>{/if}
-            <button disabled={busy || !pair} onclick={() => act('leave')}>{confirmLeave ? '确认局中离房' : '退出房间'}</button>
-            {#if confirmLeave}<button onclick={() => confirming = null}>取消离房</button>{/if}
+            {#if confirmLeave}<span><Caption id="leavingCountsAsQuittingThis"/></span>{/if}
+            <button disabled={busy || !pair} onclick={() => act('leave')}><Caption id={confirmLeave ? 'confirmExit':'leave'}/></button>
+            {#if confirmLeave}<button onclick={() => confirming = null}><Caption id="stay"/></button>{/if}
         </div>
     {/if}
     {#if s?.actionStatus?.state === 'unknown'}<ActionReceipt session={s} />{/if}
-    {#if s?.notice && s.notice !== report}<p class="result">{s.notice}</p>{/if}
+    {#if s?.issue && s.issue !== report}<p class="result">{reason(s.issue)}</p>{/if}
 </li>
 
 <style>
@@ -119,6 +143,11 @@
     .row-toggle:hover,.row-toggle[aria-expanded="true"] { border-color:var(--line); background:var(--soft); }
     .state { display:inline-flex; gap:4px; align-items:center; padding:2px 6px; background:var(--soft);
         color:var(--ink); font-size:12px; }
+    .state :global(svg) { flex:none; }
+    /* Size one cell for all translations, including wrapped lines on narrow displays. */
+    .state-text { display:grid; min-width:0; align-items:center; }
+    .state-text > * { grid-area:1/1; }
+    .state-text > span::before { content:attr(data-sample); visibility:hidden; }
     .state.ready { color:var(--on-silver); background:var(--silver); }
     .result { margin:6px 0; color:var(--pink); font-size:13px; }
     @container (max-width:380px) {

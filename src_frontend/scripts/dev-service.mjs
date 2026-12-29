@@ -1,6 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createWriteStream, appendFileSync } from 'node:fs';
-import { Console } from 'node:console';
+import { appendFileSync } from 'node:fs';
 
 const host = '127.0.0.1', port = 5173;
 const runtime = new URL('../build/run/' + (process.platform === 'win32' ? 'windows/' : 'unix/'), import.meta.url);
@@ -32,11 +31,10 @@ if (process.argv[2] === '--check') {
         }
     }
 } else {
-    // The launcher exits after startup. Keep logging independent of its output pipes.
-    if (process.platform === 'win32') {
-        globalThis.console = new Console(createWriteStream(new URL('stdout.log', runtime)),
-            createWriteStream(new URL('stderr.log', runtime)));
-    }
+    // Both launchers redirect the actual descriptors, including diagnostics emitted outside console.
+    const log = message => console.log(`${new Date().toISOString()} [dev-service ${process.pid}] ${message}`);
+    log(`starting Node ${process.version}`);
+    process.once('exit', code => log(`exit code ${code}`));
     try {
         const { createServer } = await import('vite');
         const server = await createServer({ server: {host, port, strictPort:true}, clearScreen:false });

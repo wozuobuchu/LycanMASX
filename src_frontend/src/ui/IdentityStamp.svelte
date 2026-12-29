@@ -1,9 +1,11 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base } from '../i18n/index.ts';
     import type { IdentityMark } from './seat-marks.svelte';
     let {mark, compact=false}:{mark:IdentityMark; compact?:boolean} = $props();
 </script>
 
-<span class="stamp" class:compact data-ink={mark.id} aria-hidden="true">
+<span class={['stamp', { compact }]} data-ink={mark.id} aria-hidden="true">
     <svg viewBox="0 0 32 36" fill="none" stroke-linecap="round" stroke-linejoin="round" focusable="false">
         <path fill="currentColor" d="M1 10 12 1h19v23l-11 10H1Z"/>
         <path fill="var(--hairline)" opacity=".4" d="M1 10 12 1h8L1 24Zm30 4v10L20 34H15Z"/>
@@ -24,7 +26,11 @@
             {/if}
         </g>
     </svg>
-    <span>{compact ? mark.short : mark.label}</span>
+    {#if compact}
+        <span><Caption value={mark.short} sample={base('villagerShort')}/></span>
+    {:else}
+        <Caption fixed value={mark.label}/>
+    {/if}
 </span>
 
 <style>

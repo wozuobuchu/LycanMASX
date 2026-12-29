@@ -1,4 +1,6 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { localized, t } from '../i18n/ui.ts';
     import type { Snippet } from 'svelte';
     import Icon from './Icon.svelte';
 
@@ -9,7 +11,7 @@
         controls?: Snippet;
         children: Snippet;
     } = $props();
-    const labels = { role: '角色', template: '模板', help: '帮助' };
+    const labels = localized({ role:'role', template:'preset', help:'help' });
     const titleId = $props.id();
     let dialog: HTMLDialogElement;
     let readingArea: HTMLElement;
@@ -38,16 +40,16 @@
     }
 </script>
 
-<dialog class="catalog-detail" class:role-detail={kind === 'role'} class:help-detail={kind === 'help'}
+<dialog class={['catalog-detail', { 'role-detail': kind === 'role', 'help-detail': kind === 'help' }]}
     closedby="any" aria-labelledby={titleId} bind:this={dialog} onclose={dismissed} onkeydown={cycleFocus}>
     <header class="detail-head">
-        <h2 id={titleId}>{title}</h2>
+        <h2 id={titleId}><Caption fixed wrap value={title}/></h2>
         {@render controls?.()}
-        <button type="button" class="close" aria-label={'关闭' + labels[kind] + '详情'}
+        <button type="button" class="close" aria-label={t('closeDetails', {kind:labels[kind]})}
             onclick={() => dialog.close()}><Icon name="close" /></button>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The reading area supports keyboard scrolling.) -->
-    <section class="detail-body" aria-label={labels[kind] + '详情'} tabindex="0" bind:this={readingArea}>
+    <section class="detail-body" aria-label={t('details', {kind:labels[kind]})} tabindex="0" bind:this={readingArea}>
         {@render children()}
     </section>
 </dialog>

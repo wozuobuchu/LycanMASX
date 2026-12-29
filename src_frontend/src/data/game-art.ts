@@ -1,3 +1,4 @@
+import { localized } from '../i18n/ui.ts';
 import avatars from '../../assets/table/avatars.svg?no-inline';
 import glyphs from '../../assets/table/glyphs.svg?no-inline';
 import cardBack from '../../assets/card-back.svg?no-inline';
@@ -11,9 +12,9 @@ export { cardBack };
 
 export function skillGlyph(skill: string): Glyph { return skillGlyphs.has(skill) ? skill as SkillId : 'question'; }
 
-export const seatStates = {
-    empty: '空座', seated: '已入座', offline: '离线', ready: '已准备', speaking: '发言中', out: '已出局', alive: '存活',
-} as const;
+export const seatStates = localized({
+    empty:'empty', seated:'seated', offline:'offline', ready:'playerReady', speaking:'speaking', out:'out', alive:'alive',
+});
 export type Glyph = keyof typeof seatStates | SkillId | 'more' | 'gear' | 'confirm' | 'skip' | 'question' | 'signup' | 'withdraw' | 'judge' | 'close' |
     'vote' | 'abstain' | 'day' | 'night' | 'clock' | 'chat' | 'send' | 'hand' | 'deck';
 

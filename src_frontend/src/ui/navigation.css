@@ -23,7 +23,7 @@
     font-size:15px; letter-spacing:.1em;
 }
 .main-nav a,.guide-nav a {flex:1; min-width:44px;}
-.guide-nav {flex:none; margin:6px clamp(12px,2vw,20px) 0; font-size:14px;}
+.guide-nav {flex:none; overflow:hidden; font-size:14px;}
 .client-version {
     margin-left:auto; padding:7px 12px 7px 26px; white-space:nowrap;
     font:500 12px/1 var(--latin); font-variant-numeric:tabular-nums; letter-spacing:.14em;
@@ -66,6 +66,7 @@
     content:""; position:absolute; z-index:-1; pointer-events:none;
 }
 .framed-tabs > ::before {inset:2px 0; background:var(--tab-rest);}
+.guide-nav > a::before {inset:0;}
 .main-nav > a {color:var(--ink);}
 .framed-tabs > ::after, .turn-controls.signup > [aria-pressed=true]::after {
     --corner:linear-gradient(#000 0 0);

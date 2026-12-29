@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
-import { actionsFor, observation } from '../src/ai/turn.ts';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { transformWithOxc } from 'vite';
+import { actionsFor } from '../src/ai/action-adapter.ts';
+import { observation } from '../src/ai/turn.ts';
 import { gameServer } from './game-server.mjs';
 import { openReleaseBrowser } from './release-browser.mjs';
 
@@ -10,16 +12,19 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     const server = await gameServer(t);
     const {origin, context} = await openReleaseBrowser(t);
     // Exercise the TS module API before the room UI is mounted. Only test clients can import it.
-    await context.route(/\/modules\/(protocol|storage)\/[a-z]+\.ts$/, async route => {
+    await context.route(/\/modules\/(protocol|storage)\/[a-z]+(?:-[a-z]+)*\.ts$/, async route => {
         const path = new URL(route.request().url()).pathname.slice('/modules/'.length);
-        const source = await readFile(new URL('../src/' + path, import.meta.url), 'utf8');
-        await route.fulfill({contentType: 'text/javascript', body: stripTypeScriptTypes(source)});
+        const file = fileURLToPath(new URL('../src/' + path, import.meta.url));
+        const { code } = await transformWithOxc(await readFile(file, 'utf8'), file, { sourcemap: false });
+        await route.fulfill({contentType: 'text/javascript', body: code});
     });
     const page = await context.newPage();
     await page.goto(origin);
     const results = await page.evaluate(async url => {
         const { GameClient } = await import('/modules/protocol/client.ts');
-        const { Recordings, remainingNoteBatches, LIVE_EVENTS_PER_STREAM } = await import('/modules/storage/recordings.ts');
+        const { noteReceipt, ExpiredNote } = await import('/modules/storage/notebook.ts');
+        const { LIVE_EVENTS_PER_STREAM } = await import('/modules/protocol/history.ts');
+        const { Recordings } = await import('/modules/storage/recordings.ts');
         const settings = {timeout: 3000, retries: 0};
         async function until(predicate) {
             for (let i = 0; i < 300; i++) {
@@ -98,6 +103,17 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
             const saved = await fresh.checkpoint(game, stream);
             await fresh.append({...artificial, version:String(BigInt(artificial.version)+1n), events:[], water:'5'});
             const corrected = await fresh.checkpoint(game, stream);
+            const lag = new Recordings(url,'partial-delivery',credentials.user_id,roomId);
+            const live = {...artificial,event:'event_batch',truncated:false,water:'2',events:[{event:'chat',seq:'1'}]};
+            const partial = await lag.append(live);
+            if (!partial.needsSync || (await lag.checkpoint(game,stream)).cursor.private_seq !== '1')
+                throw new Error('An incomplete live batch advanced past its last stored event');
+            const replay = {...live,event:'sync_batch',events:[...live.events,{event:'chat',seq:'2'}]};
+            await lag.append(replay);
+            await lag.append(replay);
+            const checkpoint = await lag.checkpoint(game,stream);
+            if (checkpoint.gap || checkpoint.cursor.private_seq !== '2' || checkpoint.cursor.public_seq !== '0' ||
+                (await lag.history(game,stream)).length !== 2) throw new Error('A replay did not repair just the missing private suffix');
             const archive = new Recordings(url, 'long-game', credentials.user_id, roomId);
             const events = Array.from({length: LIVE_EVENTS_PER_STREAM + 20}, (_, index) => ({
                 event:'chat', seq:BigInt.asUintN(64, BigInt(index) - 40n).toString(),
@@ -116,42 +132,44 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
                 await fresh.snapshot({self:{...frame.self,version},room:{...frame.room,version,current_game:{...frame.room.current_game,bear_roared:bear}}});
             }
             const cut={self:{...frame.self,version:'11'},room:{...frame.room,version:'11'}};
-            const evidence=await fresh.windowEvidence(cut,window);
+            const evidence=(await fresh.evidence(cut,[],window)).frames;
             if(evidence.length!==1 || evidence[0].bearRoared!==false || evidence[0].version!=='10' ||
-                (await fresh.windowEvidence({...cut,self:{...cut.self,private_stream_id:newStream}},window)).length)
+                (await fresh.evidence({...cut,self:{...cut.self,private_stream_id:newStream}},[],window)).frames.length)
                 throw new Error('Snapshot recall crossed the decision version or private stream');
-            const original=await old.writeNote(game,stream,'8',0,'根据公开发言改投 2 号');
-            const updated=await old.writeNote(game,stream,'8',original.version,'改投 3 号',original.notes[0].id);
-            for (const [window,version,text,id] of [['8',2,'窗内第三次'],['9',1,'旧版本'],['9',2,'无效编号',99],
-                ['9',2,'  '],['9',2,'🐺'.repeat(201)]]) {
-                let rejected=false;
-                try { await old.writeNote(game,stream,window,version,text,id); } catch { rejected=true; }
-                if (!rejected) throw new Error('Invalid note write was accepted');
-            }
-            const restoredBook=await old.notebook(game,stream);
-            if (restoredBook.version!==updated.version || restoredBook.notes[0].text!=='改投 3 号' ||
+            const append = text => ({tool:'append_note',text});
+            const update = (id,text) => ({tool:'update_note',id,text});
+            const remove = id => ({tool:'delete_note',id});
+            const write = (window,batchId,index,edit) => old.writeNote(game,stream,window,{batchId,index},edit);
+            const original = await write('8','A',0,append('根据公开发言改投 2 号'));
+            const updated = await write('9','B',0,update(1,'改投 3 号'));
+            if (original.lastId!==1 || updated.notes[0].id!==2 || updated.notes[0].text!=='改投 3 号' ||
                 (await old.notebook(game,newStream)).notes.length || (await fresh.notebook(game,stream)).notes.length)
                 throw new Error('Private notebook crossed a stream or registration boundary');
-            let full=restoredBook;
-            for(let i=1; i<16; i++) full=await old.writeNote(game,stream,String(9+i),full.version,'🐺'.repeat(200));
+            const other = await old.writeNote(game,newStream,'8',{batchId:'A',index:0},append('另一席'));
+            if (other.lastId!==1) throw new Error('Note IDs leaked across streams');
+            for (const edit of [update(1,'旧目标'),remove(1),append('  '),append('🐺'.repeat(201))]) {
+                let error;
+                try { await write('8','C',0,edit); } catch(e) { error=e; }
+                if (!error || (edit.id===1 && !(error instanceof ExpiredNote))) throw new Error('Invalid note write was accepted');
+            }
+            let full = await write('8','C',1,append('迟到的笔记'));
+            if (full.receipts['8'].length!==2 || full.receipts['9'].length!==1 ||
+                full.notes[0].text!=='改投 3 号' || full.lastId!==3) throw new Error('Interleaved writes lost window ownership');
+            full=await write('8','D',0,update(3,'第三批更新'));
+            if (full.lastId!==4 || full.notes[1].text!=='第三批更新') throw new Error('Third note batch was lost');
+            for(let i=2;i<16;i++) full=await write('30','fill',i,append('🐺'.repeat(200)));
             let overflow=false;
-            try { await old.writeNote(game,stream,'30',full.version,'第十七条'); } catch { overflow=true; }
-            full=await old.writeNote(game,stream,'30',full.version,'已满时仍可修改',1,undefined,{index:0});
-            if (!overflow || full.notes.length!==16 || remainingNoteBatches(full,'30')!==1)
-                throw new Error('Notebook capacity changed a stable ID');
-            const saveStep=(batchId,index,version,text)=>old.writeNote(game,stream,'30',version,text,1,undefined,{batchId,index});
-            for (let index=0;index<3;index++) full=await saveStep('second',index,full.version,'批内更新 '+index);
-            const replay=await saveStep('second',0,full.version-3,'旧步骤');
-            if (replay.version!==full.version || replay.notes[0].text!=='批内更新 2' || remainingNoteBatches(replay,'30')!==0)
-                throw new Error('Standalone and receipted writes must share two batches and deduplicate replayed steps');
-            const {batches,...legacyBook}=replay;
-            if (batches.length!==2 || remainingNoteBatches({...legacyBook,writes:3},'30')!==1 ||
-                remainingNoteBatches({...legacyBook,writes:4},'30')!==0)
-                throw new Error('Legacy writes with the same batch ID must share a slot, and unreceipted writes need their own slot');
-            let exhausted=false;
-            try { await saveStep('third',0,full.version,'超额写入'); } catch (e) { exhausted=e.message.includes('两批'); }
-            if (!exhausted || remainingNoteBatches(await old.notebook(game,stream),'31')!==2)
-                throw new Error('Note batch ceiling or window reset failed');
+            try { await write('30','replace',0,append('第十七条')); } catch { overflow=true; }
+            const deleted = await write('30','replace',1,remove(2));
+            full = await write('30','replace',2,append('替补'));
+            if (!overflow || deleted.notes.length!==15 || full.notes.length!==16 || full.lastId!==19 ||
+                full.notes[0].id!==4 || full.receipts['30'].length!==16) throw new Error('Capacity or replacement failed');
+            for (const [win,batchId,index,edit,id] of [['8','A',0,append('重复'),1],['9','B',0,update(1,'重复'),2],
+                ['8','D',0,update(3,'重复'),4],['30','replace',1,remove(2),2],['30','replace',2,append('重复'),19]]) {
+                const replay=await write(win,batchId,index,edit);
+                if (JSON.stringify(replay)!==JSON.stringify(full) || noteReceipt(replay,win,{batchId,index})?.noteId!==id)
+                    throw new Error('A replay changed the notebook or returned the wrong ID');
+            }
             const bad = new GameClient(url, settings);
             await bad.connect('录像故障');
             await join(bad);
@@ -190,7 +208,7 @@ test('Drogon reconnect and IndexedDB recordings in Edge', {timeout: 90000}, asyn
     }, server.url);
     assert.deepEqual(results.checks, [true, true, 1, true, 0, 1, true, true, '8', true, '5', true]);
     const {frame,legacyRows,gap}=results;
-    const view=query=>JSON.parse(observation(frame,actionsFor(frame),legacyRows,gap,15000,query,''));
+    const view=query=>JSON.parse(observation({pair:frame,actions:actionsFor(frame),rows:legacyRows,gap,remaining:15000,recall:query,feedback:''}));
     assert.equal(view('3号').historyGap,true);
     assert.equal(view('public#70').recalled[0].event.observed_window,null);
     assert.deepEqual(view('窗口'+frame.room.window_id).recalled.map(row=>row.event.seq),['71','72','73']);

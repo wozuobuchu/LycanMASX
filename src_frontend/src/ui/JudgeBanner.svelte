@@ -1,7 +1,23 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
     import type { Announcement } from './judge-playback';
     import GameGlyph from './GameGlyph.svelte';
     let {item}: {item: Announcement | null} = $props();
+
+    function fitMessage(body: HTMLElement) {
+        // A language switch changes the message without changing the playback item or slot.
+        if (!item?.text) return;
+        const observer = new ResizeObserver(() => {
+            body.style.fontSize = '';
+            let size = parseFloat(getComputedStyle(body).fontSize);
+            while (size > 11 && body.scrollHeight > body.clientHeight + 1) {
+                body.style.fontSize = Math.max(11, --size) + 'px';
+            }
+        });
+        // Watch the fixed banner, not the text whose height changes while fitting.
+        observer.observe(body.parentElement!);
+        return () => observer.disconnect();
+    }
 </script>
 
 <div class="judge-slot" role="status" aria-live="polite" aria-atomic="true">
@@ -16,20 +32,20 @@
                 </svg>
                 <div class="caption">
                     <GameGlyph name={item.glyph} size={15}/>
-                    {item.stream==='private' ? '私有知识　·　仅你可见' : '法官播报'}
+                    <Caption widest id={item.stream==='private' ? 'privateOnlyYou' : 'judgeBulletin'}/>
                 </div>
-                <strong class:long={item.text.length>18} class:dense={item.text.length>32}>{item.text}</strong>
+                <strong {@attach fitMessage}>{item.text}</strong>
             </div>
         {/key}
     {/if}
 </div>
 
 <style>
-    .judge-slot {pointer-events:none;user-select:none;display:grid;place-items:center;}
+    .judge-slot {pointer-events:none;user-select:none;}
     .bulletin {
         --shine:#cee6e2;--shade:#41636a;
-        position:relative;width:100%;min-height:100%;display:flex;align-items:center;gap:5%;
-        isolation:isolate;color:var(--shine);padding:5px 11% 6px 9%;
+        position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:start;justify-content:center;
+        isolation:isolate;color:var(--shine);padding:2px 11% 4px 9%;
         background:linear-gradient(100deg,color-mix(in srgb,var(--shade) 90%,transparent),#172632ed 55%,#334550ba),
             var(--dots);
         clip-path:polygon(0 0,100% 0,94% 67%,97% 69%,91% 94%,4% 100%);
@@ -38,27 +54,16 @@
     [data-motion=sunrise],[data-motion=end],[data-motion=badge] {--shade:#7c584d;--shine:#ffe1c6;}
     [data-motion=out],[data-motion=duel],[data-motion=burst],[data-motion=shot] {--shade:#80425b;--shine:#ffc3d4;}
     .fracture {position:absolute;inset:0;width:100%;height:100%;z-index:-1;}
-    .caption {display:flex;align-items:center;gap:6px;letter-spacing:.14em;font-size:12px;white-space:nowrap;}
-    strong {font:600 clamp(18px,1.8cqw,24px)/1.18 var(--title-font);color:#f5fcfa;overflow-wrap:anywhere;text-wrap:balance;}
-    strong.long {font-size:16px;}
-    strong.dense {font-size:13px;}
-    [data-stream=private] {--shine:#ffd2e2;--shade:#674359;flex-direction:column;justify-content:center;align-items:start;}
+    .caption {flex:none;display:flex;align-items:center;gap:6px;letter-spacing:.14em;font-size:12px;line-height:15px;white-space:nowrap;}
+    strong {width:100%;overflow:hidden;font:600 clamp(14px,1.5cqw,18px)/1.18 var(--title-font);color:#f5fcfa;overflow-wrap:anywhere;text-wrap:balance;}
+    [data-stream=private] {--shine:#ffd2e2;--shade:#674359;}
     [data-stream=private] strong {font-size:14px;}
     @container table (width < 900px) {
-        .bulletin {flex-direction:column;align-items:flex-start;justify-content:center;gap:0;}
         strong {font-size:16px;}
         .caption {font-size:10px;}
-        strong.long {font-size:13px;}
-        .bulletin:has(.long) {padding-inline:6% 9%;}
-        [data-stream=public]:has(.long) .caption {display:none;}
-        [data-stream=private] {padding-block:2px 4px;}
-        [data-stream=private] .caption {font-size:10px;line-height:13px;}
         [data-stream=private] strong {font-size:12px;line-height:1.2;}
-        strong.dense {font-size:12px;}
     }
     @media(max-height:680px) {
-        strong {font-size:16px;}
-        strong.long {font-size:13px;}
         .caption {font-size:10px;}
     }
     @media(prefers-reduced-motion:no-preference) {

@@ -1,6 +1,35 @@
 // Build input only. The browser gets the same dictionaries for the guide, table and AI.
-import { roleText, skillText, presetNames } from '../src/data/catalog-text.ts';
-import { badgeExplosion } from '../src/data/sheriff-badge.ts';
+import { dictionaries, Language } from '../src/i18n/index.ts';
+import { prompts } from '../src/i18n/prompts.ts';
+const { roleText, skillText, presetNames, badgeExplosion, messages } = dictionaries[Language.Simplified];
+
+function validateTranslations(rules) {
+    const slots = value => (value.match(/\{\w+\}/g) ?? []).sort().join();
+    for (const [language, text] of Object.entries(dictionaries)) {
+        for (const [reference, translated] of [[messages,text.messages],[prompts[Language.Simplified],prompts[language]]]) {
+            for (const [key, original] of Object.entries(reference)) {
+                const value = translated[key];
+                if (!value?.trim() || slots(value) !== slots(original)) throw new Error('Invalid translation ' + language + '/' + key);
+            }
+            if (Object.keys(translated).length !== Object.keys(reference).length)
+                throw new Error('Unexpected translation count for ' + language);
+        }
+        if (Object.keys(prompts[language]).some(key=>Object.hasOwn(text.messages,key)))
+            throw new Error('Duplicate prompt key for ' + language);
+        if (text.avatarNames.length !== 30) throw new Error('Unexpected avatar count for ' + language);
+        const badge=text.badgeExplosion;
+        if ([...text.avatarNames,badge.name,badge.modes.single,badge.modes.double,badge.single,badge.double,badge.carry]
+            .some(value=>!value?.trim())) throw new Error('Missing avatar or badge text for '+language);
+        for (const [section, data, fields] of [
+            ['roles',text.roleText,['name','brief','summary','play']], ['skills',text.skillText,['name','brief','effect']], ['presets',text.presetNames,[]],
+        ]) {
+            for (const id of enumKeys(section,rules[section],data)) {
+                if (fields.length ? fields.some(field=>!data[id][field]?.trim()) : !data[id]?.trim())
+                    throw new Error('Missing ' + language + '/' + id);
+            }
+        }
+    }
+}
 
 const factions = { 1: '好人', 2: '狼人', 3: '咒狐' };
 const groups = { villager: '平民', deity: '神职', werewolf: '狼人', independent: '独立' };
@@ -30,13 +59,19 @@ function timing({ trigger, night, windows }) {
     throw new Error('Unknown skill window ' + JSON.stringify({ trigger, night, windows }));
 }
 
-function matchingKeys(section, rules, labels) {
+// Validate once at build time. The text files supply wording only.
+function enumKeys(section, rules, labels) {
     for (const key of Object.keys(rules)) {
         if (!Object.hasOwn(labels, key)) throw new Error('Missing ' + section + ' text for ' + key);
     }
     for (const key of Object.keys(labels)) {
         if (!Object.hasOwn(rules, key)) throw new Error('Unknown ' + section + ' key ' + key);
     }
+    const keys = Object.keys(rules).sort((a,b) => rules[a].enumId - rules[b].enumId);
+    for (const [index, key] of keys.entries()) {
+        if (rules[key].enumId !== index + 1) throw new Error('Invalid ' + section + ' enumId for ' + key);
+    }
+    return keys;
 }
 
 function symbols(svg) {
@@ -44,15 +79,20 @@ function symbols(svg) {
     return new Set(Array.from(tags, match => match[2]));
 }
 
-export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, presetNames }) {
-    matchingKeys('role', rules.roles, text.roleText);
-    matchingKeys('skill', rules.skills, text.skillText);
-    matchingKeys('preset', rules.presets, text.presetNames);
+export function makeCatalog(rules, cards, glyphs, text) {
+    if (!text) {
+        validateTranslations(rules);
+        text = {roleText, skillText, presetNames};
+    }
+    const roleKeys = enumKeys('role', rules.roles, text.roleText);
+    const skillKeys = enumKeys('skill', rules.skills, text.skillText);
+    const templateKeys = enumKeys('preset', rules.presets, text.presetNames);
     const emblems = symbols(cards);
     const icons = symbols(glyphs);
     const roles = {}, skills = {}, templates = {}, times = {};
-    const speechSkills = [], randomTargetSkills = [], skillGlyphs = [];
-    for (const [id, {name, effect}] of Object.entries(text.skillText)) {
+    const passiveSkills = [], speechSkills = [], randomTargetSkills = [], skillGlyphs = [];
+    for (const id of skillKeys) {
+        const {name, effect} = text.skillText[id];
         const skill = rules.skills[id];
         if (!name.trim() || !effect.trim()) throw new Error('Incomplete skill text for ' + id);
         if (!Number.isInteger(skill.priority) ||
@@ -61,11 +101,13 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
             throw new Error('Invalid skill definition for ' + id);
         const time = times[id] = timing(skill);
         skills[id] = { name, trigger: time.trigger, effect };
+        if (time.kind === 'passive') passiveSkills.push(id);
         if (time.kind === 'speech') speechSkills.push(id);
         if (skill.randomTarget) randomTargetSkills.push(id);
         if (icons.has(id)) skillGlyphs.push(id);
     }
-    for (const [id, {name, summary, play}] of Object.entries(text.roleText)) {
+    for (const id of roleKeys) {
+        const {name, summary, play} = text.roleText[id];
         const {faction, native, copied, group} = rules.roles[id];
         if (!name.trim() || !summary.trim() || !play.trim()) throw new Error('Incomplete role text for ' + id);
         if (!emblems.has(id)) throw new Error('Missing role emblem in cards.svg for ' + id);
@@ -74,9 +116,10 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
         if (!Array.isArray(native) || !Array.isArray(copied)) throw new Error('Invalid skill lists for ' + id);
         for (const key of [...native, ...copied])
             if (!Object.hasOwn(skills, key)) throw new Error(id + ' references unknown skill ' + key);
-        roles[id] = { name, faction: factions[faction], summary, play, nativeSkills: native };
+        roles[id] = { name, faction: factions[faction], summary, play, nativeSkills: [...native].sort((a,b) => rules.skills[a].enumId - rules.skills[b].enumId) };
     }
-    for (const [id, name] of Object.entries(text.presetNames)) {
+    for (const id of templateKeys) {
+        const name = text.presetNames[id];
         const {deck, sheriff, sheriffBadgeExplosion, victory, revealEliminatedRoles, firstNightActions} = rules.presets[id];
         if (!name.trim() || !Array.isArray(deck) || !deck.length) throw new Error('Incomplete preset ' + id);
         if (![sheriff, revealEliminatedRoles, firstNightActions].every(value => typeof value === 'boolean') ||
@@ -87,16 +130,25 @@ export function makeCatalog(rules, cards, glyphs, text = { roleText, skillText, 
             if (!Object.hasOwn(roles, key) || !Number.isInteger(count) || count < 1) throw new Error('Invalid card ' + key + ' in ' + id);
             players += count;
         }
-        templates[id] = { name, deck, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
+        const ordered = [...deck].sort(([a],[b]) => rules.roles[a].enumId - rules.roles[b].enumId);
+        templates[id] = { name, deck: ordered, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
     }
-    return { roles, skills, templates, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
+    return { facts:rules, roles, skills, templates, roleKeys, skillKeys, templateKeys, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
 }
 
-export function typescript({roles, skills, templates, speechSkills, randomTargetSkills, skillGlyphs}) {
-    const lines = ['// Generated by scripts/catalog.mjs. Edit catalog-text.ts and GAME_LOGIC.'];
-    for (const [key, data] of Object.entries({roles, skills, templates}))
+export function typescript({facts, times, roles, skills, templates, roleKeys, skillKeys, templateKeys, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs}) {
+    const lines = ['// Generated by scripts/catalog.mjs from GAME_LOGIC. Text lives in src/i18n/locales.'];
+    const ruleData = {
+        roles:Object.fromEntries(roleKeys.map(id=>[id,{faction:facts.roles[id].faction, nativeSkills:roles[id].nativeSkills}])),
+        skills:Object.fromEntries(skillKeys.map(id=>[id,times[id].kind])),
+        templates:Object.fromEntries(templateKeys.map(id=>{const {name,...data}=templates[id]; return [id,data];})),
+    };
+    for (const [key, data] of Object.entries(ruleData))
         lines.push('export const ' + key + ' = ' + JSON.stringify(data, null, 4) + ' as const;');
-    for (const [key, ids] of Object.entries({speechSkills, randomTargetSkills, skillGlyphs}))
+    // Object.keys would move integer-like protocol keys ahead of their enum positions.
+    for (const [key, ids] of Object.entries({roleKeys, skillKeys, templateKeys}))
+        lines.push('export const ' + key + ' = ' + JSON.stringify(ids) + ' as const;');
+    for (const [key, ids] of Object.entries({passiveSkills, speechSkills, randomTargetSkills, skillGlyphs}))
         lines.push('export const ' + key + ': ReadonlySet<string> = new Set<string>(' + JSON.stringify(ids) + ');');
     return lines.join('\n') + '\n';
 }

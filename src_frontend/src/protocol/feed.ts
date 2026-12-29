@@ -1,4 +1,5 @@
-import { compareSeq, GameError, isId, object, type Batch, type Fields, type Pair, type Private, type Room } from './messages.ts';
+import { compareSeq, GameError, isId, object, type Batch, type Fields, type Member, type Pair, type Private, type Room } from './messages.ts';
+import { RoomSync } from './sync.ts';
 
 export type RoomEventObserver = {
     snapshot(pair: Pair, opening: readonly Batch[], historical?: WeakSet<Batch>): void;
@@ -10,6 +11,7 @@ const groupFields = ['room_id', 'game_id', 'version', 'stream', 'water', 'privat
 
 /** One feed belongs to one authenticated membership on one connection. */
 export class RoomFeed {
+    readonly sync = new RoomSync();
     readonly roomId: string;
     readonly userId: string;
     pair: Pair | null = null;
@@ -28,6 +30,36 @@ export class RoomFeed {
         this.userId = userId;
     }
 
+    /** Spectator chat has no game ID on the wire. A settlement changes its audience to the whole room. */
+    get spectatorChatPending() {
+        const pair = this.pair;
+        if (!pair || !this.sync.needsBoard(pair)) return false;
+        // A complete public half can confirm an unchanged audience, unless a newer announcement supersedes it.
+        const room = this.half;
+        return !room || room.game_id !== pair.room.game_id || room.running !== pair.room.running ||
+            this.sync.needsBoard({...pair,room});
+    }
+
+    /** Recheck a pending confirmation against the latest complete membership and permissions. */
+    permitsRoomOperation(before:Pair, op:string, target?:Member) {
+        const current = this.pair;
+        if (!current || this.half || this.sync.needsBoard(current) || current.room.room_id !== before.room.room_id ||
+            current.room.game_id !== before.room.game_id || current.room.running !== before.room.running ||
+            current.self.private_stream_id !== before.self.private_stream_id) return false;
+        if (target && !current.room.members.some(m=>m.user_id===target.user_id && m.seat===target.seat)) return false;
+        return current.self.room_operations.some(o=>o.op===op && (!target || o.target_ids?.includes(target.user_id)));
+    }
+
+    /** A frozen local read can continue until a change of window or history replay is known. */
+    get pairingSameWindow() {
+        const room = this.pair?.room;
+        if (!room?.running || this.sync.waiting || this.sync.windowChanging) return false;
+        // Page headers carry the game ID but no window ID. Actions still require a complete pair.
+        const header = this.pages?.header;
+        if (header?.kind === 'room_snapshot') return header.game_id === room.game_id;
+        return !!this.half?.running && this.half.game_id === room.game_id && this.half.window_id === room.window_id;
+    }
+
     observeEvents(observer: RoomEventObserver) {
         // Subscribing on return to the table starts at its current water, even mid-deal.
         const alreadyReceived = new WeakSet(this.opening);
@@ -43,9 +75,15 @@ export class RoomFeed {
         return () => { this.observers.delete(subscription); };
     }
 
+    accepts(batch: Batch) {
+        return this.pair?.room.game_id === batch.game_id && batch.room_id === this.roomId &&
+            (batch.stream === 'public' || this.pair.self.private_stream_id === batch.private_stream_id);
+    }
+
     receiveBatch(batch: Batch) {
         if (!this.pair || batch.room_id !== this.roomId) return;
         if (batch.stream === 'private' && batch.private_stream_id !== this.pair.self.private_stream_id) return;
+        this.sync.announce(this.pair,batch);
         if (batch.game_id === this.pair.room.game_id) {
             const previous = this.ahead[batch.stream];
             const water = previous?.water ?? (batch.stream === 'public' ? this.pair.room.public_seq : this.pair.self.private_seq);
@@ -101,6 +139,11 @@ export class RoomFeed {
             || !Number.isSafeInteger(message.index) || typeof message.fragment !== 'string' || typeof message.last !== 'boolean') this.damaged();
         if (message.index === 0) {
             if (this.pages && BigInt(message.version) < BigInt(String(this.pages.header.version))) return null;
+            // The first fragment already supersedes the old permissions, even if a later page is lost.
+            if (message.kind === 'room_snapshot') this.sync.expect(BigInt(message.version));
+            else if ((message.kind === 'event_batch' || message.kind === 'sync_batch') && this.pair &&
+                (message.stream === 'public' || (message.stream === 'private' && message.private_stream_id === this.pair.self.private_stream_id)))
+                this.sync.announce(this.pair,message);
             this.pages = {header: message, fragments: []};
         }
         const group = this.pages;
@@ -123,6 +166,8 @@ export class RoomFeed {
         if (message.event === 'room_snapshot') {
             if (!Array.isArray(message.members) || !object(message.configuration)) this.damaged();
             this.half = message as Room;
+            this.sync.expect(BigInt(message.version));
+            this.sync.announce(this.pair,message);
             return null;
         }
         if (message.user_id !== this.userId || !isId(message.private_stream_id) || !isId(message.private_seq)
@@ -148,6 +193,7 @@ export class RoomFeed {
             }
         }
         if (this.nextClock && this.nextClock.version <= version) this.nextClock = undefined;
+        this.sync.publish(this.pair);
         return this.pair;
     }
 
@@ -163,6 +209,7 @@ export class RoomFeed {
             typeof remaining_ms !== 'number' || !Number.isFinite(remaining_ms) || remaining_ms < 0) return;
         const pair = this.pair, revision = BigInt(version), deadline = performance.now() + remaining_ms;
         if (pair && (private_stream_id !== pair.self.private_stream_id || revision < BigInt(pair.room.version))) return;
+        this.sync.announce(pair,message);
         if (pair && game_id === pair.room.game_id && window_id === pair.room.window_id) {
             if (pair.room.remaining_ms !== null) this.setDeadline(revision,deadline);
         } else if (!this.nextClock || revision > this.nextClock.version) {

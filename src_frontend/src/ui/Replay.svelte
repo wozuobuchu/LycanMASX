@@ -1,17 +1,20 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { t } from '../i18n/ui.ts';
     import ArchiveScene from './scenes/ArchiveScene.svelte';
     import SectionTitle from './components/SectionTitle.svelte';
     import Icon from './Icon.svelte';
     let { backHref, inRoom }: { backHref: string; inRoom: boolean } = $props();
 </script>
 
-<section class="page-heading"><SectionTitle title="对局复盘" english="REPLAY" level="h1"/></section>
+<section class="page-heading"><SectionTitle sample={base('replay')} title={t('replay')} english="REPLAY" level="h1"/></section>
 <section class="empty-state">
     <ArchiveScene view="replay"/>
     <span class="empty-symbol"><Icon name="replay" /></span>
-    <h2>本机录像</h2>
-    <p>联机时会自动记录当前身份可见的对局。复盘浏览与导出将在后续阶段开放。</p>
-    <a class="primary cut" href={backHref}>{inRoom ? '返回牌桌' : '返回大厅'} <Icon name="forward" /></a>
+    <h2><Caption id="recordings"/></h2>
+    <p><Caption id="onlinePlayRecordsWhatYour" wrap/></p>
+    <a class="primary cut" href={backHref}><Caption id={inRoom ? 'toTable':'toLobby'}/> <Icon name="forward" /></a>
 </section>
 
 <style>

@@ -1,6 +1,7 @@
 <script lang="ts">
+    import { t } from '../../i18n/ui.ts';
     import { tick, untrack, type Snippet } from 'svelte';
-    import { roles, type RoleId } from '../../data/catalog';
+    import { roleIndex, roles, type RoleId } from '../catalog.ts';
     import RoleDetail from '../RoleDetail.svelte';
     import GameGlyph from '../GameGlyph.svelte';
     import SectionTitle from '../components/SectionTitle.svelte';
@@ -10,11 +11,11 @@
     import { roleTone } from './palette';
 
     let { start, onclose, card }: {start: RoleId; onclose: () => void; card?: Snippet} = $props();
-    const keys = Object.keys(roles) as RoleId[];
+    const {keys, id, byId} = roleIndex;
     let role = $state<RoleId>(untrack(() => start));
     let direction = $state(-1);
     let dialog: HTMLDialogElement;
-    let copy: HTMLElement;
+    let copy = $state<HTMLElement>();
     let touch: Touch | undefined;
 
     export function open(button: HTMLButtonElement) {
@@ -22,19 +23,22 @@
         button.focus({preventScroll:true});
         dialog.classList.toggle('keep-scrollbar-gutter', innerWidth > document.documentElement.clientWidth);
         dialog.showModal();
-        copy.scrollTop = 0;
+        if (copy) copy.scrollTop = 0;
     }
-    async function choose(key: RoleId, delta = keys.indexOf(key) - keys.indexOf(role)) {
+    async function choose(key: RoleId, delta = id[key] - id[role]) {
         direction = Math.sign(delta);
+        const reading = document.activeElement === copy;
         const inStrip = document.activeElement?.closest('.thumb');
         role = key;
         await tick();
-        if (!dialog?.open) return;
+        if (!dialog?.open || !copy) return;
         copy.scrollTop = 0;
+        if (reading) copy.focus({preventScroll:true});
         if (inStrip) dialog.querySelector<HTMLButtonElement>('.thumb[aria-current]')?.focus({preventScroll:true});
     }
     function step(delta:number) {
-        choose(keys[(keys.indexOf(role)+keys.length+delta)%keys.length],delta);
+        const next = (id[role] - 1 + keys.length + delta) % keys.length + 1;
+        choose(byId[next]!,delta);
     }
     function keydown(e: KeyboardEvent) {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
@@ -64,21 +68,25 @@
     }
 </script>
 
-<dialog class="catalog-detail gallery" class:single={!!card} closedby="any" aria-label={roles[role].name} style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
+<dialog class={['catalog-detail gallery', { single: !!card }]} closedby="any" aria-label={roles[role].name}
+    style:--tint={roleTone[role]} style:--arrival={direction * 14 + 'px'}
     bind:this={dialog} onkeydown={keydown} onclose={() => {if (!dialog.open) onclose();}}>
     <div class="backdrop"><ArchiveScene view="gallery"/></div>
     <header>
         {#key role}<SectionTitle title={roles[role].name} english="CHARACTER"/>{/key}
-        <button class="close" aria-label="关闭角色详情" onclick={() => dialog.close()}><GameGlyph name="close" size={26}/></button>
+        <button class="close" aria-label={t('closeRoleDetails')} onclick={() => dialog.close()}><GameGlyph name="close" size={26}/></button>
     </header>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling of the skill list.) -->
-    <section class="folio" tabindex="0" aria-label="角色详情" bind:this={copy}
-        ontouchstart={e => touch=e.touches.length === 1 ? e.touches[0] : undefined} ontouchend={e => swipe(e.changedTouches[0])}>
-        <CharacterStage {role}/>
-        <div class="lore" aria-live="polite">
-            <RoleDetail {role}/>
-        </div>
-    </section>
+    <!-- A pending native scroll must finish on the old role's reading pane. -->
+    {#key role}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling of the skill list.) -->
+        <section class="folio" tabindex="0" aria-label={t('roleDetails')} bind:this={copy}
+            ontouchstart={e => touch=e.touches.length === 1 ? e.touches[0] : undefined} ontouchend={e => swipe(e.changedTouches[0])}>
+            <CharacterStage {role}/>
+            <div class="lore" aria-live="polite">
+                <RoleDetail {role} showBrief={!card}/>
+            </div>
+        </section>
+    {/key}
     {#if card}
         <footer>{@render card()}</footer>
     {:else}
@@ -102,9 +110,16 @@
         background:linear-gradient(145deg,transparent 72%,#ffffff35 72.2%,transparent 94%),var(--role-wash),var(--sheet);
     }
     header {background:var(--veil); margin-left:49%; padding:26px 0 16px var(--side); display:flex; align-items:start; justify-content:space-between; gap:8px;}
+    header :global(.section-title) {flex:1; min-width:0;}
+    header :global(.section-title small) {color:inherit;}
+    header :global(h2) {width:100%; container-type:inline-size; line-height:1.3;}
+    header :global(.caption-frame) {font-size:min(1em,8cqi);}
+    @container (width < 230px) {
+        header :global(.caption-frame) {font-size:19px; --caption-height:2lh;}
+    }
     dialog.gallery button.close {background:#bbe0ec0b;border:0;color:var(--accent);padding:0;}
     dialog.gallery button.close:hover {background:var(--item-selected);}
-    button.close {width:64px; height:64px; margin-top:-24px;}
+    button.close {flex-shrink:0; width:64px; height:64px; margin-top:-24px;}
     .close:focus-visible {outline-offset:-4px;}
     .folio {touch-action:pan-y pinch-zoom; flex:1; min-height:0; margin:0 10px var(--bottom) 49%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;}
     .folio:focus-visible {outline-offset:-2px;}

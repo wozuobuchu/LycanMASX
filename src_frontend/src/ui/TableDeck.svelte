@@ -1,4 +1,7 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { defaultText as base } from '../i18n/index.ts';
+    import { t } from '../i18n/ui.ts';
     import { flushSync } from 'svelte';
     import DeckCards from './DeckCards.svelte';
     import type { DeckLock } from './deck-lock.svelte';
@@ -6,9 +9,8 @@
     import GameGlyph from './GameGlyph.svelte';
     import { ruleNames, ruleValueName } from './game-labels';
 
-    let { name, configuration, lock }: { name: string; configuration: Configuration; lock?: DeckLock } = $props();
-    const groups = $derived(Object.entries(configuration.deck));
-    const total = $derived(groups.reduce((sum, [, count]) => sum + count, 0));
+    let { name, sample, configuration, lock }: { name:string; sample:string; configuration: Configuration; lock?: DeckLock } = $props();
+    const total = $derived(Object.values(configuration.deck).reduce((sum,count) => sum + count, 0));
 
     const titleId = $props.id();
     let showing = $state(false);
@@ -21,21 +23,21 @@
     }
 </script>
 
-<button type="button" class="icon-button" aria-label="配牌" title="配牌" aria-haspopup="dialog"
+<button type="button" class="icon-button" aria-label={t('deckTitle')} title={t('deckTitle')} aria-haspopup="dialog"
     bind:this={trigger} onclick={openDeck}><GameGlyph name="deck" size={20}/></button>
 {#if showing}
     <dialog class="deck-dialog" aria-labelledby={titleId} bind:this={dialog}
         onclose={() => { showing = false; trigger.focus({preventScroll:true}); }}>
         <header>
-            <div class="deck-title"><h2 id={titleId}>配牌</h2><span>{name} {total} 张</span></div>
-            <button type="button" class="icon-button" aria-label="关闭配牌" onclick={() => dialog?.close()}><GameGlyph name="close"/></button>
+            <div class="deck-title"><h2 id={titleId}><Caption id="deckTitle"/></h2><span><Caption value={t('cardCount',{role:name,count:total})} sample={base('cardCount',{role:sample,count:total})}/></span></div>
+            <button type="button" class="icon-button" aria-label={t('closeDeck')} onclick={() => dialog?.close()}><GameGlyph name="close"/></button>
         </header>
         <div class="deck-body">
             <DeckCards deck={configuration.deck} {lock}/>
-            <h3>房规</h3>
-            <ul class="deck-rules" aria-label="本局房规">
+            <h3>{t('houseRules')}</h3>
+            <ul class="deck-rules" aria-label={t('gameRules')}>
                 {#each Object.entries(ruleNames) as [key, label]}
-                    <li>{label} <strong>{ruleValueName(configuration.rules[key])}</strong></li>
+                    <li><Caption fixed wrap value={label}/> <strong><Caption fixed wrap value={ruleValueName(configuration.rules[key])}/></strong></li>
                 {/each}
             </ul>
         </div>
@@ -54,17 +56,21 @@
     .deck-body { padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
     h3 { border-top: 1px solid var(--rim); padding-top: 12px; }
     .deck-rules {
-        display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+        container-type:inline-size; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
         margin:0; padding:0; list-style:none; font-size:12px;
     }
     .deck-rules li {
-        display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 6px;
+        display:grid; grid-template-columns:minmax(0,1fr) 6em; align-items:center; gap:2px 6px;
         padding:6px 10px; background:var(--control); border:1px solid var(--hairline);
     }
-    .deck-rules strong {color:var(--accent); margin-left:auto;}
-    @media(max-width:520px) {
-        .deck-rules {gap:4px;}
-        .deck-rules li {flex-direction:column; padding:5px 2px;}
-        .deck-rules strong {margin:0;}
+    .deck-rules strong {color:var(--accent); text-align:end;}
+    @container (width < 48em) {
+        .deck-rules li {grid-template-columns:1fr; text-align:center; padding:5px 2px;}
+        .deck-rules strong {text-align:inherit;}
     }
+    @container (width < 24em) {
+        .deck-rules li {line-height:1.3;}
+        .deck-rules li > :global(.caption-frame) {--caption-height:2lh;}
+    }
+    @media(max-width:520px) {.deck-rules {gap:4px;}}
 </style>

@@ -3,7 +3,8 @@ import { templates } from '../../src/data/catalog.ts';
 
 // Only the wire boundary is simulated. The Release page still pairs and projects real snapshots.
 export async function mirrorRoom(page, origin, {
-    scene = 'result', watchers = 0, count = 6, empty = 0, invitations = [], spectatorHost = false, playerName,
+    scene = 'result', watchers = 0, count = 6, empty = 0, invitations = [], spectatorHost = false, playerName, onKick, turn,
+    roomOperations = ['leave_room'], remainingMs = 86_000, catalog,
 } = {}) {
     const endpoint = origin.replace('http:', 'ws:') + '/ws/game';
     const wolf = scene === 'wolves';
@@ -41,6 +42,13 @@ export async function mirrorRoom(page, origin, {
         : night ? [{action:'use_skill',...skill,candidates:[1,2,3,4,5],min_targets:1,max_targets:1},{action:'pass'}]
         : [{action:'game_chat',channel:'game'},{action:'end_speech'}];
     for (const decision_id of invitations) actions.push({action:'game_chat',channel:'collaboration',decision_id});
+    if (turn) {
+        board.phase=turn.phase;
+        if (turn.hand) Object.assign(hand,turn.hand);
+        if (turn.night_step) board.night_step=turn.night_step;
+        configuration.rules.sheriff=turn.phase.startsWith('sheriff_') || turn.phase==='speech_order';
+        actions.splice(0,actions.length,...turn.actions);
+    }
     const lines = day ? [
         {event:'window_opened',day:1,night:1,phase:'day_speech',speaker:1},
         {sender:'2',text:'昨晚是平安夜。大家先说说各自的判断吧。'},
@@ -49,8 +57,9 @@ export async function mirrorRoom(page, origin, {
         {event:'window_opened',day:1,night:1,phase:'day_speech',speaker:0},
         {sender:'1',text:'我是预言家，昨晚查验了 2 号，是好人。'},
     ].map((row,i)=>({event:'chat',channel:'game',avatar:avatars[Number(row.sender)-1],...row,seq:String(i+1)})) : [];
+    const privateLines = [];
     const stamp = {room_id:'12',game_id:running || scene==='result' ? '7' : null,window_id:running ? '3' : undefined,
-        public_seq:String(lines.length),remaining_ms:running ? 86000 : null};
+        public_seq:String(lines.length),remaining_ms:running ? remainingMs : null};
     let send, disconnect, version = 0;
     function publish() {
         const pair = {...stamp,version:String(++version)};
@@ -59,20 +68,22 @@ export async function mirrorRoom(page, origin, {
             preset_key:count===6 ? 'six_player_open' : null, current_game:running ? board : null,
             start_requirements:{satisfied:false,empty_seats:Array.from({length:empty},(_,i)=>count-empty+i),offline_seats:[],unready_seats:[0]},
             last_result:finished ? {...board,phase:'finished',speaker:null,speech:null,outcome} : null});
-        send({...pair,event:'private_snapshot',user_id:'1',seat:0,private_seq:'0',private_stream_id:'5',
-            room_operations:[{op:'leave_room'}],chat:running ? chat : {spectator:'write'},
+        send({...pair,event:'private_snapshot',user_id:'1',seat:0,private_seq:String(privateLines.length),private_stream_id:'5',
+            room_operations:[...roomOperations.map(op=>({op})),...onKick ? [{op:'kick_member',target_ids:members.slice(1).map(m=>m.user_id)}] : []],
+            chat:running ? chat : {spectator:'write'},
             actions:running ? actions : idleActions,current_game:running ? hand : null,last_result:finished ? hand : null});
     }
     await page.routeWebSocket(endpoint, socket=>{
         send = fields => socket.send(JSON.stringify(fields));
         disconnect = () => { send = () => {}; return socket.close(); };
         socket.onMessage(raw=>{
-            const {op, request_id} = JSON.parse(String(raw));
-            send({op,request_id,ok:true,user_id:'1',room_id:'12',after_version:String(version)});
+            const {op, request_id, target_id, data} = JSON.parse(String(raw));
+            if (op==='kick_member') onKick?.(target_id);
+            send({op,request_id,ok:true,user_id:'1',room_id:'12',after_version:String(version),catalog:data?.action==='template_catalog' ? catalog : undefined});
             if (op==='sync_events') {
-                for (const stream of ['public','private']) send({...stamp,version:String(version),stream,event:'sync_batch',
-                    private_stream_id:stream==='private' ? '5' : undefined,water:stream==='public' ? stamp.public_seq : '0',
-                    events:stream==='public' ? lines : [],truncated:false});
+                for (const stream of ['public','private']) send({...stamp,version:String(version+1),stream,event:'sync_batch',
+                    private_stream_id:stream==='private' ? '5' : undefined,water:stream==='public' ? stamp.public_seq : String(privateLines.length),
+                    events:stream==='public' ? lines : privateLines,truncated:false});
                 publish();
             } else if (op==='room_snapshot' || (op==='reconnect' && version>0)) publish();
         });
@@ -81,7 +92,8 @@ export async function mirrorRoom(page, origin, {
     await page.addInitScript(endpoint=>{
         sessionStorage.setItem('lycan:server',endpoint);
         sessionStorage.setItem('lycan:user:'+endpoint,'1');
-        sessionStorage.setItem(JSON.stringify(['lycan:human',endpoint,'1']),JSON.stringify({
+        const key=JSON.stringify(['lycan:human',endpoint,'1']);
+        if (!sessionStorage.getItem(key)) sessionStorage.setItem(key,JSON.stringify({
             user_id:'1',token:'a'.repeat(64),recordingKey:crypto.randomUUID(),
         }));
     }, endpoint);
@@ -89,8 +101,26 @@ export async function mirrorRoom(page, origin, {
     await page.waitForURL('**/#/table');
     publish();
     await page.locator('.live-board').waitFor();
+    function announce(event) {
+        const personal = event.event==='knowledge', log = personal ? privateLines : lines;
+        const next = {...event,seq:String(log.length+1)};
+        log.push(next);
+        if (personal) {
+            const {event:_,...report} = event;
+            hand.knowledge.push(report);
+        } else stamp.public_seq = next.seq;
+        send({...stamp,event:'event_batch',version:String(version+1),stream:personal ? 'private' : 'public',
+            private_stream_id:personal ? '5' : undefined,water:next.seq,events:[next],truncated:false});
+        publish();
+    }
     return {
+        announce,
         disconnect: () => disconnect(),
+        seatWatcher() {
+            members.find(m=>m.seat===null).seat=count-empty;
+            empty--;
+            publish();
+        },
         hostLeaves() {
             members.shift();
             publish();
@@ -98,11 +128,7 @@ export async function mirrorRoom(page, origin, {
         settle() {
             running = false;
             stamp.remaining_ms = null;
-            const end = {event:'game_ended',seq:String(lines.length+1),...outcome};
-            lines.push(end);
-            stamp.public_seq = end.seq;
-            send({...stamp,event:'event_batch',version:String(version+1),stream:'public',water:end.seq,events:[end],truncated:false});
-            publish();
+            announce({event:'game_ended',...outcome});
         },
     };
 }

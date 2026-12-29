@@ -353,13 +353,13 @@ RoleDefinition{
 },
 ```
 
-在[图鉴文案](../../../src_frontend/src/data/catalog-text.ts)给 `watcher` 填写名称、简介和参考玩法，给 `watch`、`riposte` 填写名称和效果。为新角色添加[同名徽记](../../../src_frontend/assets/table/cards.svg)。阵营、原生技能、复制列表、触发方式、时点、次数和优先级由正式规则目录导出。联机的 `template_catalog` 仍只提供可用角色和预设的 key。
+在[每种语言的词典](../../../src_frontend/src/i18n/locales/)中给 `watcher` 填写名称、简介和参考玩法，给 `watch`、`riposte` 填写名称和效果。为新角色添加[同名徽记](../../../src_frontend/assets/table/cards.svg)和[角色配色](../../../src_frontend/src/ui/guide/palette.ts)。阵营、原生技能、复制列表、触发方式、时点、次数和优先级由正式规则目录导出。联机的 `template_catalog` 仍只提供可用角色和预设的 key。
 
 省略 `copy_override` 时按原生顺序复制并排除团队刀。显式空表表示无技能可复制。原生或复制增强分别用 `enhanced_native` 和 `enhanced_copy` 表达。要让角色进入预设，再修改对应的 `deck`，保持总人数与牌序。新增阶段、协议字段或死因还要扩展相应的底层规则。
 
 ### 更新图鉴和协议表
 
-1. 先构建后端 Release。[导出程序](../../tools/export_catalog.cpp)读取正式目录，生成 `src_backend/build/release/cmake/game-catalog.json`。它单独链接游戏核心，服务端运行时无需读取文件。
+1. 先构建后端 Release。[导出程序](../../tools/export_catalog.cpp)读取正式目录，生成 `src_backend/build/release/cmake/game-catalog.json`。它单独链接游戏核心，服务端运行时无需读取文件。角色、技能和预设的 `enumId` 分别取自 `RoleId`、`SkillId` 和 `TemplateId`。导出器核对每个键的反查结果和条目总数。该编号仅用于离线目录，联机协议继续使用字符串键。
 2. 在 `src_frontend/` 中运行 `node --run catalog:update`，同时刷新[公开目录](../../../docs/game-catalog.json)、[协议词典](../../BACKEND_PROTOCOL.md#catalog)和[规则表](RULES.md#全牌表)。只改中文文案时可以用 `node --run catalog:docs`，直接读取已发布的目录。两条命令都只替换文档里带 `catalog:` 标记的区域。需要手写的交互裁定放在标记之外。
 3. 构建前端 Release，分别运行两端测试。给[交互测试](../../tests/custom_template_tests.cpp)增加一次实际生效的场景，覆盖资格、可见范围和特殊结算。角色组合和预设整局测试会自动发现新条目。若复制技能有特例，也要补充复制预期。
 

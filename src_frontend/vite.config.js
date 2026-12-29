@@ -9,6 +9,18 @@ export default defineConfig(({mode}) => ({
     define: { __GAME_REQUEST_SETTINGS__: JSON.stringify(requestSettings(loadEnv(mode, process.cwd(), 'VITE_GAME_REQUEST_'))) },
     plugins: [
         catalogDevPlugin(catalogInputs, generateCatalog),
+        {
+            // Give the lazy AI imports their own module IDs. Tree shaking can then keep
+            // prompt-only exports out of the lobby even though each locale has one source.
+            name: 'split-ai-prompts',
+            apply: 'build',
+            enforce: 'pre',
+            async resolveId(source, importer) {
+                if (!importer?.endsWith('/i18n/prompts.ts') || !source.startsWith('./locales/')) return;
+                const locale = await this.resolve(source, importer, {skipSelf:true});
+                if (locale) return locale.id + '?prompts';
+            },
+        },
         svelte(),
         imagetools({
             include: /\/assets\/roles\/[^?]+\.(?:png|webp)\?w=/,

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const catalog = JSON.parse(readFileSync(new URL('../../docs/game-catalog.json', import.meta.url), 'utf8'));
+export const tablePresets = Object.keys(catalog.presets);
 
 export const button = (page, name) => page.getByRole('button', {name, exact:true});
 // Compare paint-time geometry too: a transient scrollbar can disappear before the click resolves.
-export async function sampleCourt(page, selector, action) {
+export async function sampleCourt(page, selector, action, tolerance=1) {
     await page.evaluate(selector => {
         const frames=[];
         const sample=()=>{
@@ -25,7 +26,7 @@ export async function sampleCourt(page, selector, action) {
     assert.ok(frames.length>1);
     for(const frame of frames) {
         assert.equal(frame.length,frames[0].length);
-        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=1,
+        frame.forEach((value,i)=>assert.ok(Math.abs(value-frames[0][i])<=tolerance,
             'layout moved: '+selector+' coordinate '+i+' '+frames[0][i]+' -> '+value));
     }
 }
@@ -39,7 +40,7 @@ export async function openChat(page, pin = false) {
 export async function toggleCardLock(page, role, copy = 1) {
     await button(page,role + ' 第' + copy + '张').click();
     const detail = page.getByRole('dialog',{name:role,exact:true});
-    const lock = button(detail,'锁定这张牌');
+    const lock = button(detail,'已锁定');
     const before = await lock.getAttribute('aria-pressed');
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),before === 'true' ? 'false' : 'true');
@@ -138,7 +139,7 @@ export async function createTable(context, origin, endpoint, playerOptions = {},
     try { await options.first().waitFor({state:'attached'}); }
     catch (error) { throw new Error('Room catalogue unavailable: ' + (await host.locator('main').innerText()).slice(-2500), {cause:error}); }
     const presets = await options.evaluateAll(nodes => nodes.map(n=>n.value));
-    assert.deepEqual(presets, Object.keys(catalog.presets));
+    assert.deepEqual(presets, tablePresets);
     await button(host,'关闭配置').click();
     return {host,pages,room,presets};
 }

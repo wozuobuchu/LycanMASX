@@ -8,7 +8,7 @@
 </script>
 
 <!-- Abstract silvered glass only. The landscape belongs inside the round mirror. -->
-<div class="prism-depth" class:dawn class:subtle class:covered aria-hidden="true">
+<div class={['prism-depth', { dawn, subtle, covered }]} aria-hidden="true">
     <svg viewBox="0 0 1440 920" preserveAspectRatio="none" fill="none">
         <defs>
             <linearGradient id="{id}-silver" x1="0" y1="1" x2=".86" y2=".08">
@@ -47,8 +47,8 @@
         {#each [0,1,2] as field}
             <g class="dust" style:--delay={-field * 5.7+'s'}>
                 {#each Array(22) as _,i}
-                    {@const x=(i*167+field*83)%1440}
-                    {@const y=(i*i*37+337*field+215)%939}
+                    {const x = $derived((i*167+field*83)%1440)}
+                    {const y = $derived((i*i*37+337*field+215)%939)}
                     <path d="M-1 0 0-2 1 0 0 1Z" transform="translate({x} {y}) scale({i%6===0 ? 2.4 : 0.9})"
                         fill={i%5===0?'#ffa2bb':'#cdf8ff'}/>
                 {/each}
@@ -59,7 +59,7 @@
             <path fill="#ff8fb2" d="M11 856 254 537 114 731 158 668Z"/>
         </g>
         {#each [0,1] as plane}
-            <g class="flakes" class:near={plane===1}>
+            <g class={['flakes', { near: plane===1 }]}>
                 {#each [[51,647,36],[117,732,89],[92,349,80],[42,281,28],[235,120,42],[270,790,52],[390,831,25],[1094,160,89],[1378,666,37],[1412,714,90],[1366,436,28],[1270,769,42],[1351,233,88],[1236,187,32],[419,132,72],[870,818,65],[922,48,90],[1057,661,14],[270,231,18],[302,680,22],[713,868,26],[1260,491,79],[144,548,95]] as [x,y,a], i}
                     <use href="#{id}-flake" color={(i+plane)%4<2?'#a74666':'#d0ebee'}
                         transform="translate({x+plane*25} {y+plane*43}) rotate({a+plane*55}) scale({plane?1.15:(i%3+1)*.22})"/>

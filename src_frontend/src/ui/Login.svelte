@@ -1,12 +1,16 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { t } from '../i18n/ui.ts';
     import { fade } from 'svelte/transition';
     import { bytes, isId, localId } from '../protocol/messages';
-    import { serverAddress, storedIdentity } from '../protocol/servers';
-    import { Session, reason } from './session.svelte';
+    import { serverAddress, sessionItem, storedIdentity } from '../protocol/servers';
+    import { reason } from './session-errors';
+    import type { GameSession } from '../session/game-session.svelte';
     import AvatarPicker from './AvatarPicker.svelte';
     import Icon from './Icon.svelte';
     import Logotype from './cover/Logotype.svelte';
-    let {session, back}: {session: Session; back: () => void} = $props();
+    let {session, back}: {session: GameSession; back: () => void} = $props();
     const https = location.protocol === 'https:';
     const configured = import.meta.env.VITE_GAME_WS_URL || (https ? 'wss://' + location.hostname + '/ws/game' : 'ws://127.0.0.1:28471/ws/game');
     function parts(value: string) {
@@ -16,7 +20,7 @@
             return {host:url.hostname, secure:https || url.protocol === 'wss:', port:url.port || (url.protocol === 'wss:' || https ? '443' : '80')};
         } catch { return {host:'', port:https ? '443' : '28471', secure:https}; }
     }
-    const last = sessionStorage.getItem('lycan:server') || configured;
+    const last = sessionItem('lycan:server') || configured;
     const initial = parts(last);
     let custom = $state(last !== configured);
     let host = $state(initial.host), port = $state(initial.port), secure = $state(initial.secure);
@@ -28,7 +32,7 @@
         try { return {url:serverAddress(host, port, secure), error:''}; }
         catch (e) { return {url:'', error:reason(e)}; }
     });
-    let saved = $derived.by(() => { void session.online; void session.notice; return parsed.url ? storedIdentity(parsed.url) : null; });
+    let saved = $derived.by(() => { void session.identityRevision; return parsed.url ? storedIdentity(parsed.url) : null; });
     function select(value: boolean) {
         session.reset();
         custom = value;
@@ -46,41 +50,41 @@
 <div class="login-plane" transition:fade={{duration:matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 320}}>
 <section class="login-card">
     <div class="login-title">
-        <h1 aria-label="狼人杀"><Logotype/></h1>
+        <h1 aria-label={t('gameTitle')}><Logotype/></h1>
         <span aria-hidden="true">LOGIN</span>
-        <button class="back" aria-label="返回封面" onclick={back} disabled={session.connecting}><Icon name="back"/></button>
+        <button class="action-button back" aria-label={t('backToCover')} onclick={back} disabled={session.connecting}><Icon name="back"/></button>
     </div>
     <form class="game-form" onsubmit={e => {e.preventDefault(); manual = false; if (parsed.url) void session.login(parsed.url, saved ? undefined : {display_name:name, admin:admin || undefined, bot:bot || undefined, avatar});}}>
-        <label>游戏服务器<select value={custom ? 'custom' : 'default'} onchange={e => select(e.currentTarget.value === 'custom')}>
-            <option value="default">默认服务器</option><option value="custom">自定义服务器</option></select></label>
+        <label>{t('gameServer')}<select value={custom ? 'custom' : 'default'} onchange={e => select(e.currentTarget.value === 'custom')}>
+            <option value="default">{t('defaultServer')}</option><option value="custom">{t('customServer')}</option></select></label>
         {#if custom}
-            <label>服务器地址<input bind:value={host} oninput={changed} autocomplete="off" placeholder="IP 地址或域名" /></label>
-            <div class="game-row"><label>端口<input bind:value={port} oninput={changed} inputmode="numeric" /></label>
-                <label>连接协议<select bind:value={secure} disabled={https} onchange={changed}><option value={false}>WS</option><option value={true}>WSS</option></select></label></div>
+            <label>{t('serverHost')}<input bind:value={host} oninput={changed} autocomplete="off" placeholder={t('ipOrDomain')} /></label>
+            <div class="game-row"><label>{t('port')}<input bind:value={port} oninput={changed} inputmode="numeric" /></label>
+                <label>{t('protocol')}<select bind:value={secure} disabled={https} onchange={changed}><option value={false}>WS</option><option value={true}>WSS</option></select></label></div>
         {/if}
-        <small class:invalid={!parsed.url}>{parsed.url || parsed.error}</small>
-        {#if saved}<p>已保存身份 <code>{saved.user_id}</code></p>
+        <small class={{ invalid: !parsed.url }}>{parsed.url || parsed.error}</small>
+        {#if saved}<p>{t('savedID')}<code>{saved.user_id}</code></p>
         {:else}
             <div class="nickname">
-                <label>昵称<input bind:value={name} autocomplete="nickname" placeholder="输入昵称" /></label>
-                <small class:invalid={bytes(name)>16}>{bytes(name)} / 16 字节</small>
+                <label>{t('name')}<input bind:value={name} autocomplete="nickname" placeholder={t('enterName')} /></label>
+                <small class={{ invalid: bytes(name)>16 }}><Caption value={t('label16Bytes',{bytes:bytes(name)})} sample={base('label16Bytes',{bytes:bytes(name)})}/></small>
             </div>
             <AvatarPicker bind:avatar {bot}/>
             <details class="advanced-registration">
-                <summary>高级注册选项</summary>
+                <summary>{t('advanced')}</summary>
                 <div class="registration-flags">
-                    <label class="check"><input type="checkbox" bind:checked={admin}/>注册为管理员</label>
-                    <label class="check"><input type="checkbox" bind:checked={bot}/>注册为 Bot</label>
+                    <label class="check"><input type="checkbox" bind:checked={admin}/><Caption id="admin"/></label>
+                    <label class="check"><input type="checkbox" bind:checked={bot}/><Caption id="bot"/></label>
                 </div>
             </details>
         {/if}
-        <button class="submit" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
-            {saved ? '恢复登录' : '注册并进入大厅'}</button>
+        <button class="action-button accent-button submit" aria-busy={!manual && !!session.sending.login} disabled={!parsed.url || session.connecting || (!saved && (!name || bytes(name)>16))}>
+            {saved ? t('resume') : t('joinLobby')}</button>
     </form>
-    <details class="credentials"><summary>使用已有身份凭据</summary><form class="game-form" onsubmit={e => {e.preventDefault(); restore();}}>
-        <label>用户 ID<input bind:value={userId} inputmode="numeric" /></label>
-        <label>身份令牌<input type="password" bind:value={token} autocomplete="off" /></label>
-        <button class="submit" disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>使用凭据登录</button>
+    <details class="credentials"><summary>{t('useSavedCredentials')}</summary><form class="game-form" onsubmit={e => {e.preventDefault(); restore();}}>
+        <label>{t('userID')}<input bind:value={userId} inputmode="numeric" /></label>
+        <label>{t('token')}<input type="password" bind:value={token} autocomplete="off" /></label>
+        <button class="action-button accent-button submit" disabled={!parsed.url || session.connecting || !isId(userId) || !/^[a-f0-9]{64}$/.test(token)} aria-busy={manual && !!session.sending.login}>{t('signIn')}</button>
     </form></details>
 </section>
 </div>
@@ -102,16 +106,14 @@
     .login-title {display:flex; align-items:center; gap:14px;}
     h1 {width:104px;}
     h1 :global(use) {fill:var(--ink);}
-    .login-title span {font:12px Georgia,serif; letter-spacing:.22em;}
+    .login-title span {font:12px var(--serif); letter-spacing:.22em;}
     .back {
         display:grid; place-items:center; width:44px; height:44px; margin-left:auto; padding:0;
-        border:1px solid var(--control-line); background:var(--control); color:var(--ink);
     }
     @supports (corner-shape:bevel) {
         .back {corner-shape:bevel; border-radius:9px 0;}
     }
     .back :global(svg) {width:24px; height:24px;}
-    .back:enabled:is(:hover,:focus-visible) {background:var(--raised); border-color:var(--accent);}
     .game-form {gap:10px; margin-top:16px;}
     .game-form label {gap:5px; font-weight:500;}
     .game-form :is(select,input:not([type=checkbox])) {font-size:16px; padding-inline:12px;}
@@ -120,12 +122,7 @@
     .game-form small.invalid {color:var(--red);}
     .nickname {position:relative;}
     .nickname small {position:absolute; right:0; top:2px; margin:0;}
-    .submit {
-        min-height:48px; border:1px solid var(--hairline); color:var(--on-silver); font-size:16px; letter-spacing:.14em;
-        background:var(--silver);
-    }
-    .submit:disabled {color:var(--muted); background:var(--control); border-color:var(--control-line);}
-    .submit:enabled:hover {background:var(--raised); color:var(--ink);}
+    .submit {min-height:48px; font-size:16px; letter-spacing:.14em;}
     summary {
         display:flex; align-items:center; gap:10px; cursor:pointer; min-height:44px;
         color:var(--ink); font-size:14px; list-style:none;

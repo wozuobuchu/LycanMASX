@@ -1,0 +1,39 @@
+.catalog-detail {
+    --sheet-width: 640px;
+    width: min(var(--sheet-width), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px);
+    margin: auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--sheet);
+    border: 1px solid var(--control-line); border-radius: var(--panel-radius); box-shadow:var(--shadow);
+}
+.catalog-detail.role-detail { --sheet-width: 800px; }
+.catalog-detail.help-detail { --sheet-width: 520px; }
+.catalog-detail[open] { display: flex; flex-direction: column; }
+html:has(.catalog-detail:modal) { overflow: hidden; }
+html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable; }
+.catalog-detail::backdrop { background:var(--scrim); }
+.catalog-detail .detail-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px 9px clamp(16px, 4vw, 28px); border-bottom: 1px solid var(--line); }
+.catalog-detail .detail-head h2 {
+    flex:1; min-width:0; font-size:clamp(20px,6vw,30px); line-height:1.3; letter-spacing:normal;
+    container-type:inline-size;
+}
+@container (width < 405px) {
+    .catalog-detail .detail-head .caption-frame { --caption-height:2lh; }
+}
+.catalog-detail .detail-body { --detail-padding: clamp(16px, 4vw, 28px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--detail-padding); }
+.catalog-detail .detail-body:focus-visible { outline-offset: -3px; }
+.catalog-detail .detail-body:has(> .info-cells) { container-type:inline-size; }
+.catalog-detail .detail-body .info-cells {
+    width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.catalog-detail .detail-body .info-cells li {
+    display:grid; align-items:center; border:0;
+    /* The list clips the outer edges, leaving a single divider between adjacent cells. */
+    box-shadow:-1px 0 var(--hairline),0 -1px var(--hairline);
+}
+.catalog-detail .info-cells .caption-frame > bdi { align-content:center; }
+@container (width < 520px) {
+    .catalog-detail .info-cells li:last-child:nth-child(5) { grid-column:1/-1; }
+}
+@container (width >= 520px) {
+    .catalog-detail .detail-body .info-cells { grid-template-columns:1fr 1fr 1.35fr 1fr 2fr; }
+    .catalog-detail .detail-body .info-cells:has(> :nth-child(6)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}

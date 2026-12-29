@@ -54,7 +54,7 @@
     display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:4px;
     color:var(--muted); font-size:13px;
 }
-.chat-history .byline strong {color:var(--ink);}
+.chat-history .byline strong {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);}
 .chat-history .byline span {white-space:nowrap;}
 .chat-history .message-body p {
     display:table; white-space:pre-wrap; padding:8px 14px 8px 11px;
@@ -87,14 +87,13 @@
 .chat-tabs {
     align-items:center; min-width:0; max-width:330px;
     overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scroll-padding:2px;
-    scrollbar-color:var(--control-line) transparent;
 }
 .chat-tabs .tab-title {overflow:hidden; text-overflow:ellipsis;}
 .chat-unread {flex:none; padding:1px 3px; background:var(--pink); color:var(--on-canvas); font-size:11px;}
 .chat-column .chat-tabs button {
     flex:0 0 min(110px,50%); min-width:0; padding:8px 4px; gap:3px; font-size:13px;
 }
-.composer .send {justify-self:end; min-width:104px; clip-path:var(--cut);}
+.composer .send {justify-self:end; width:104px; clip-path:var(--cut);}
 .composer .send:focus-visible {outline-offset:-5px;}
 
 @container table (max-width:460px) {
@@ -104,7 +103,7 @@
     .chat-crest small {display:none;}
     .chat-history {padding:6px 2px;}
     .chat-history .chat-avatar {width:32px; height:32px;}
-    .composer .send {min-width:64px;}
+    .composer .send {width:64px;}
 }
 @media(max-height:520px) {
     .live-table .chat-column[open]:not(:modal) {height:90dvh;}

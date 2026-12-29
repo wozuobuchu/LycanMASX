@@ -1,6 +1,6 @@
 import { canInterruptSpeech } from '../protocol/actions.ts';
 import { compareSeq, isId, object, type Pair } from '../protocol/messages.ts';
-import type { HistoryEntry } from '../storage/recordings.ts';
+import type { HistoryEntry } from '../protocol/history.ts';
 import { LISTEN_COOLDOWN_MS } from './budget.ts';
 
 // The window budget resets at each handoff. These fields belong to the whole listening stretch.
@@ -56,6 +56,9 @@ export function observeListening(pair: Pair, rows: HistoryEntry[], previous?: Li
 
 /** Zero means dispatch now. With no evidence there is no timer to arm. */
 export function listeningDelay(state: Listening, now: number) {
-    if (!state.pending) return;
-    return state.lastSent === undefined ? 0 : Math.max(0,state.lastSent+LISTEN_COOLDOWN_MS-now);
+    if (state.pending) return messageDelay(state.lastSent,now);
+}
+
+export function messageDelay(sentAt:number | undefined, now:number) {
+    return sentAt === undefined ? 0 : Math.max(0,sentAt + LISTEN_COOLDOWN_MS - now);
 }

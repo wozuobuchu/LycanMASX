@@ -138,6 +138,9 @@ flowchart TD
 | `ctest --preset release -R random_match` | 随机牌组、合法行动、重连及离场。参见[固定种子对照](src/GAME_LOGIC/ENGINE.md#对照固定种子对局) |
 | `ctest --preset release -R "game_(network\|session)"` | 会话、握手、连接恢复、背压和停机 |
 | `ctest --preset release -R olroom` | 房间生命周期和并发投递 |
+| `ctest --preset release -R websocket_guarded_clock` | 核对发言交棒、结算和重新发牌后，迟到的测试时钟请求不能推进新窗口 |
+
+[网络夹具](tests/game_network_fixture.cpp)的 `advance` 控制命令需要传入观察到的 `room_id`、`game_id`、`window_id` 和推进量 `ms`。房间 worker 处理只读查询后核对当前对局和窗口，过期时返回 `applied: false`。测试时钟按夹具进程共享，并行推进的不同牌桌应各用一个实例。
 
 网络测试由 `game_network_fixture` 子进程运行服务端，需允许回环 TCP 和进程信号。普通退出验证进程状态及 TCP 断开。CTest 的超时场景用 2 秒期限，验证生产默认的 30 秒期限可从仓库根目录手动运行下列两种命令之一，两个子场景共约一分钟。
 

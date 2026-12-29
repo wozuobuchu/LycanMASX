@@ -1,10 +1,11 @@
+import { t } from '../i18n/ui.ts';
 import { isId, object, type Credentials } from '../protocol/messages';
 
 export const identityMarks = [
-    {id:'villager', label:'平民', short:'民'},
-    {id:'divine', label:'神职', short:'神'},
-    {id:'wolf', label:'狼人', short:'狼'},
-    {id:'unsure', label:'存疑', short:'？'},
+    {id:'villager', get label() { return t('villagerMark'); }, get short() { return t('villagerShort'); }},
+    {id:'divine', get label() { return t('powerMark'); }, get short() { return t('powerShort'); }},
+    {id:'wolf', get label() { return t('wolves'); }, get short() { return t('wolfShort'); }},
+    {id:'unsure', get label() { return t('unsure'); }, short:'？'},
 ] as const;
 export type IdentityMark = typeof identityMarks[number];
 

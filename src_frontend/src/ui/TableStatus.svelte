@@ -1,32 +1,36 @@
 <script lang="ts">
+    import { defaultText as base } from '../i18n/index.ts';
+    import Caption from './components/Caption.svelte';
+    import { localized, t } from '../i18n/ui.ts';
     import ValleyScene from './scenes/ValleyScene.svelte';
     import ArchiveScene from './scenes/ArchiveScene.svelte';
     import type { Pair } from '../protocol/messages';
-    import type { Session } from './session.svelte';
-    import { phaseNames, nightNames, seatName, seatList } from './game-labels';
+    import type { GameSession } from '../session/game-session.svelte';
+    import { phaseNamesKeys, nightNamesKeys, referenceSeat, seatName, seatList, voteTitle } from './game-labels';
     import CelestialMirror from './table/CelestialMirror.svelte';
     import RoleCardArt from './RoleCardArt.svelte';
-    import { roles, type RoleId } from '../data/catalog';
+    import { roles, type RoleId } from './catalog.ts';
     import EventStage from './table/EventStage.svelte';
     import PhaseGlass from './table/PhaseGlass.svelte';
     import GameGlyph from './GameGlyph.svelte';
     import { periodOf } from './judge-events';
     import type { Announcement } from './judge-playback';
     import type { DeckLock } from './deck-lock.svelte';
-    let {compact,pair,session,seconds,announcement,lock}:{compact:boolean;lock?:DeckLock;pair:Pair;session:Session;seconds:number|null;announcement:Announcement|null}=$props();
+    let {compact,pair,session,seconds,announcement,lock}:{compact:boolean;lock?:DeckLock;pair:Pair;session:GameSession;seconds:number|null;announcement:Announcement|null}=$props();
     const mirrorId=$props.id();
     const room=$derived(pair.room), board=$derived(room.current_game);
     const night=$derived(board && periodOf(board)?.startsWith('night/'));
     const result = $derived(!board && room.last_result?.outcome);
     const cards = $derived(result && result.cards ? result.cards.filter(c=>Object.hasOwn(roles,c.role)) : []);
     const speaker = $derived(board?.participants.find(p=>p.seat===board?.speaker));
-    const voted = $derived(board?.vote?.candidates ?? []);
-    const verdict = $derived(result && result.reason==='round_limit_draw' ? '平局'
-        : result && result.reason==='victory' && room.last_result?.participants.some(p=>p.user_id===pair.self.user_id)
-            ? (result.winning_players?.includes(pair.self.user_id) ? '胜利' : '落败') : '终局回顾');
+    const vote = $derived(board?.vote);
+    const participated = $derived(result && result.reason==='victory' && room.last_result?.participants.some(p=>p.user_id===pair.self.user_id));
+    const verdict = $derived(result && result.reason==='round_limit_draw' ? t('draw')
+        : result && participated
+            ? (result.winning_players?.includes(pair.self.user_id) ? t('won') : t('lost')) : t('recap'));
     const scene=$derived(result ? 'result' : !board ? 'waiting' : night ? 'night' : 'day');
-    const ready=$derived(room.members.filter(m=>m.seat!==null && m.ready && m.online).length);
-    const lights=$derived(Array.from({length:room.player_count},(_,seat)=>room.members.some(m=>m.seat===seat && m.ready && m.online)));
+    const readySeats=$derived(new Set(room.members.filter(m=>m.seat!==null && m.ready && m.online).map(m=>m.seat)));
+    const lights=$derived(Array.from({length:room.player_count},(_,seat)=>readySeats.has(seat)));
     let windowId=$state<string>();
     let duration=$state(0);
     $effect(()=>{
@@ -36,17 +40,18 @@
         } else if (seconds!==null && seconds>duration) duration=seconds;
     });
     const missing=$derived(room.start_requirements);
-    const controls=[['spectate','退座观战'],['ready','准备'],['unready','取消准备'],['start','开始发牌']] as const;
+    const controls=[['spectate','toAudience'],['ready','readyAction'],['unready','cancelReady'],['start','deal']] as const;
     const available=$derived(controls.filter(([act])=>pair.self.actions.some(a=>a.action===act)));
-    const conditions={empty_seats:'空座',offline_seats:'离线',unready_seats:'待准备'} as const;
+    const conditions=localized({empty_seats:'empty', offline_seats:'offline', unready_seats:'unreadySeats'});
 </script>
-<section class="phase-panel" class:live-phase={!!board} class:night data-scene={scene} data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
+<section class={['phase-panel', { 'live-phase': !!board, night }]} data-scene={scene}
+    data-phase={board?.phase} data-window={board?.window_id} data-step={board?.night_step}>
     <div class="landscape" style:--mirror-clip={`url(#${mirrorId}-clip)`} data-cue={announcement?.motion}>
         <div class="lens">
             {#if scene==='waiting' || scene==='result'}<ArchiveScene view="table"/>{:else}<div class="valley-frame"><ValleyScene night={!!night}/></div>{/if}
             <PhaseGlass/>
         </div>
-        <CelestialMirror id={mirrorId} {compact} candidates={voted} ready={lights} {duration} {seconds} night={!!night}/>
+        <CelestialMirror id={mirrorId} {compact} candidates={vote?.candidates ?? []} ready={lights} {duration} {seconds} night={!!night}/>
         {#if cards.length && announcement?.motion!=='reveal'}
             <div class="final-fan" aria-hidden="true">
                 {#each cards as card,i}
@@ -57,44 +62,48 @@
             </div>
         {/if}
         <EventStage {speaker} item={announcement}/>
-        <div class="phase-copy"><small>{result ? '对局结算' : !board ? '准备阶段' : night ? '第 '+board.night+' 夜' : '第 '+board.day+' 天'}</small>
-        <h2>{result ? verdict : !board ? '等待开局' : phaseNames[board.phase] ?? board.phase}</h2>
-        {#if result}<span>等待下一局</span>{/if}
-        {#if board?.night_step}<span>{nightNames[board.night_step] ?? board.night_step}</span>{/if}
-            {#if seconds!==null}<time class:urgent={seconds <= 15}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>{/if}
+        <div class="phase-copy"><small>{#if !board}<Caption id={result ? 'results':'setup'}/>{:else}<Caption value={night ? t('nightNumber',{night:board.night}) : t('dayNumber',{day:board.day})} sample={base('dayNumber',{day:night ? board.night : board.day})}/>{/if}</small>
+        <h2>{#if result}<Caption value={verdict} sample={base(participated || result.reason==='round_limit_draw' ? 'won' : 'recap')}/>{:else if !board}<Caption id="waiting"/>{:else if Object.hasOwn(phaseNamesKeys,board.phase)}<Caption id={phaseNamesKeys[board.phase as keyof typeof phaseNamesKeys]}/>{:else}{board.phase}{/if}</h2>
+        {#if result}<span><Caption id="nextGame"/></span>{/if}
+        {#if board?.night_step}<span>{#if Object.hasOwn(nightNamesKeys,board.night_step)}<Caption widest id={nightNamesKeys[board.night_step as keyof typeof nightNamesKeys]}/>{:else}{board.night_step}{/if}</span>{/if}
+            {#if seconds!==null}
+                <time class={{ urgent: seconds <= 15 }}><GameGlyph name="clock" size={15}/>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
+            {/if}
         </div>
     </div>
     <div class="phase-strip">{#if board}
-        <span>警徽　{board.badge_discarded ? '已销毁' : seatName(board.sheriff)}</span>
-        {#if typeof board.bear_roared === 'boolean'}<span>最近黎明　{board.bear_roared ? '听到了熊的咆哮' : '未听到熊的咆哮'}</span>{/if}
-        {#if board.speech}<span>发言　{seatName(board.speech.current)}　下一席 {seatName(board.speech.next)}</span>{/if}
+        <span><Caption value={t('badge',{holder:board.badge_discarded ? t('destroyed') : seatName(board.sheriff)})} sample={base('badge',{holder:board.badge_discarded ? base('destroyed') : referenceSeat(board.sheriff)})}/></span>
+        {#if typeof board.bear_roared === 'boolean'}<span><Caption sample={base('lastDawn',{roar:base('noRoar')})} value={t('lastDawn',{roar:board.bear_roared ? t('bearRoared') : t('noRoar')})}/></span>{/if}
+        {#if board.speech}<span><Caption sample={base('nowNext',{current:referenceSeat(board.speech.current),next:referenceSeat(board.speech.next)})} value={t('nowNext',{current:seatName(board.speech.current), next:seatName(board.speech.next)})}/></span>{/if}
     {:else}
-        <span class="ready-count">已准备 <b>{ready} / {room.player_count}</b></span>
-        <button class="check-start" popovertarget="requirements">开局条件 <span aria-hidden="true">{missing?.satisfied ? '✓' : '⌃'}</span></button>
-        <div id="requirements" popover="auto" aria-label="开局条件">
-            <strong>开局条件</strong>
-            {#if !missing}<p>正在同步房间信息</p>
-            {:else if missing.satisfied}<p>全员已就绪，等待房主发牌</p>
+        <span class="ready-count"><Caption id="playerReady"/> <b>{readySeats.size} / {room.player_count}</b></span>
+        <button class="check-start" popovertarget="requirements"><Caption id="requirements"/><span aria-hidden="true">{missing?.satisfied ? '✓' : '⌃'}</span></button>
+        <div id="requirements" popover="auto" aria-label={t('requirements')}>
+            <strong><Caption id="requirements"/></strong>
+            {#if !missing}<p>{t('syncingRoom')}</p>
+            {:else if missing.satisfied}<p>{t('readyWaitingForHost')}</p>
             {:else}
                 {#each Object.entries(conditions) as [key,label]}
-                    {@const seats=missing[key as keyof typeof conditions]}
+                    {const seats = $derived(missing[key as keyof typeof conditions])}
                     {#if seats.length}<p><b>{label}</b>{#each seats as seat}<span>{seatName(seat)}</span>{/each}</p>{/if}
                 {/each}
             {/if}
         </div>
     {/if}</div>
     {#if board?.vote || board?.speech || board?.candidates?.length}<div class="phase-details">
-        {#if board.speech}顺序　{seatList(board.speech.order)}{/if}
-        {#if board.vote}<span>{board.vote.kind==='sheriff' ? '警长' : '放逐'}{board.vote.round ? '重投' : '投票'}　{seatList(board.vote.candidates)}</span>
-        {:else if board.candidates?.length}<span>候选　{seatList(board.candidates)}</span>{/if}</div>{/if}
+        {#if board.speech}<Caption wrap value={t('order', {order:seatList(board.speech.order)})} sample={base('order',{order:seatList(board.speech.order,base)})}/>{/if}
+        {#if vote}
+            <span><Caption wrap value={voteTitle(vote.kind,vote.round)+'　'+seatList(vote.candidates)}
+                sample={voteTitle(vote.kind,vote.round,base)+'　'+seatList(vote.candidates,base)}/></span>
+        {:else if board.candidates?.length}<span><Caption wrap value={t('options', {seats:seatList(board.candidates)})} sample={base('options',{seats:seatList(board.candidates,base)})}/></span>{/if}</div>{/if}
     {#if !board}
         <div class="room-controls">
             {#each available as [act,label]}
-                <button data-op={act} class:accent-button={act==='start' || act==='ready'} aria-busy={!!session.sending[act]}
+                <button data-op={act} class={{ 'accent-button': act==='start' || act==='ready' }} aria-busy={!!session.sending[act]}
                     onclick={()=>session.command(act, act==='start' && lock?.card
-                        ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}>{label}</button>
+                        ? {locked_role:lock.card.role,observed_version:lock.card.observedVersion} : {})}><Caption id={label}/></button>
             {:else}
-                <small>{pair.self.actions.some(a=>a.action==='sit') ? '选择空座入席' : '观战中'}</small>
+                <small><Caption id={pair.self.actions.some(a=>a.action==='sit') ? 'chooseASeat' : 'watchingNow'}/></small>
             {/each}
         </div>
     {/if}

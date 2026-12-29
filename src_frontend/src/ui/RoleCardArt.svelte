@@ -55,7 +55,8 @@
 </script>
 
 <!-- Paint the enlarged transparent portrait with its backing to avoid diagonal seams on reopen. -->
-<span class="role-art" class:stage-art={stage} class:missing={!preview || (failed === preview && loaded !== portrait)} aria-hidden="true" style:--detail-portrait={detail && detailPortrait ? `url("${detailPortrait}")` : undefined}>
+<span class={['role-art', { 'stage-art': stage, missing: !preview || (failed === preview && loaded !== portrait) }]}
+    aria-hidden="true" style:--detail-portrait={detail && detailPortrait ? `url("${detailPortrait}")` : undefined}>
     {#if preview && failed !== preview && !detail}<img src={bustUrl ?? preview} onerror={() => { if (bustUrl) lowRes = file; else failed = preview; }} alt="" decoding="async" width="64" height="96" />{/if}
     {#if detail}
         <span class="seal">

@@ -1,4 +1,6 @@
 <script lang="ts">
+    import Caption from './components/Caption.svelte';
+    import { t } from '../i18n/ui.ts';
     import { flushSync } from 'svelte';
     import { avatarsById, modelAvatars, publicAvatars, type AvatarSymbol } from '../data/avatars';
     import { avatarHref } from '../data/game-art';
@@ -36,32 +38,31 @@
 
 {#snippet option(portrait: {id: number; key: AvatarSymbol; name: string})}
     <button type="button" class="option" aria-pressed={avatar === portrait.id} onclick={() => choose(portrait.id)}>
-        {@render thumbnail(portrait.key)}{portrait.name}
+        {@render thumbnail(portrait.key)}<Caption fixed value={portrait.name}/>
     </button>
 {/snippet}
 
 <button type="button" class="avatar-trigger" aria-haspopup="dialog" onclick={openPicker}>
     {@render thumbnail(selected?.key)}
-    <span class="current"><span>头像</span><strong>{selected?.name ?? '自动'}</strong></span>
-    <span class="change">选择头像 <Icon name="forward"/></span>
+    <span class="current"><span><Caption fixed id="avatar"/></span><strong><Caption fixed value={selected?.name ?? t('auto')}/></strong></span>
+    <span class="change"><Caption fixed id="chooseAvatar"/><Icon name="forward"/></span>
 </button>
 
 {#if showing}
     <dialog class="avatar-dialog" closedby="any" aria-labelledby={titleId} bind:this={dialog}
         onclose={event => { if (!event.currentTarget.open) showing = false; }}>
-        <header><h2 id={titleId}>选择头像</h2>
-            <button type="button" class="close" aria-label="关闭头像选择" onclick={() => dialog?.close()}><Icon name="close"/></button>
+        <header><h2 id={titleId}><Caption fixed id="chooseAvatar"/></h2>
+            <button type="button" class="close" aria-label={t('closeAvatarPicker')} onclick={() => dialog?.close()}><Icon name="close"/></button>
         </header>
         <div class="catalog">
             <div class="options">
                 <button type="button" class="option auto-option" aria-pressed={avatar === undefined} onclick={() => choose(undefined)}>
-                    {@render thumbnail(undefined)}自动
-                </button>
+                    {@render thumbnail(undefined)}<Caption fixed id="auto"/></button>
                 {#each publicAvatars as portrait (portrait.id)}{@render option(portrait)}{/each}
             </div>
             {#if bot}
-                <section class="model-gallery" aria-label="AI 预留头像">
-                    <h3>AI 预留头像</h3>
+                <section class="model-gallery" aria-label={t('aiAvatars')}>
+                    <h3>{t('aiAvatars')}</h3>
                     <div class="options">
                         {#each modelAvatars as portrait (portrait.id)}{@render option(portrait)}{/each}
                     </div>
@@ -84,10 +85,13 @@
     .option > svg {width:54px; height:54px; flex:none;}
     .option:not(.auto-option) > svg {filter:drop-shadow(0 2px 1px #173c4a4d);}
     .automatic {color:var(--accent);}
-    .current {display:flex; flex-wrap:wrap; gap:6px; font-size:14px;}
+    .current {display:grid; flex:1; min-width:0; grid-template-columns:3.25em minmax(0,1fr); gap:6px; font-size:14px;}
+    @media(max-width:400px) {
+        .current {grid-template-columns:minmax(0,1fr); gap:0; line-height:1.35;}
+    }
     .current strong {font-weight:500;}
     .current > span, .change {font-size:14px; color:var(--muted);}
-    .change { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+    .change { display:inline-flex; width:8.5em; align-items:center; gap:4px; }
     .change :global(svg) { width: 16px; }
     .avatar-dialog {
         width: min(608px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0;
@@ -97,7 +101,7 @@
     .avatar-dialog[open] { display: flex; flex-direction: column; }
     .avatar-dialog::backdrop { background: var(--scrim); }
     header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
-    h2 { font-size: 26px; }
+    h2 { flex:1; min-width:0; font-size:26px; line-height:1.3; }
     .catalog { overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
     .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 8px; }
     .model-gallery { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }

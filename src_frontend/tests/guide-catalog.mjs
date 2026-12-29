@@ -39,13 +39,13 @@ export async function checkGuide(page) {
         };
     }));
     assert.equal(renderedRoles.length, expectedRoles.size);
-    assert.deepEqual(new Set(renderedRoles.map(role => role.key)), new Set(expectedRoles.keys()));
+    assert.deepEqual(renderedRoles.map(role => role.key), [...expectedRoles.keys()]);
     const guideUrl = page.url();
     for (const role of renderedRoles) {
         const expected = expectedRoles.get(role.key);
         assert.equal(role.name, expected.name);
         assert.equal(role.faction, expected.faction + '阵营');
-        assert.ok(role.ability.trim().length > 0);
+        assert.equal(role.ability, roles[role.key].brief);
         assert.doesNotMatch(role.text, /席|座号|配牌|×/);
         assert.ok(Math.abs(role.ratio - 2 / 3) < 0.001, role.name);
         assert.match(role.background, /\/card-background-[\w-]+\.svg/);
@@ -70,7 +70,7 @@ export async function checkGuide(page) {
         await detail.waitFor();
         assert.ok(await detail.evaluate(el => el.matches(':modal')));
         assert.equal(page.url(), guideUrl);
-        assert.equal(await detail.locator('.ability').innerText(), role.ability);
+        assert.equal(await detail.locator('.ability').innerText(), roles[role.key].summary);
         assert.equal(await detail.locator('.reference-play').innerText(), roles[role.key].play);
         assert.equal(await detail.getByTitle('初始阵营').innerText(), role.faction);
         const glyph = detail.locator('.stage .role-emblem use');
@@ -102,7 +102,7 @@ export async function checkGuide(page) {
     await page.getByRole('link', { name: '模板图鉴' }).click();
     const entries = page.getByRole('list', { name: '模板图鉴' }).getByRole('listitem');
     await entries.first().waitFor();
-    assert.equal(await entries.count(), expectedTemplates.size);
+    assert.deepEqual(await entries.evaluateAll(items => items.map(el => el.dataset.template)), [...expectedTemplates.keys()]);
     const seen = new Set();
     for (const entry of await entries.all()) {
         const button = entry.getByRole('button');

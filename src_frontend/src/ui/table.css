@@ -5,7 +5,7 @@
 }
 .live-table :is(.icon-button,.member-more) { width:44px; height:44px; padding:0; flex:none; }
 .table-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
-.table-heading h1 { font-size:clamp(24px,2.35vw,34px); margin-bottom:7px; font-weight:800; padding-left:14px; color:var(--on-canvas); text-shadow:var(--canvas-shadow); border-left:4px solid currentColor; }
+.table-heading h1 { font-size:clamp(24px,2.35vw,34px); margin-bottom:7px; font-weight:800; padding-left:14px; color:var(--title-ink); border-left:4px solid currentColor; }
 .heading-tools,.drawer-tools,.room-controls,.turn-controls,.chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .table-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
 .table-center { position:relative; display:flex; flex-direction:column; gap:12px; min-width:0; }
@@ -39,7 +39,6 @@
 .valley-frame {position:absolute; inset:0; z-index:-2; pointer-events:none;}
 .landscape::after { content:''; position:absolute; inset:0; z-index:-1; }
 .phase-strip { color:var(--ink); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px; font-size:13px; padding:7px 12px; }
-.phase-copy time { display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
 
 .phase-details,.room-controls:not(:empty) { color:var(--ink); padding:8px 12px; font-size:13px; overflow-wrap:anywhere; }
 .phase-details span { display:block; }
@@ -63,6 +62,8 @@
 .seat-head,.seat-body,.status,.face { display:flex; align-items:center; gap:6px; }
 .seat-head { justify-content:space-between; min-height:32px; }
 .seat-head>b { font:700 13px var(--latin); color:var(--accent); }
+.watcher .seat-head>b, .watcher .seat-person, .watcher .status .caption-frame {flex:1; min-width:0;}
+.watcher .seat-head>b {font:700 13px/1.6 var(--title-font);}
 .seat-head:has(.seat-mark) { gap:3px; }
 .seat-mark { display:inline-flex; margin-inline-end:auto; }
 .seat-head .member-more { height:32px; min-height:44px; width:44px; margin:0; background:transparent; border:0; z-index:1; }
@@ -78,22 +79,45 @@
 .seat-hit span {  padding:1px 5px; font-weight:650; color:var(--accent); background:var(--item-selected); font-size:11px; }
 .seat-hit:not(.sit) span { display:grid; place-content:center; width:19px; height:19px; padding:0; border:1.5px solid var(--control-line); background:var(--field); }
 .seat.selected .seat-hit span { color:white; background:var(--accent); }
-.table-menu { margin:2px 0; padding:4px; border:1px solid var(--rim); background:var(--sheet); box-shadow:var(--shadow); inset:auto; position-area:block-end span-inline-start; position-try-fallbacks:flip-block,flip-inline; }
-.table-menu:popover-open { display:grid; }
-.live-table .table-menu button { border:0; justify-content:start; }
-.mark-menu { width:230px; max-width:calc(100vw - 12px); padding:10px; position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline; }
-.mark-heading,.menu-actions { display:flex; align-items:center; justify-content:space-between; }
-.mark-heading { margin:0 2px 8px; }
-.mark-heading strong { font:700 16px var(--title-font); }
+/* On short viewports neither side of the trigger may fit the entire menu. */
+@position-try --table-menu-center {
+    position-area:span-all; align-self:center; justify-self:center;
+}
+.table-menu {
+    width:152px; max-width:calc(100vw - 12px); margin:2px 0; padding:0;
+    border:1px solid var(--rim); background:var(--sheet); box-shadow:var(--shadow);
+    inset:auto; position-area:block-end span-inline-start;
+    position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline,--table-menu-center;
+}
+.table-menu:popover-open {display:grid; grid-template-columns:minmax(0,1fr);}
+.table-menu button:focus-visible {outline-offset:-3px;}
+.table-menu .menu-actions {display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);}
+/* Share the flush text rows without changing the identity stamp grid. */
+:is(.table-menu, .menu-actions) > button {
+    position:relative; min-width:0; padding:6px 14px; text-align:start; border:0; background:transparent;
+    &:enabled:is(:hover,:focus-visible) {background:var(--item-selected);}
+    &:enabled:active {background:var(--raised);}
+    &[aria-busy=true]::before {position:absolute; right:10px; margin:0;}
+}
+.table-menu > button + button {border-top:1px solid var(--line);}
+.table-menu .menu-actions > button + button {border-left:1px solid var(--line);}
+.table-menu .menu-actions button[popovertarget]:enabled {color:var(--pink);}
+/* Leave each of the four stamps a full label column in every language. */
+.mark-menu {width:284px; position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline,--table-menu-center;}
+.mark-heading {
+    display:flex; align-items:center; justify-content:space-between;
+    margin:10px 12px 8px; border-left:3px solid var(--accent); padding-left:8px;
+}
+.mark-menu .stamp {width:100%; line-height:1.4;}
+.mark-heading strong {flex:1; font:700 16px var(--title-font);}
 .mark-heading small { color:var(--muted); font-size:11px; }
-.mark-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+.mark-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:0 10px 8px; }
 .live-table .mark-options button { justify-content:center; padding:6px 2px; border:1px solid var(--hairline); background:var(--control); }
 .live-table .mark-options button:is(:hover,[aria-pressed="true"]) { border-color:var(--accent); background:var(--raised); }
 .live-table .mark-options button[aria-pressed="true"] { box-shadow:inset 0 0 0 1px var(--accent); }
-.mark-menu .menu-actions { border-top:1px solid var(--rim); margin-top:8px; padding-top:3px; }
-.live-table .mark-menu .menu-actions button { min-height:44px; padding:3px 5px; font-size:12px; }
-@media(max-width:480px) {
-    .mark-menu { position-area:block-end span-all; justify-self:center; position-try-fallbacks:flip-block; }
+.mark-menu .menu-actions {border-top:1px solid var(--line);}
+@media(max-width:580px) {
+    .mark-menu { position-area:block-end span-all; justify-self:center; position-try-fallbacks:flip-block,--table-menu-center; }
 }
 .turn-slot { order:1; }
 .turn-controls { gap:8px; }
@@ -119,11 +143,10 @@
 
 dialog::backdrop { background:var(--scrim); }
 @container table (width < 900px) {
-    .table-heading { flex-wrap:wrap; }
+    .table-heading { --table-compact:1; flex-wrap:wrap; }
     .drawer-tools { flex:1 0 100%; }
     .drawer-tools button {position:relative;}
     .drawer-tools b {position:absolute;right:-2px;top:-4px;padding:0 3px;background:var(--pink);color:var(--on-canvas);font-size:10px;}
-    .table-columns { grid-template-columns:minmax(0,1fr); }
     .side-sheet:modal { position:fixed; margin:auto auto 8px; padding:0; width:min(96vw,500px); max-height:85dvh; overflow:auto; }
     .side-sheet .dismiss { position:absolute; right:6px; top:4px; z-index:1; }
     .player-dock { order:3; }
@@ -132,8 +155,7 @@ dialog::backdrop { background:var(--scrim); }
     .table-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; margin-bottom:8px; }
     .table-heading>div:first-child { grid-column:1 / -1; }
     .heading-tools { grid-area:2 / 2; }
-    .drawer-tools { grid-area:2 / 1; min-height:44px; }
-    .drawer-tools {flex-wrap:nowrap;gap:3px;}
+    .drawer-tools {grid-area:2 / 1; min-height:44px; flex-wrap:nowrap; gap:3px;}
     .live-table .drawer-tools button {color:var(--on-silver); background:var(--tab-glass);white-space:nowrap;gap:3px;padding:4px;font-size:12px;}
     .heading-tools {gap:4px;}
     .watchers { grid-template-columns:repeat(2,minmax(0,1fr)); padding:4px; gap:4px; }

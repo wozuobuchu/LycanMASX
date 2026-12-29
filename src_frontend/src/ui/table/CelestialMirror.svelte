@@ -47,7 +47,7 @@
     {/if}
     <path d={outline} stroke="#24445c" stroke-width="4" opacity=".44"/>
     {#if seconds!==null}
-        <path class="count-arc" d={outline} stroke-width="2.5" class:urgent={seconds<=15}
+        <path class={['count-arc', { urgent: seconds<=15 }]} d={outline} stroke-width="2.5"
             pathLength="1" stroke-dasharray="1" stroke-dashoffset={1-progress}/>
     {:else}
         {#each ready as lit,i}

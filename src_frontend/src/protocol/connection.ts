@@ -43,6 +43,8 @@ export class Connection {
                         chatBytes: Math.min(2048, Number(m.max_chat_bytes))};
                     resolve(m);
                 } else if (typeof m.ok === 'boolean' && isId(m.request_id)) {
+                    // Both live and retired requests must see the same error code, including malformed rejections.
+                    if (!m.ok && (typeof m.error !== 'string' || !m.error.trim())) m.error = 'invalid_reply';
                     const pending = this.pending.get(m.request_id);
                     if (pending && (m.op === undefined || m.op === pending.op)) pending.finish(m as Reply);
                     if (m.op === undefined || m.op === 'game_request') {

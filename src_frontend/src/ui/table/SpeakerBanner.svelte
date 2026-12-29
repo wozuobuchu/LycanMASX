@@ -1,4 +1,5 @@
 <script lang="ts">
+    import SeatNumber from './SeatNumber.svelte';
     import type { Participant } from '../../protocol/messages';
     import { playerAvatarHref } from '../../data/game-art';
 
@@ -9,8 +10,8 @@
 <div class="orator" data-speaker={speaker.seat} aria-hidden="true">
     <svg class="portrait" viewBox="0 0 64 64"><use href={playerAvatarHref(speaker.user_id,speaker.avatar)}/></svg>
     <div class="signature">
-        <b>{String(speaker.seat).padStart(2,'0')}<span>席</span></b>
-        <strong class:long={speaker.display_name.length > 4}>{speaker.display_name}</strong>
+        <b><SeatNumber seat={speaker.seat} speaker/></b>
+        <strong title={speaker.display_name}>{speaker.display_name}</strong>
         <span class="signal">
             {#each levels as level, index}
                 <i style:height={level+'%'} style:animation-delay={index * -.17+'s'}></i>
@@ -49,15 +50,14 @@
         color:var(--ink); text-align:left; text-shadow:0 1px 2px #f6ffffac;
     }
     b {
-        font:italic 700 min(8cqw,32cqh)/1 Georgia,serif; color:var(--accent);
+        font:italic 700 min(8cqw,32cqh)/1 var(--serif); color:var(--accent);
         letter-spacing:-.04em; font-variant-numeric:lining-nums tabular-nums;
     }
-    b span {margin-left:.28em; font:700 clamp(10px,min(2.6cqw,13cqh),16px)/1 var(--title-font);}
     strong {
         overflow:hidden; text-overflow:ellipsis;
         font:800 min(6.7cqw,28cqh)/1.2 var(--title-font);
     }
-    strong.long {font-size:max(14px,min(4.4cqw,23cqh));}
+    strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .signal {
         justify-self:center; width:min(100%,35cqh); height:min(7.5cqw,31cqh);
         display:flex; align-items:center; justify-content:space-between;
@@ -71,7 +71,6 @@
         .orator {inset:0 0 0 auto; width:66%; height:90%;}
     }
     @container speaker (width < 270px) {
-        b span {display:none;}
         b {font-size:10cqw;}
         strong {font-size:max(14px,7cqw);}
         i:first-child,i:last-child {display:none;}

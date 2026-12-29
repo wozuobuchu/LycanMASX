@@ -1,6 +1,7 @@
 import { button, configure, player } from './room-browser.mjs';
 import { canInterruptSpeech } from '../src/protocol/actions.ts';
 import { RoomFeed } from '../src/protocol/feed.ts';
+import { latestSpeech, raw } from './fixtures/ai-dialogue.mjs';
 import { campaignStage } from './election-evidence.mjs';
 
 export async function hostedRoom(context, origin, server, preset = 'six_player_open', options = {}) {
@@ -65,17 +66,44 @@ export async function addSeat(host, n, provider, key, options = {}) {
     await row.getByRole('status').filter({hasText:new RegExp(n+' 号席.*已准备')}).waitFor();
 }
 
+// In a fresh room use the release editor and its multi-select dispatch once for the whole table.
+// Individual editor, selection and persistence tests keep using addProfile and addSeat.
+export async function addTemporarySeats(host, count, keyForSeat) {
+    await tab(host,'AI 配置').click();
+    const add=host.locator('#add-ai');
+    for(let n=0;n<count;n++){
+        await add.evaluate(el=>el.click());
+        await host.getByLabel('AI 昵称').fill('AI-'+n);
+        await host.getByLabel('模型 API Key').fill(keyForSeat(n));
+        await host.getByLabel('保存位置').selectOption({label:'仅当前页面'});
+        await host.locator('#ai-content form').evaluate(form=>form.requestSubmit());
+        await host.getByText('已添加到本页',{exact:true}).waitFor();
+    }
+    await tab(host,'房间调度').click();
+    await host.getByRole('checkbox',{name:'全选'}).check();
+    await button(host,'拉入当前房间').click();
+    const waitForRoster=ready=>host.waitForFunction(({count,ready})=>{
+        const rows=Array.from(document.querySelectorAll('[data-hosted="true"]'));
+        return rows.length===count && rows.every((row,n)=>
+            row.querySelector('.name strong')?.textContent==='AI-'+n &&
+            row.querySelector('.name [role="status"]')?.textContent.trim()===(ready ? n+' 号席 已准备' : '观战'));
+    },{count,ready});
+    await waitForRoster(false);
+    await button(host,'入座并准备').click();
+    await waitForRoster(true);
+}
+
 export function mockMove(view) {
     const options = view.options;
     const seat = view.private.seat;
     const first = a => options.find(a);
     const faction = first(a=>a.channel==='faction');
     const speech = first(a=>a.tool==='speak');
-    const chat = view.history.flatMap(s=>s.recent);
+    const chat = raw(view);
     const own = chat.filter(e=>e.event==='chat' && e.seat===seat && e.window_id===view.clock.window);
     const other = chat.filter(e=>e.event==='chat' && e.seat!==seat);
     const propose = faction && view.clock.step==='wolves' && !own.some(e=>e.channel==='faction');
-    const choice = (propose && faction) || (view.batchesRemaining?.speak === 2 && speech) || first(a=>a.action==='end_speech') ||
+    const choice = (propose && faction) || (!latestSpeech(view,chat) && speech) || first(a=>a.action==='end_speech') ||
         first(a=>a.action==='decision') || first(a=>a.action==='vote') || first(a=>a.action==='sheriff_candidacy' && view.clock.phase==='sheriff_signup') ||
         first(a=>a.action==='use_skill' && !canInterruptSpeech(a)) ||
         first(a=>a.action==='pass') || first(a=>a.action==='wait') || options[0];
@@ -101,21 +129,32 @@ export function mockMove(view) {
     return {tool:choice.tool,args};
 }
 
-export async function mockDecisions(context, choose) {
+export async function mockDecisions(context, choose, usage) {
     await context.route('https://api.deepseek.com/chat/completions',async route=>{
         const body=route.request().postDataJSON();
         const view=JSON.parse(body.messages.find(m=>m.role==='user').content);
+        // Local utilities are offered only through the provider's tool definitions.
+        const options=new Map(view.options.map(a=>[a.tool,a]));
+        view.options=body.tools.map(({function:{name,description}})=>{
+            const option=options.get(name) ?? {tool:name,action:name};
+            Object.defineProperty(option,'description',{value:description});
+            return option;
+        });
         const call=await choose(view,route);
         if (!call) return;
         const calls=[call].flat().map((step,i)=>({id:'call_'+i,type:'function',function:{name:step.tool,arguments:JSON.stringify(step.args)}}));
-        await route.fulfill({json:{id:'offline',model:body.model,created:1,choices:[{index:0,finish_reason:calls.length?'tool_calls':'stop',
+        await route.fulfill({json:{id:'offline',model:body.model,created:1,usage,choices:[{index:0,finish_reason:calls.length?'tool_calls':'stop',
             message:calls.length?{role:'assistant',content:null,tool_calls:calls}:{role:'assistant',content:'继续旁听。'}}]}}).catch(()=>{});
     });
 }
 
-// The test clock only advances an idle window. Read server receipts independently of model responses.
+export const opportunityKey = ({game_id,seat,window_id,action,decision_id}) =>
+    JSON.stringify([game_id,seat,window_id,action,decision_id]);
+
+// Each socket owns its request IDs. Read receipts independently of model responses.
 export function watchRoom(context) {
-    const trace={accepted:[],acceptedCounts:{},rejected:[],roles:new Map(),offered:new Map(),electionVoters:new Map(),lastActivity:Date.now()};
+    const trace={accepted:[],acceptedCounts:{},rejected:[],pending:new Set(),settled:new Set(),
+        roles:new Map(),offered:new Map(),electionVoters:new Map(),lastActivity:Date.now()};
     context.on('page',page=>page.on('websocket',socket=>{
         let wire, room, paired;
         const sent=new Map();
@@ -125,7 +164,10 @@ export function watchRoom(context) {
                 const view=paired?.hand.game_id===m.data.game_id && paired.hand.window_id===m.data.window_id ? paired : undefined;
                 const offered=view?.hand.actions.find(a=>a.action===m.data.action && a.decision_id===m.data.decision_id && a.skill_instance_id===m.data.skill_instance_id);
                 const board=view?.board.current_game;
-                sent.set(m.request_id,{seat:view?.hand.current_game?.seat,phase:board?.phase,night:board?.night,voteKind:board?.vote?.kind,skill:offered?.skill,channel:offered?.channel,...m.data});
+                const request={seat:view?.hand.current_game?.seat,phase:board?.phase,night:board?.night,voteKind:board?.vote?.kind,
+                    skill:offered?.skill,channel:offered?.channel,...m.data,requestId:m.request_id,sentAt:Date.now()};
+                sent.set(m.request_id,request);
+                trace.pending.add(request);
             }
         });
         socket.on('framereceived',({payload})=>{
@@ -143,8 +185,7 @@ export function watchRoom(context) {
                 paired={board:room,hand:m};
                 const board=room.current_game, self=m.current_game, actions=m.actions;
                 room=undefined;
-                if (trace.window!==m.window_id) trace.lastWindow=Date.now();
-                trace.window=m.window_id;trace.step=board?.night_step;trace.night=board?.night;
+                if (!self && m.last_result?.seat!=null) trace.settled.add(m.last_result.seat);
                 if (self) {
                     trace.roles.set(self.seat,self.role);
                     if(campaignStage(board?.phase,board?.vote?.kind)==='vote' && actions.some(a=>a.action==='vote')){
@@ -153,13 +194,17 @@ export function watchRoom(context) {
                     }
                     for(const a of actions.filter(a=>['vote','end_speech','decision'].includes(a.action) ||
                         a.action==='sheriff_candidacy' && a.standing.includes(true))) {
-                        const task=[self.seat,m.window_id,a.action,a.decision_id];
-                        trace.offered.set(JSON.stringify(task),task);
+                        const task={game_id:m.game_id,seat:self.seat,window_id:m.window_id,phase:board?.phase,
+                            action:a.action,decision_id:a.decision_id,offeredAt:Date.now()};
+                        const key=opportunityKey(task);
+                        if (!trace.offered.has(key)) trace.offered.set(key,task);
                     }
                 }
             }
             if (!sent.has(m.request_id)) return;
-            const receipt={...sent.get(m.request_id),error:m.error};
+            const request=sent.get(m.request_id);
+            trace.pending.delete(request);
+            const receipt={...request,receivedAt:Date.now(),error:m.error};
             if(m.ok){
                 trace.accepted.push(receipt);
                 trace.acceptedCounts[receipt.action]=(trace.acceptedCounts[receipt.action]??0)+1;
@@ -175,8 +220,8 @@ export function summarizeModelDecisions(entries) {
     for(const e of entries){
         if(!e.result)continue;
         const m=models[e.provider]??={model:e.model,accepted:0,failed:0,inputTokens:0,outputTokens:0,queueMs:0,inferenceMs:0,cost:null};
-        m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
-        if(!e.result.ok || e.result.calls?.some(call=>call.error) || e.steps?.some(step=>step.state==='failed'))m.failed++;
+        m.accepted += e.steps?.filter(step=>step.state==='success' && step.commandId !== undefined).length ?? 0;
+        if(!e.result.ok || e.result.calls?.some(call=>call.invalid) || e.steps?.some(step=>step.state==='failed'))m.failed++;
         m.inputTokens+=e.result.inputTokens??0;m.outputTokens+=e.result.outputTokens??0;
         m.queueMs+=e.queuedMs;m.inferenceMs+=Math.max(0,e.elapsedMs-e.queuedMs);
     }
@@ -196,33 +241,15 @@ export function recordedDecisionMetrics(host) {
             const m=bySeat[seat]??={tasks:0,automatic:0,accepted:0,expired:0,invalid:0,invalidCalls:0,timedOut:0};
             if(e.kind==='automatic'){m.automatic+=e.steps.filter(step=>step.state==='success').length;continue;}
             m.tasks++;
-            m.accepted += e.steps?.filter(step=>step.state==='success' && step.detail==='已受理').length ?? 0;
-            if(e.outcome==='已过期')m.expired++;
-            const invalidCalls=e.result?.calls?.filter(call=>call.error).length ?? 0;
+            m.accepted += e.steps?.filter(step=>step.state==='success' && step.commandId !== undefined).length ?? 0;
+            if(e.expired)m.expired++;
+            const invalidCalls=e.result?.calls?.filter(call=>call.invalid).length ?? 0;
             if(invalidCalls)m.invalid++;
             m.invalidCalls+=invalidCalls;
-            if(e.outcome==='请求超时' || e.outcome==='排队超时')m.timedOut++;
+            if(!e.expired && e.result?.reason==='timeout')m.timedOut++;
         }
         return bySeat;
     });
-}
-
-export async function finishBoard(host,server,trace,hold=()=>false) {
-    let previousWindow, openedAt=Date.now();
-    for(let step=0;step<4000;++step){
-        if(await host.locator('[data-outcome]').count()) return host.locator('[data-outcome]').getAttribute('data-outcome');
-        const id=await host.locator('.live-phase').getAttribute('data-window',{timeout:300}).catch(()=>null);
-        const now=Date.now();
-        if(id!==previousWindow){
-            previousWindow=id;
-            openedAt=now;
-        }
-        if(id && !hold() && now-Math.max(openedAt,trace.lastActivity)>450) {
-            await server.advance();trace.lastActivity=Date.now();
-        }
-        await new Promise(r=>setTimeout(r,85));
-    }
-    throw new Error('Game did not reach settlement');
 }
 
 // Inspect the fixture's deal only to select a scenario. Release the model workers only for an accepted deal.

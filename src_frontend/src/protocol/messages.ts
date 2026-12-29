@@ -27,7 +27,7 @@ export function isAdminId(id: unknown) {
 }
 export type Credentials = { user_id: Id; token: string; recordingKey: string; display_name?: string };
 export type Cursor = { game_id: Id; public_seq: Id; private_stream_id: Id; private_seq: Id };
-export type Envelope = { room_id: Id; game_id: Id | null; version: Id; window_id?: Id; remaining_ms: number | null; public_seq: Id };
+type Envelope = { room_id: Id; game_id: Id | null; version: Id; window_id?: Id; remaining_ms: number | null; public_seq: Id };
 export type GameEvent = Fields & { event: string; seq: Id };
 export type Batch = Envelope & { event: 'event_batch' | 'sync_batch'; game_id: Id; stream: 'public' | 'private';
     private_stream_id?: Id; water: Id; events: GameEvent[]; truncated: boolean };
@@ -49,6 +49,7 @@ export function readTemplateCatalog(value: unknown): TemplateCatalog | undefined
 
 export type Configuration = { deck: Record<string, number>; rules: Record<string, boolean | string> };
 export type Action = { action: string; skill?: string; skill_instance_id?: Id; decision_id?: Id; seats?: number[];
+    direction?: 'clockwise' | 'counterclockwise';
     candidates?: (number | null)[]; min_targets?: number; max_targets?: number; helpers?: number[]; helper_count?: number;
     selected_skills?: string[]; choices?: string[]; standing?: boolean[]; channel?: string; target?: number; source?: Fields };
 export type Participant = { user_id: Id; display_name: string; avatar?: number; seat: number; alive: boolean; role?: string };
