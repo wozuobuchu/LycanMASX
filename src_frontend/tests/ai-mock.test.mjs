@@ -478,7 +478,7 @@ test('provider tools use synthetic credentials and intercepted API responses in 
 test('two empty AI tab labels still select separate panels with mouse and keyboard',async t=>{
     const {origin,context}=await openReleaseBrowser(t);
     const page=await context.newPage();
-    await page.route('**/assets/index-*.js',async route=>{
+    await page.route('**/assets/ui-locales-*.js',async route=>{
         const response=await route.fetch();
         const body=(await response.text()).replaceAll('房间调度','').replaceAll('AI 配置','');
         await route.fulfill({response,body});

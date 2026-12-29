@@ -53,7 +53,7 @@
 {/if}
 
 <style>
-    small { color: var(--muted); font: 500 12px/1.5 system-ui, sans-serif; }
+    small { color: var(--muted); font: 500 12px/1.5 var(--system-font), sans-serif; }
     .faction :global(.caption-frame) { min-inline-size: 6em; }
     .ability-preview {
         margin: 5px 0 0; color: var(--muted); font-size: 14px; block-size: 3lh;

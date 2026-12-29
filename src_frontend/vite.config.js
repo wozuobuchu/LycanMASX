@@ -39,5 +39,16 @@ export default defineConfig(({mode}) => ({
     build: {
         outDir: 'build/dist',
         emptyOutDir: true,
+        rolldownOptions: {
+            output: {
+                // Preload the UI dictionaries together, keeping the ?prompts modules lazy.
+                codeSplitting: {
+                    groups: [
+                        { name: 'ui-locales', test: /\/i18n\/locales\/[^/]+\.ts$/ },
+                        { name: 'app', tags: ['$initial'] },
+                    ],
+                },
+            },
+        },
     },
 }));
