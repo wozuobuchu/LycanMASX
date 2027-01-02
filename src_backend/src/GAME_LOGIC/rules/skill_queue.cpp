@@ -46,11 +46,11 @@ namespace game_logic {
         if (invocation->trigger == SkillTrigger::active && invocation->phase == Phase::death_skill &&
             (window_.choice_actor != invocation->actor || window_.choice_skill != instance)) return;
         // A team attack is executed by a representative; only each voter's own selection is personal.
-        if (invocation->trigger == SkillTrigger::active && definition.history != HistoryPolicy::team_vote) {
-            instance->selections.last_selected_night = state_.phase.night;
-            instance->selections.previous_targets = invocation->selected_targets;
-        }
+        if (invocation->trigger == SkillTrigger::active && definition.history != HistoryPolicy::team_vote)
+            instance->selections.record_selection(invocation->selected_targets, state_.phase.night);
         if (invocation->phase == Phase::night_actions && invocation->trigger == SkillTrigger::active) {
+            // A valid active choice counts even when mapping or another effect defeats its target.
+            night_.acted.remember(invocation->actor);
             auto resolved = std::make_shared<SkillInvocation>(*invocation);
             if (definition.mapping != TargetMapping::original)
                 for (std::uint8_t i = 0; i < resolved->targets.count; ++i)

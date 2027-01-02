@@ -24,7 +24,8 @@ function toolDescription(action: OfferedAction, skills:ReturnType<typeof catalog
         description = rule+' '+description;
     }
     if (action.action !== 'decision' || !action.choices?.includes('reject')) return description;
-    const activate = action.choices?.includes('clockwise')
+    if (action.choices.length === 1) return description+' (choice="reject")';
+    const activate = action.choices.includes('clockwise')
         ? t('setChoiceToClockwiseOr') : t('setChoiceToAcceptTo');
     if (!targets) return t('orRejectToDeclineOmit', {description, activate});
     return t('withDistinctCandidateSeatsIn', {description, activate, count:targetCount(t,targets.min,targets.limit)});

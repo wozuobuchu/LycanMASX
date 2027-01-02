@@ -68,7 +68,7 @@ namespace game_logic {
     }
 
     bool DeathRules::offers(const DeathRecord& record, SkillId id) {
-        if (record.death.cause == DeathCause::departure) return false;
+        if (record.death.cause == DeathCause::departure || record.death.induced_self_destruction()) return false;
         const auto response = skill_definition(id).response;
         return response == DeathResponse::any || (response == DeathResponse::gun && allows_gun(record));
     }
@@ -78,6 +78,7 @@ namespace game_logic {
     }
 
     bool DeathRules::last_words(const DeathSource& death, std::uint16_t night) {
+        if (death.skill == SkillId::induce_explosion && death.cause == DeathCause::self_destruct_attack) return true;
         if (death.cause == DeathCause::self_destruct && death.skill == SkillId::self_destruct_attack) return false;
         if (death.cause == DeathCause::retaliation && death.at_night) return night == 1;
         const auto words = rule(death.cause).words;
@@ -115,28 +116,26 @@ namespace game_logic {
         std::ranges::stable_sort(hits, {}, priority);
     }
 
-    bool DeathRules::can_replace(const DawnReplacement& link) const {
+    bool DeathRules::can_replace(const Link& link) const {
         const auto& owner = g.player(link.actor);
-        return owner.in_play() && !owner.death_skills_disabled && !link.skill->effect_spent && g.player(link.target).in_play();
+        return owner.in_play() && !owner.death_skills_disabled && !link.instance->effect_spent && g.player(link.targets.seats[0]).in_play();
     }
 
-    std::optional<DeathSource> DeathRules::transfer(const DeathSource& hit, const DawnReplacement& link) const {
-        const auto original = hit.cause == DeathCause::replacement ? hit.original_cause : hit.cause;
-        // Only the original consecutive dream bypasses the dreamer's own protection.
-        const auto cause = original == DeathCause::dream ? DeathCause::replacement : original;
-        if (g.night_.dawn_protections[link.target].prevents(cause, hit.bypass_protection)) return {};
-        return hit.transferred_to(link.target);
+    std::optional<DeathSource> DeathRules::transfer(const DeathSource& hit, const Link& link) const {
+        const auto transferred = hit.transferred_to(link.targets.seats[0]);
+        if (g.night_.dawn_protections[transferred.seat].prevents(transferred)) return {};
+        return transferred;
     }
 
-    std::optional<DeathSource> DeathRules::redirect(DeathSource hit, std::vector<std::shared_ptr<SkillState>>& spent) const {
+    std::optional<DeathSource> DeathRules::redirect(DeathSource hit, std::vector<Link>& spent) const {
         const auto& links = g.night_.dawn_replacements;
         // Finish this hit before the next one can consume a substitute further down the chain.
         for (std::size_t i = 0; i <= links.size(); ++i) {
             const auto next = std::ranges::find_if(links, [&](const auto& link) {
-                return link.actor == hit.seat && can_replace(link) && std::ranges::find(spent, link.skill) == spent.end();
+                return link.actor == hit.seat && can_replace(link) && std::ranges::find(spent, link.instance, &Link::instance) == spent.end();
             });
             if (next == links.end()) return hit;
-            spent.push_back(next->skill);
+            spent.push_back(*next);
             auto redirected = transfer(hit, *next);
             if (!redirected) return {};
             hit = *redirected;
@@ -152,7 +151,8 @@ namespace game_logic {
         for (const auto& protection : g.night_.protections) {
             if (protection.target != seat || g.player(protection.actor).availability == Availability::removed) continue;
             if (protection.kind == Defense::shelter) result.immune = true;
-            if (protection.kind == Defense::dream) result.dreaming = true;
+            if (protection.kind == Defense::awakened_guard) result.awakened_guard = true;
+            if (protection.kind == Defense::dream || protection.kind == Defense::awakened_dream) result.dreams.push_back(protection);
             if (protection.kind == Defense::guard) {
                 guarded = true;
                 if (protection.enhanced) result.stops_poison = true;
@@ -204,6 +204,8 @@ namespace game_logic {
     }
     Prevention DeathRules::prevention_for(const DeathSource& death, const DeathPreview* preview) const {
         if (!rule(death.cause).preventable) return {};
+        // Dawn can be committed during speech. Only genuinely daytime damage sees a new daytime guard.
+        if (!death.at_night && g.day_protected(death.seat)) return {PreventionKind::blocked, {}, nullptr};
         const auto& victim = g.player(death.seat);
         if ((victim.delayed_until_day && victim.life == LifeState::delayed_elimination) ||
             (preview && preview->delayed.contains(death.seat))) return {PreventionKind::blocked, {}, nullptr};
@@ -231,7 +233,8 @@ namespace game_logic {
         // A departure itself never spends a shield, opens a death choice or announces another victim.
         auto plan = dawn_plan();
         DeathPreview preview;
-        preview.spent = std::move(plan.spent_substitutes);
+        for (const auto& link : plan.spent_substitutes)
+            preview.spent.push_back(link.instance);
         // Daytime attempts follow all night wounds, so their substitutes only need
         // the simulated survivors, never the provisional roster shown before rescue.
         for (auto hit : merge_direct(plan.hits)) {
@@ -284,7 +287,7 @@ namespace game_logic {
                     if (link.actor != reachable.seats[i] || !can_replace(link)) continue;
                     if (const auto redirected = transfer(hit, link)) {
                         if (precedes_succession(*redirected)) return true;
-                        reachable.remember(link.target);
+                        reachable.remember(redirected->seat);
                     }
                 }
             }

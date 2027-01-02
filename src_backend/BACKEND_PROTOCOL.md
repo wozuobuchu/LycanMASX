@@ -271,7 +271,18 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `witch_self_save` | `"forbidden"` | `forbidden` 禁止自救，`first_night_only` 仅首夜，`allowed` 允许自救。 |
 | `guard_and_save` | `"die"` | `die` 同守同救出局，`survive` 同守同救存活。 |
 
-内置预设中，`six_player_open`（六人明牌场）改为屠城、关闭警长、固定单爆、出局亮牌。`animal_dream`（动物梦境）关闭首夜狼刀和首夜魅惑。三个 10 人预设均为屠边、固定单爆。10人骑士白狼王默认开启警长，10人觉醒孤独少女和10人奇迹商人默认关闭警长。12 人的觉醒孤独少女默认开启警长、固定双爆。`cursed_fox_crow`（咒狐乌鸦）启用警长、固定单爆，牌组中的咒狐可截胜。其他预设沿用表中的九项房规。前端编辑现有房间时，发送 `{"op":"game_request","data":{"action":"get_template"}}`，用回执的 `configuration.rules` 填表。`set_template` 必须提交完整 `deck` 和全部九项 `rules`。遗漏其中一项会返回 `invalid_template`，并以 `field:"rules.<字段名>", reason:"missing_field"` 指出缺项。
+[内置预设房规](src/GAME_LOGIC/PRESET_RULES.md)相对上表的差异如下。
+
+| 预设 | 覆盖字段 |
+| --- | --- |
+| `six_player_open` | `victory=eliminate_faction`、`sheriff=false`、`sheriff_badge_explosion=single`、`reveal_eliminated_roles=true` |
+| `animal_dream` | `first_night_attacks=false`、`first_night_charm=false` |
+| `salon_night` | `victory=eliminate_faction`，咒狐仍可截胜 |
+| `awakened_lonely_maiden`、`ten_knight_white_wolf_king` | `sheriff=false`、`sheriff_badge_explosion=single` |
+| `ten_miracle_merchant` | `witch_self_save=first_night_only` |
+| `cursed_fox_crow` | `sheriff_badge_explosion=single` |
+
+前端编辑现有房间时，发送 `{"op":"game_request","data":{"action":"get_template"}}`，用回执的 `configuration.rules` 填表。`set_template` 必须提交完整 `deck` 和全部九项 `rules`。遗漏其中一项会返回 `invalid_template`，并以 `field:"rules.<字段名>", reason:"missing_field"` 指出缺项。
 
 有效配置变更会清除所有准备，超出新人数的座位转为观战。校验失败或等价提交保留准备状态。准备请求没有配置版本字段，可能在改板后按新配置生效。客户端收到配置变化时应重新展示规则和当前准备标记。
 
@@ -342,11 +353,23 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 | 私有报告 | 字段与含义 |
 |---|---|
-| 本人技能选择（`kind: "skill_choice"`） | 服务端接受主动技能或技能决策时，记录 `skill, skill_instance_id, source, targets`。无目标技能保留空数组。按技能附加原选协助座号 `helpers`、赠予的 `selected_skill` 或巡猎 `direction`。狼刀记录本人投刀。换位、反射、保护或后续改选均保留当时的选择。 |
-| 查验及身份报告 | `target` 与 `role` 或 `faction`，或联合报告的 `target, paired_target, contains_wolf`。查验按原选座号返回法官给出的结果，与提交记录分别保存。 |
+| 本人技能选择（`kind: "skill_choice"`） | 主动使用或决策发动技能时，记录 `skill, skill_instance_id, source, targets`。无目标时保留空数组。按技能附加原选协助座号 `helpers`、赠予的 `selected_skill` 或巡猎 `direction`。狼刀记录本人投刀。换位、反射、保护或后续改选均保留当时的选择。仅在必选技能缺少提交、由服务端随机补选时附 `automatic: true`。 |
+| 本人独立决策（`kind: "decision_choice"`） | 仅答复席可见。记录原窗口的 `phase`、字符串 `decision_id`、`choice` 和 `targets`。追击（`duel_pursuit`）与受邀自爆（`induced_explosion`）接受时保留原选座号，其他情况均为空数组。梦语处决（`dream_execution`）按同一 `window_id` 关联 `dream_activity`。协作毒药（`collaboration`）附邀请中可见的 `target` 和 `helpers`，隐藏提议者及他人答复。 |
+| 查验及身份报告 | `target` 与 `role`、`faction` 中的一个或两个，或联合报告的 `target, paired_target, contains_wolf`。查验按原选座号返回法官给出的结果，与提交记录分别保存。 |
 | 女巫刀口（`kind: "witch_wounds"`） | 有解药知情资格时，在药剂开窗记录当时可见的刀口 `targets`。空数组表示空刀，多刀时保留所有获知座号。 |
+| 炼金刀口（`kind: "alchemy_wound"`） | 与 `team_attack_target` 共享可见条件，每席每夜首次获知时保存 `target`。仅含团队刀，空刀为 null。获救、换窗或技能失效后仍能回查。 |
 | 匿名受赠（`kind: "skill_received"`） | 奇迹商人成功赠技时，仅实际受赠者收到 `skill, skill_instance_id`。每个赠予实例对应一条记录，用后仍可回查。 |
+| 取得技能（`kind: "skill_acquired"`） | 新增的爪、增幅额外刀、借用、模仿及继承技能逐实例记录 `skill, skill_instance_id, source, duration`。来源与本人技能列表一致，`night` 表示限当夜，`permanent` 表示无当夜到期限制，仍受次数和失技规则约束。 |
+| 接刀（`kind: "team_vote_acquired"`） | 本人获得团队投刀资格。`lost_skills` 仅在转化者接刀并失去旧技能时为 true。无其他持刀人名单。 |
+| 继承（`kind: "inheritance"`） | `target` 为原选崇拜座号，`role, faction` 是继承后本人的身份与阵营。非放逐继承另有偶像身份和阵营报告。 |
+| 替死触发（`kind: "skill_triggered"`） | 实际转移伤害时向技能持有人记录 `skill: "awakened_charm", skill_instance_id`，可与夜里原选记录对应。隐藏实际替身与伤害来源。 |
+| 梦游行动（`kind: "dream_activity"`） | 只向本次摄梦人报告原选席 `target`、实际梦游者是否行动 `acted`。与当次梦语决策共用 `window_id`。 |
+| 加入狼队（`kind: "converted"`） | 仅转化者获得。无施术者、目标或队友名单。 |
 | 协作毒药裁定（`kind: "cooperative_poison_result"`） | 完成答复结算后，提议者获得原选施毒座号 `target` 和是否全员批准 `approved`。个人答复仍仅答复者可见。 |
+
+`decision_choice` 的 `accept`、`reject` 表示服务端已接受该答复。警长发言顺序（`speech_order`）记录 `clockwise` 或 `counterclockwise`。仅服务端等到截止时记为 `timeout`，客户端不能提交该值。无效命令、离场或失去技能导致的关窗不产生记录。警徽处置见公开 `badge_changed`。
+
+死亡技能（`death_skill`）、重投（`before_exile`）、投票后反击（`after_vote`）和炼金救援（`alchemy`）拒绝或超时记为 `decision_choice`，当时可选的技能附 `skill, skill_instance_id`。发动时仅记 `skill_choice`。首次决斗和发起诱导同样记为 `skill_choice`，每次追击单独记录。即使伤害被免疫，答复仍会保留。
 
 `previous_targets` 记录上次结算时原选的席位，包括因隐藏条件落空的选择。`used_targets` 记录逐目标限次技能已生效的原选席位。协作毒在全员同意并施毒后才登记原选施毒座位的限次或冷却。本人因逐座限次、同夜重复或连续夜晚限制而禁选的座位会从候选中移除，直接提交返回 `invalid_target`。换位或反射使多个合法选择命中同一人时，各自生效。借牌时判重记录的归属待定，当前再次借用同一原技能会沿用借用者自己的选座记录。
 
@@ -440,12 +463,14 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `dawn`、`speech_order`、`day_speech` | 黎明公告、选择发言方向、白天发言。按 speech 指示当前和下一席。 |
 | `exile_vote`、`tie_speech`、`tie_vote` | 放逐投票、平票 PK 发言、PK 重投。警长 PK 和放逐 PK 共用阶段，用 vote.kind 区分。 |
 | `death_skill`、`last_words`、`badge_transfer` | 死亡技能响应、遗言、警徽移交。死亡技能与移交选项来自 decision。 |
+| `duel_pursuit`、`induced_explosion` | 追击或受邀自爆。仅当事人收到带 `decision_id` 的 `decision`，接受时从 `candidates` 选一人，拒绝不选人。超时分别按收剑、拒绝处理。 |
+| `dream_execution` | 仅摄梦人收取无需选座的 `decision`。是否处决与行动报告的真假无关，拒绝或超时放弃。实际梦游者永久离场时跳过或关闭本次决策，保留 `dream_activity`，不生成 `decision_choice`。客户端不能按原选座号判断处决是否有效。 |
 | `collaboration`、`before_exile`、`after_vote`、`alchemy` | 协作毒药答复、放逐前重投决定、投票后反击决定、炼金救援。 |
 | `finished` | 本局已结束。展示 last_result，房内操作重新取最新 actions。 |
 
-**夜间子窗中文名。** 按板型从下列顺序中选用：`exchange` 换位、`fear` 恐惧／封锁、`devour` 吞噬、`redirect` 反射、`modifiers` 增幅／削弱、`idol` 崇拜、`copy` 模仿、`grant` 授予、`transfer` 转爪、`dream` 摄梦、`guard` 保护、`bindings` 绑定、`mist` 迷雾、`wolves` 狼刀、`extra_attack` 额外袭击、`seer` 查验、`hunt` 狩猎、`witch` 药剂。空步骤直接结算，最后一项合法机会完成或跳过即切窗。按钮和候选以本人快照为准。
+**夜间子窗中文名。** 按板型从下列顺序中选用：`exchange` 换位、`fear` 恐惧／封锁、`devour` 吞噬、`redirect` 反射、`modifiers` 增幅／削弱、`idol` 崇拜、`copy` 模仿、`grant` 授予、`transfer` 转爪、`dream` 摄梦、`guard` 保护、`bindings` 绑定、`mist` 迷雾、`wolves` 狼刀、`conversion` 首夜转化、`extra_attack` 额外袭击、`seer` 查验、`hunt` 狩猎、`witch` 药剂。空步骤直接结算，最后一项合法机会完成或跳过即切窗。按钮和候选以本人快照为准。
 
-**默认时限。** 每个夜间行动窗 75 秒。报名、投票、独立决策和协作窗口通常 60 秒。普通发言、PK 和通常遗言 180 秒。警长普通发言 210 秒。普通自爆遗言 75 秒。投票超时按弃权处理，警徽移交超时销毁，方向超时默认顺时针，当前发言超时结束。必选的摄梦／首夜崇拜在满足使用条件时可随机补选。警长报名可在收齐前改选，最后一席表态即切窗。协作没有邀请时跳过，全部有效答复到齐即结算。临时断线待办保留至原截止，永久离场立即重算。重连以最新窗口和本人 actions、submitted 为准。新窗口从实际切换时刻计时，前端显示服务端的 `remaining_ms`。
+**默认时限。** 每个夜间行动窗 75 秒。报名、投票、独立决策和协作窗口通常 60 秒。普通发言、PK 和通常遗言 180 秒。警长普通发言 210 秒。普通自爆遗言 75 秒。投票超时按弃权处理，警徽移交超时销毁，方向超时默认顺时针，当前发言超时结束。必选的普通或觉醒摄梦、首夜转化及首夜崇拜在满足使用条件时可随机补选。警长报名可在收齐前改选，最后一席表态即切窗。协作没有邀请时跳过，全部有效答复到齐即结算。临时断线待办保留至原截止，永久离场立即重算。重连以最新窗口和本人 actions、submitted 为准。新窗口从实际切换时刻计时，前端显示服务端的 `remaining_ms`。
 
 <a id="events"></a>
 
@@ -476,7 +501,10 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `window_opened` | 公开 | `window_id, phase, day, night, speaker`。窗口开启。发言窗可有 speaker 座号，其余通常为 null。 |
 | `death` | 公开 | `seat` 出局。消息只公布座号。 |
 | `card_revealed` | 公开 | `seat, role`。该席翻牌，role 为角色 key。 |
-| `public_skill_used` | 公开 | `window_id, skill, actor: Seat, targets: Seat[]`。`duel/self_destruct_attack/shoot/awakened_shoot` 带公开指定席。`self_destruct/patrol/restart_vote/retaliate_against_voters/exile_immunity/awakened_exile_immunity` 及白猫的 `delay_elimination` 目标为空。亮牌与出局分别由相应事件公布。 |
+| `explosion_invitation` | 公开 | `window_id, target: Seat`。只公开被诱导席，不含发动者和技能来源。 |
+| `induced_explosion` | 公开 | `window_id, actor: Seat, target: Seat`。接受诱导的自爆者和带人目标，是否实际出局另看死亡事件。 |
+| `public_skill_used` | 公开 | `window_id, skill, actor: Seat, targets: Seat[]`。`duel/awakened_duel/self_destruct_attack/shoot/awakened_shoot` 带公开指定席。`self_destruct/patrol/restart_vote/retaliate_against_voters/exile_immunity/awakened_exile_immunity`、白猫的 `delay_elimination` 及实际替死时的 `awakened_charm` 目标为空。亮牌与出局分别由相应事件公布。 |
+| `bear_result` | 公开 | `day, night, roared: boolean`。开局牌组含熊时每次黎明结算公布一次，含未咆哮。多只熊合并为一条，不含熊及邻座信息。 |
 | `ballots` | 公开票型生效时 | `window_id, kind, round, votes[]`。每票含 `seat, target: Seat或null, submission, weight`。pending 未提交、abstained 弃权或因投票人、所投目标永久离场而失效、cast 已投。未提交票结算按弃权。weight 是整数权重单位，普通票 2，警长放逐票 3（相当于 1.5 张普通票）。 |
 | `crow_votes_added` | 公开，含暗票 | 放逐计票时每个有效加票目标一条，含 `window_id, round, target, extra_votes`（普通票张数），只公布目标及合计。 |
 | `vote_result` | 公开，含暗票 | `window_id, kind, round, result, seats: Seat[]`。elected 当选、exile_selected 选出放逐对象（各一席），pk 进入 PK（多席），no_sheriff 无警长、no_exile 无放逐（空数组）。免死等后续结算仍可能改变最后生死。 |
@@ -632,6 +660,11 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `hidden_wolf` | 隐狼 | 狼人 | `wolf_attack` |
 | `awakened_lonely_maiden` | 觉醒孤独少女 | 好人 | `choose_idol` |
 | `crow` | 乌鸦 | 好人 | `crow_curse` |
+| `awakened_guard` | 觉醒守卫 | 好人 | `awakened_protect` |
+| `awakened_knight` | 觉醒骑士 | 好人 | `awakened_duel` |
+| `awakened_white_wolf_king` | 觉醒白狼王 | 狼人 | `wolf_attack`、`induce_explosion` |
+| `awakened_dream_weaver` | 觉醒摄梦人 | 好人 | `awakened_dream` |
+| `awakened_gargoyle` | 觉醒石像鬼 | 狼人 | `wolf_attack`、`self_destruct`、`convert_neighbor` |
 
 <!-- /catalog:roles -->
 
@@ -643,8 +676,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 
 | 技能 key | 中文短名 | 交互方式 | 玩家看到的含义 |
 | --- | --- | --- | --- |
-| `wolf_attack` | 狼刀 | 主动技能 | 有刀权的狼每晚各投一人或弃票。最高票中刀，并列时随机选一人。全员弃票通常会空刀，有雾时则从雾中随机选一人。 |
-| `self_destruct` | 自爆 | 主动技能 | 警上、白天或 PK 发言时可亮牌出局，跳过当天的放逐。别人发言时也能自爆。普通自爆不能带人或开枪。 |
+| `wolf_attack` | 狼刀 | 主动技能 | 有刀权的狼每晚各投一人或弃票。最高票中刀，并列时随机选一人。全员弃票通常会空刀，有雾时则从雾中随机选一人。无人有投刀资格时，所有等待接刀者同时接刀，共用一刀。临时封刀只阻止伤害，不影响投刀和接刀。 |
+| `self_destruct` | 自爆 | 主动技能 | 警上、白天或 PK 发言时可亮牌出局，跳过当天的放逐。别人发言时也能自爆。普通自爆不能带人或开枪。获救仍亮牌，仅消耗本次自爆技能，恢复完整发言，不影响警选或吞徽次数。 |
 | `inspect_alignment` | 查验阵营 | 主动技能 | 夜里可查一名其他玩家的阵营，结果只有你能看见。预言家不能重复验同一人。隐狼和咒狐显示为好人。换位或反射后，报告仍标记原选座号。 |
 | `inspect_role` | 查验身份 | 主动技能 | 每晚可查一名其他玩家的具体身份，结果只有你能看见。每人限查一次。觉醒隐狼显示模仿的身份，查到咒狐不会使其出局。 |
 | `antidote` | 解药 | 主动技能 | 一局一瓶。持药时每晚能看到普通狼刀的刀口，可救一人。解药和毒药不能同晚用。自救和同守同救看房规。 |
@@ -652,7 +685,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `shoot` | 开枪 | 决策响应 | 被刀、被放逐或被枪击出局时，可以开一枪带走一人。被毒死或自爆不能开枪。被白狼王带走或死于巡猎也可开枪，跟随出局或永久离场不能开枪。 |
 | `protect` | 守护 | 主动技能 | 每晚可守一人挡普通狼刀，也能自守或空守。不能连续两晚守同一人。同守同救的结果看房规。 |
 | `exile_immunity` | 放逐免死 | 自动触发 | 首次被放逐时自动翻牌免死。你失去投票权，如果是警长还会失去警徽。此后仍能发言，不能再被放逐，其他死因照常结算。 |
-| `self_destruct_attack` | 自爆带人 | 主动技能 | 在允许自爆的发言期间，指定一人与你一起出局，结束当天。双方都没有遗言。白狼王先于目标出局。警上和警选 PK 发言期间，有效自爆带人立即吞警徽。 |
+| `self_destruct_attack` | 自爆带人 | 主动技能 | 在允许自爆的发言期间，指定一人与你一起出局，结束当天。双方都没有遗言。双方伤害独立，白狼王先结算。自爆获救时仍亮牌，仅耗本次技能，恢复完整发言且不吞徽。警上和警选 PK 发言期间，有效自爆带人立即吞警徽。 |
 | `duel` | 决斗 | 主动技能 | 整局一次，可在白天或放逐 PK 发言时挑战一人。挑中狼，对方出局，当天结束。挑错了，自己出局，其他人继续发言。 |
 | `dream` | 摄梦 | 主动技能 | 每晚必须选一名其他玩家梦游，超时随机选人。梦游能挡普通狼刀和毒药。连续两晚梦到同一人，或你当夜实际出局，梦游者也会出局。你被救回时，他不会跟随出局。 |
 | `charm` | 魅惑 | 主动技能 | 夜里可魅惑一名其他玩家，不能连续两晚选同一人。下次入夜前你若出局，对方也会出局。首夜能否魅惑按房规。决斗、自爆和永久离场不触发跟随。 |
@@ -683,7 +716,7 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `awakened_shoot` | 狼王爪 | 决策响应 | 初始有两爪，开枪条件和普通狼王相同。每爪可带走一人，目标不能重复，已送出的爪不能再用。自爆、被毒死或跟随出局不能用爪。 |
 | `cooperative_poison` | 协作毒药 | 主动技能 | 夜里选一人下毒。三瓶毒药依次需要一人、两人、三人协助。默认全员同意才扣药，目标获救也不退药。明确同意或拒绝的人不能再请，超时未答的可以再请。 |
 | `patrol` | 巡猎 | 决策响应 | 出局时选顺时针或逆时针，带走该方向最近的存活狼人。被毒死也能用。若你夜里出局，还能封住对方的死亡技能。 |
-| `awakened_charm` | 觉醒魅惑 | 主动技能 | 夜里可选一名其他玩家当替身，持续到下次入夜。替身还活着就能替你挡一次致命伤。不能连续两晚选人，整局只能替死一次。 |
+| `awakened_charm` | 觉醒魅惑 | 主动技能 | 夜里可选一名其他玩家当替身，持续到下次入夜。替身还活着就能替你挡一次致命伤。伤害实际转移时你会翻牌，替身座号保密。不能连续两晚选人，整局只能替死一次。 |
 | `delay_elimination` | 延迟出局 | 自动触发 | 整局一次。白猫翻牌后依然能投票，不能再被放逐，下一次放逐结束时出局。赤月使徒只有作为最后一狼被放逐时才能延期，仍能出刀，到下一次天亮才出局。 |
 | `retaliate_against_voters` | 反击投票者 | 决策响应 | 放逐投票结束后，可以反击一次。即使自己没被放逐，也能带走最后一轮投给你且仍存活的所有玩家，不能挑选其中几人。乌鸦加的票没有投票人。 |
 | `detect_neighbor_wolf` | 熊的咆哮 | 自动触发 | 天亮时，左右两边各看最近的一名存活玩家。只要其中有狼，全场就会听到咆哮，但不知道狼在哪一边。 |
@@ -692,6 +725,11 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `secret_body` | 秘密之身 | 主动技能 | 每晚可选一人，包括自己，不能连选同一人。其他救援结算后先替目标挡一次能挡的夜伤。目标没有这类伤害时改为保护自己。实际挡住伤害才会用掉放逐免死的机会。 |
 | `transfer_claw` | 转移狼王爪 | 主动技能 | 夜里可以把一爪送给一名已知的存活狼队友，整局一次。送出后你少一爪，对方出局时若符合普通开枪条件，就可以开一枪。 |
 | `crow_curse` | 乌鸦诅咒 | 主动技能 | 每晚可诅咒一人，能选自己，不能连续两晚选同一人。次日首轮放逐、重投和 PK 时，只要他还是候选人，就多一张普通票。警选不加票。 |
+| `awakened_protect` | 觉醒守护 | 主动技能 | 每夜与紧接的白天共用一次，能自守。日守限放逐发言、放逐 PK 和重投前额外发言，秘密生效。相邻两轮不能选同一原座。免疫生效后的所有新伤害，不撤销已成立的延迟出局。 |
+| `awakened_duel` | 觉醒决斗 | 主动技能 | 放逐相关发言时翻牌决斗。对方是狼则对方受致命伤，获救或替死仍可追击。每份技能每个原座只能选一次。收剑或追击超时后入夜。选中好人时双方各受致命伤，随后恢复发言。 |
+| `induce_explosion` | 诱导自爆 | 主动技能 | 放逐相关发言时秘密发起，公开被诱导者。接受者不翻牌，须另选一人。两份伤害独立，自爆身亡者不能发动死亡技能，被带走者可以。自爆者死亡后实际出局者有遗言，再入夜。拒绝、超时或自爆者获救则恢复完整发言。 |
+| `awakened_dream` | 觉醒摄梦 | 主动技能 | 不能连续两晚选同一原座，超时随机。梦游抵挡普通狼刀、毒药、连续摄梦和其他梦语处决。第二夜起，夜末可处决梦游者，仅绕过本次梦游保护。你当夜出局不连带。团队出刀时所有有刀权的狼均算行动。 |
+| `convert_neighbor` | 邻席转化 | 主动技能 | 候选为所有真实狼人的左右邻座，排除自己和已知狼队友。超时随机选人。选中未见面的狼或咒狐会失败，不重选，不告知成败。转化者保留原技能直至接刀，不与狼队见面。 |
 
 <!-- /catalog:skills -->
 
@@ -735,5 +773,8 @@ NONE 表示未认证。USER 为已认证身份。HOST 为当前房间房主。AD
 | `ten_knight_white_wolf_king` | 10人骑士白狼王 | 10 |
 | `ten_miracle_merchant` | 10人奇迹商人 | 10 |
 | `twelve_awakened_lonely_maiden` | 觉醒孤独少女 | 12 |
+| `moonlit_abyss` | 月坠光渊 | 12 |
+| `awakened_knight` | 觉醒骑士 | 12 |
+| `awakened_dream_weaver` | 觉醒摄梦人 | 12 |
 
 <!-- /catalog:presets -->

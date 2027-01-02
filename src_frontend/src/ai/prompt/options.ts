@@ -1,12 +1,15 @@
-import { defaultText, type Translate } from '../../i18n/index.ts';
+import type { Translate } from '../../i18n/index.ts';
+import type { PromptTranslate } from '../../i18n/prompts.ts';
 import { skillIndex } from '../../data/catalog.ts';
+import { dreamReport, skillDecision } from '../../data/skill-decisions.ts';
+import { isSpeechSkill } from '../../protocol/actions.ts';
 import { object, type Action, type Board, type Fields, type Pair } from '../../protocol/messages.ts';
 import { toolName } from '../action-adapter.ts';
 import { toolPolicy } from '../tool-policy.ts';
 import { anonymousGift } from '../context/visibility.ts';
 import { ballotProgress, type SpeechPrompt } from './speech.ts';
 
-export function wolfTactics({deck, rules}: Board['configuration'], t = defaultText) {
+export function wolfTactics({deck, rules}: Board['configuration'], t:PromptTranslate) {
     const claims = [];
     if (deck.seer > 0) claims.push(t('claimSeer'));
     if (deck.awakened_seer > 0) claims.push(t('claimPair'));
@@ -44,7 +47,7 @@ export function instanceRule(instance:Fields, t:Translate) {
     return '';
 }
 
-export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[], gap:boolean, attack:Action|undefined, speech:SpeechPrompt, t = defaultText): OfferedAction[] {
+export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[], gap:boolean, attack:Action|undefined, speech:SpeechPrompt, t:PromptTranslate): OfferedAction[] {
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
     const isWolf = hand.faction === 2;
@@ -68,7 +71,17 @@ export function promptOptions(pair:Pair, actions:Action[], publicEvents:Fields[]
         if (a.action === 'decision') {
             if (board.phase === 'badge_transfer') task = t('badgeDecision');
             if (board.phase === 'collaboration') task = t('approvePoison');
+            const decision = skillDecision(board.phase);
+            if (a.choices?.length === 1 && a.choices[0] === 'reject') {
+                task = t(decision?.reject ?? 'reject');
+            } else if (decision) {
+                task = t(decision.hint);
+                const report = dreamReport(pair);
+                if (report) task = t(report.acted ? 'dreamActed' : 'dreamIdle',
+                    {when:'',target:t('seatNumber',{seat:report.target})}) + ' ' + task;
+            }
         }
+        if (a.skill === 'awakened_protect' && isSpeechSkill(a,board.phase)) task = t('dayGuardTask');
         if (mayWithdraw && a.action === 'sheriff_candidacy')
             task = t('withdrawRule');
         if (mayWithdraw && a.action === 'end_speech')

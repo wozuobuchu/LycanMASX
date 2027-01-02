@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { DecisionRunner } from '../../src/ai/decision-runner.ts';
+import { automaticMove } from '../../src/ai/automatic-move.ts';
 import { mergeFeedback, noteFeedback } from '../../src/ai/decision-feedback.ts';
 import { readCheckpoint, readFeedback, restoreMemory, restoreWindow } from '../../src/ai/decision-recovery.ts';
 import { automaticBatch } from '../../src/ai/execution/handoff.ts';
@@ -40,6 +41,54 @@ test('a finishing hand can replace an online request but cannot displace a resum
     request.resumingRequest=true;
     assert.equal(review(),'refresh');
     assert.equal(nextStep({pair,session,memory,state,now,remainingMs:20000}).reason,'handoff');
+});
+
+test('a forced decline preempts inference and leaves independent decisions playable',()=>{
+    const original=decision('0'), other=decision('1');
+    const input=seat([original,other]);
+    const {pair,session,state,memory,now}=input;
+    assert.equal(nextStep(input).kind,'request');
+    const lost={...original,choices:['reject'],min_targets:0,max_targets:0,candidates:[]};
+    pair.self.actions=[other,lost];
+    const review=()=>reviewRequest({requestStarted:true,offered:[original,other]},pair,session,memory,state,now);
+    assert.equal(review(),'rebuild');
+    session.historyPending=true;
+    assert.equal(review(),'refresh');
+    session.historyPending=false;
+    const step=nextStep({...input,remainingMs:500});
+    assert.equal(step.kind,'automatic');
+    assert.deepEqual(step.menu,[lost]);
+    assert.deepEqual(automaticMove(pair,step.menu).args,{choice:'reject',targets:[]});
+    assert.equal(state.attempts,0);
+    state.consumed.set('decision/0',undefined);
+    assert.deepEqual(nextStep(input).menu,[other]);
+    assert.equal(nextStep(input).kind,'request');
+});
+
+test('skill scheduling requires enough distinct targets and helpers but keeps real zero-target choices',()=>{
+    const shot={...decision('2'),skill:'shoot',candidates:[]};
+    const skill={action:'use_skill',skill:'exchange_targets',skill_instance_id:'2',candidates:[0,0,null],min_targets:2,max_targets:2};
+    const poison={...skill,skill:'cooperative_poison',skill_instance_id:'3',min_targets:1,max_targets:1,helper_count:2,helpers:[1]};
+    const pass={action:'pass'};
+    for(const action of [shot,{...decision('3'),choices:['reject'],min_targets:0,max_targets:0,candidates:[]}]){
+        const input=seat([action]);
+        input.pair.room.current_game.phase='death_skill';
+        assert.equal(nextStep(input).kind,'automatic');
+    }
+    const input=seat([skill,poison,pass]);
+    input.pair.room.current_game.phase='night_actions';
+    assert.deepEqual(nextStep(input),{kind:'automatic',reason:'handoff',menu:[pass]});
+    const available={...skill,candidates:[0,1]};
+    input.pair.self.actions=[available,poison,pass];
+    assert.deepEqual(nextStep(input).menu,[available,pass]);
+    input.pair.self.actions=[skill];
+    assert.equal(nextStep(input).kind,'idle');
+    for(const [phase,choices] of [['dream_execution',['reject','accept']],['collaboration',['accept','reject']],
+        ['death_skill',['clockwise','counterclockwise','reject']],['before_exile',['accept','reject']]]){
+        input.pair.room.current_game.phase=phase;
+        input.pair.self.actions=[{...decision('4'),choices,min_targets:0,max_targets:0,candidates:[]}];
+        assert.equal(nextStep(input).kind,'request',phase);
+    }
 });
 
 test('recovery comes first even when the original window expired and the model cannot run',()=>{

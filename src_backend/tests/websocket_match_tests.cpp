@@ -14,6 +14,25 @@ namespace {
         };
         require(catalog.at("roles") == keys(game_logic::ROLE_CATALOG) && catalog.at("presets") == keys(game_logic::TEMPLATE_CATALOG), "incomplete or reordered catalogue");
     }
+    // Keep expectations independent of the catalog so a wrong default fails on the wire.
+    void check_preset_rules(std::string_view key, const Json& rules) {
+        const bool open = key == "six_player_open";
+        const bool sheriff = !open && key != "awakened_lonely_maiden" && key != "ten_knight_white_wolf_king";
+        const bool single = open || key == "awakened_lonely_maiden" || key == "cursed_fox_crow" || key == "ten_knight_white_wolf_king";
+        const bool first_night = key != "animal_dream";
+        const Json expected{
+            {"victory", open || key == "salon_night" ? "eliminate_faction" : "eliminate_group"},
+            {"sheriff", sheriff},
+            {"sheriff_badge_explosion", single ? "single" : "double"},
+            {"reveal_eliminated_roles", open},
+            {"public_ballots", true},
+            {"first_night_attacks", first_night},
+            {"first_night_charm", first_night},
+            {"witch_self_save", key == "ten_miracle_merchant" ? "first_night_only" : "forbidden"},
+            {"guard_and_save", "die"}
+        };
+        if (rules != expected) throw std::runtime_error(std::string(key) + " unexpected preset rules: " + rules.dump());
+    }
     Json ok(Json reply) {
         if (!reply.value("ok", false)) throw std::runtime_error(reply.dump());
         return reply;
@@ -340,6 +359,86 @@ namespace {
             const auto rejoined = observer.link->until([&](const Json& m) { return m.value("event", "") == "sync_batch" && m.at("stream") == "private" && m.at("version") == shared.at("version"); });
             require(rejoined.at("truncated") && rejoined.at("private_stream_id") != old_stream && rejoined.at("private_stream_id") == observer.self.at("private_stream_id") && rejoined.at("events").size() == 1 && rejoined.at("events").front().at("seq") == exact.at("events").front().at("seq") && rejoined.at("events").front().at("text").get<std::string>().starts_with("1065"), "new private stream did not isolate overlapping cursors");
         }
+        void awakening_privacy() {
+            start();
+            advance_until("phase", "day_speech");
+            const auto find = [&](std::string_view role) -> Player& {
+                for (auto& p : players)
+                    if (p.self.at("current_game").at("role").get_ref<const std::string&>() == role) return p;
+                throw std::runtime_error("missing awakened preset role");
+            };
+            auto& guard = find("awakened_guard");
+            auto& source = find("awakened_white_wolf_king");
+            auto& guest = find("villager");
+            const auto original = host.room.at("window_id");
+            const auto speaker = host.room.at("current_game").at("speaker");
+            const auto victim = find("seer").self.at("seat");
+            const auto use = [&](Player& owner, const char* skill) {
+                const auto offer = owner.action("use_skill");
+                require(offer.at("skill") == skill, "unexpected speech action");
+                ok(owner.command({{"action", "use_skill"}, {"skill_instance_id", offer.at("skill_instance_id")}, {"targets", {guest.self.at("seat")}}}, true));
+            };
+            use(guard, "awakened_protect");
+            guard.refresh();
+            require(guard.room.at("window_id") == original && guard.action("use_skill").is_null(), "guard did not privately consume the action");
+            use(source, "induce_explosion");
+            host.refresh();
+            read_player_windows();
+            require(host.room.at("current_game").at("phase") == "induced_explosion" && host.action("decision").is_null(), "invitation not isolated");
+            reconnect(guest);
+            const auto choice = guest.action("decision");
+            require(!choice.contains("skill") && !choice.contains("source") && !choice.contains("actor"), "anonymous invitation exposed its owner");
+            for (auto* reader : {&host, &guest, &guard, &source}) {
+                const auto history = replay(*reader, "0").at("events");
+                for (const auto& event : history) {
+                    if (event.value("skill", "") == "awakened_protect") require(reader == &guard, "leaked guard in private replay");
+                    if (event.value("skill", "") == "induce_explosion") require(reader == &source, "leaked induction in private replay");
+                }
+            }
+            const auto answer = Json{{"action", "decision"}, {"decision_id", choice.at("decision_id")}, {"choice", "accept"}, {"targets", {victim}}};
+            const Json expected{{"kind", "decision_choice"}, {"phase", "induced_explosion"}, {"window_id", guest.self.at("window_id")}, {"decision_id", choice.at("decision_id")}, {"day", 1}, {"night", 1}, {"choice", "accept"}, {"targets", {victim}}};
+            require(!source.command(answer, true).at("ok").get<bool>(), "source answered for guest");
+            const auto fake_timeout = Json{{"action", "decision"}, {"decision_id", choice.at("decision_id")}, {"choice", "timeout"}, {"targets", Json::array()}};
+            require(!guest.command(fake_timeout, true).at("ok").get<bool>(), "guest submitted a server-only timeout");
+            ok(guest.command(answer, true));
+            host.refresh();
+            advance_until("phase", "day_speech");
+            guest.refresh();
+            reconnect(guest);
+            require(guest.self.at("current_game").at("knowledge").back() == expected, "reconnect changed the private answer or exposed the issuer");
+            for (auto* reader : {&host, &guest, &guard, &source}) {
+                const auto history = replay(*reader, "0").at("events");
+                int answers = 0;
+                for (const auto& event : history) {
+                    if (event.value("kind", "") != "decision_choice") continue;
+                    ++answers;
+                    require(event.at("event") == "knowledge" && event.at("window_id") == expected.at("window_id") && event.at("decision_id") == expected.at("decision_id"), "private answer replay used the wrong window");
+                    require(event.at("targets") == expected.at("targets") && event.at("choice") == "accept", "private answer replay lost its contents");
+                    require(!event.contains("actor") && !event.contains("source") && !event.contains("skill"), "private answer replay revealed the issuer");
+                }
+                require(answers == (reader == &guest ? 1 : 0), "missing, duplicated or misdirected private decision");
+            }
+            const auto& resumed = host.room.at("current_game");
+            if (victim != speaker) require(resumed.at("speaker") == speaker, "guarded explosion skipped a living speaker");
+            const auto& seats = resumed.at("participants");
+            require(seats.at(guest.self.at("seat").get<std::size_t>()).at("alive") == true && seats.at(victim.get<std::size_t>()).at("alive") == false, "independent wounds diverged in public snapshots");
+            const auto ack = ok(host.link->request("sync_events", {{"data", {{"private_stream_id", host.self.at("private_stream_id")}, {"game_id", host.room.at("game_id")}, {"public_seq", "0"}, {"private_seq", "0"}}}}));
+            const auto after = std::stoull(ack.at("after_version").get<std::string>());
+            const auto shared = host.link->until([&](const Json& e) {
+                return e.value("event", "") == "sync_batch" && e.at("stream") == "public" && std::stoull(e.at("version").get<std::string>()) > after;
+            });
+            bool invited = false, exploded = false;
+            for (const auto& e : shared.at("events")) {
+                require(e.value("event", "") != "knowledge" && e.value("event", "") != "card_revealed" && e.value("event", "") != "public_skill_used", "public replay disclosed hidden skill");
+                if (e.at("event") == "explosion_invitation") {
+                    require(!e.contains("actor") && !e.contains("source") && e.at("target") == guest.self.at("seat"), "invitation disclosed the issuer");
+                    invited = true;
+                }
+                if (e.at("event") == "induced_explosion") exploded = e.at("actor") == guest.self.at("seat") && e.at("target") == victim;
+            }
+            require(invited && exploded, "missing public invitation or explosion");
+            abort_match();
+        }
         void collaboration_windows() {
             auto config = ok(host.command({{"action", "get_template"}})).at("configuration");
             config["action"] = "set_template";
@@ -646,9 +745,7 @@ namespace {
             }
             for (const auto& key : catalog.at("presets")) {
                 const auto config = ok(host.command({{"action", "get_template"}, {"preset", key}})).at("configuration");
-                const bool single = key == "six_player_open" || key == "awakened_lonely_maiden" || key == "cursed_fox_crow" ||
-                                    key == "ten_knight_white_wolf_king" || key == "ten_miracle_merchant";
-                require(config.at("rules").at("sheriff_badge_explosion") == (single ? "single" : "double"), "unexpected preset sheriff badge rule");
+                check_preset_rules(key.get_ref<const std::string&>(), config.at("rules"));
             }
             expect_listing(13, 12, 12, "standard");
             auto observer = connect("directoryViewer");
@@ -1258,6 +1355,8 @@ int main(int argc, char** argv) {
         Table table(argv[1], family);
         if (scenario == "guarded_clock")
             table.guarded_clock();
+        else if (scenario == "awakening_privacy")
+            table.awakening_privacy();
         else if (scenario == "collaboration_windows")
             table.collaboration_windows();
         else if (scenario == "eliminated_observer")

@@ -19,6 +19,7 @@ namespace game_logic {
             for (std::size_t i = 0; i < TEMPLATE_CATALOG.size(); ++i) {
                 const auto& preset = TEMPLATE_CATALOG[i];
                 if (static_cast<std::size_t>(preset.id) != i + 1 || preset.key.empty()) return false;
+                if (preset.witch_self_save == SelfSavePolicy::unconfigured || preset.witch_self_save >= SelfSavePolicy::SIZE) return false;
                 std::array<bool, static_cast<std::size_t>(RoleId::SIZE)> seen{};
                 unsigned count = 0;
                 for (const auto& card : preset.deck) {
@@ -37,7 +38,7 @@ namespace game_logic {
         constexpr Duration SHERIFF_SPEECH_TIMEOUT{210000};
         constexpr Duration SELF_DESTRUCT_LAST_WORDS_TIMEOUT{75000};
         constexpr auto MAX_PHASE_DURATION = std::chrono::minutes{75};
-        constexpr std::array NIGHT_ORDER{NightStep::exchange, NightStep::fear, NightStep::devour, NightStep::redirect, NightStep::modifiers, NightStep::idol, NightStep::copy, NightStep::grant, NightStep::transfer, NightStep::dream, NightStep::guard, NightStep::bindings, NightStep::mist, NightStep::wolves, NightStep::extra_attack, NightStep::seer, NightStep::hunt, NightStep::witch};
+        constexpr std::array NIGHT_ORDER{NightStep::exchange, NightStep::fear, NightStep::devour, NightStep::redirect, NightStep::modifiers, NightStep::idol, NightStep::copy, NightStep::grant, NightStep::transfer, NightStep::dream, NightStep::guard, NightStep::bindings, NightStep::mist, NightStep::wolves, NightStep::conversion, NightStep::extra_attack, NightStep::seer, NightStep::hunt, NightStep::witch};
         static_assert(NIGHT_ORDER.size() == static_cast<std::size_t>(NightStep::SIZE));
         constexpr EnumOrder<NightStep> NIGHT_RANK{NIGHT_ORDER};
         constexpr std::array TIMED_PHASES{
@@ -57,6 +58,9 @@ namespace game_logic {
             PhasePolicy{Phase::before_exile, DECISION_TIMEOUT, TimeoutAction::pass},
             PhasePolicy{Phase::after_vote, DECISION_TIMEOUT, TimeoutAction::pass},
             PhasePolicy{Phase::alchemy, DECISION_TIMEOUT, TimeoutAction::pass},
+            PhasePolicy{Phase::duel_pursuit, DECISION_TIMEOUT, TimeoutAction::pass},
+            PhasePolicy{Phase::induced_explosion, DECISION_TIMEOUT, TimeoutAction::pass},
+            PhasePolicy{Phase::dream_execution, DECISION_TIMEOUT, TimeoutAction::pass},
         };
         constexpr auto TIMEOUTS = []() consteval {
             std::array<TimeoutAction, static_cast<std::size_t>(Phase::SIZE)> actions{};
@@ -143,7 +147,7 @@ namespace game_logic {
             game_template.deck.assign(metadata.deck.begin(), metadata.deck.end());
             auto& rules = game_template.rules;
             rules.victory_mode = metadata.victory;
-            rules.witch_self_save = SelfSavePolicy::forbidden;
+            rules.witch_self_save = metadata.witch_self_save;
             rules.simultaneous_guard_save = GuardSavePolicy::die;
             rules.exile_tie = rules.sheriff_tie = TiePolicy::revote;
             rules.unavailable_player = UnavailablePolicy::eliminate_removed;

@@ -392,6 +392,42 @@ test('speech prompts join both parts of a turn interrupted by a duel and keep la
     assert.doesNotMatch(lastWords,/发言顺序|第 1 位|空过|后续|归票/);
 });
 
+test('a guarded explosion preserves earlier campaign and runoff turns without guessing missing speech',async t=>{
+    const {request,description}=captureTools(t);
+    const p=player(), board=p.room.current_game;
+    board.configuration.deck.awakened_guard=1;
+    const open=(window_id,phase,speaker=null)=>({event:'window_opened',window_id,day:1,night:1,phase,speaker});
+    const rows=events=>events.map((event,i)=>({stream:'public',event:{seq:String(i+1),...event}}));
+    for(const [phase,vote] of [['sheriff_speech','sheriff_vote'],['tie_speech','tie_vote']]) {
+        const runoff=phase==='tie_speech';
+        Object.assign(board,{phase,day:1,night:1,speaker:2,window_id:'8',speech:{current:2,order:[2,3],index:0,next:3},
+            vote:runoff ? {kind:'sheriff',round:1,candidates:[1,2,3]} : null});
+        p.self.actions=[{action:'game_chat',channel:'game'},{action:'end_speech'}];
+        p.self.chat.game='write';
+        const campaign=[open('4',phase,0),open('5',runoff?'sheriff_vote':'sheriff_signup'),open('6',phase,1),
+            {event:'chat',channel:'game',window_id:'6',seat:1,text:'先说我的看法。'},open('7',phase,2),
+            {event:'chat',channel:'game',window_id:'7',seat:2,text:'我也参选。'},
+            {event:'public_skill_used',skill:'self_destruct',window_id:'7',actor:4,targets:[]},
+            {event:'card_revealed',seat:4,role:'werewolf'},open('8',phase,2)];
+        await request(p,rows(campaign));
+        assert.match(description('speak'),/本轮发言顺序为 1 号 → 2 号 → 3 号。你是第 2 位，共 3 位。无人空过。后续可发言：3 号。/);
+        await request(p,rows(campaign).slice(-1),true);
+        assert.match(description('speak'),/当前可见发言顺序.*空过情况记录不全/);
+
+        Object.assign(board,{phase:vote,speaker:null,window_id:'10',speech:null,
+            vote:{kind:'sheriff',round:runoff?1:0,candidates:[1,2,3]}});
+        p.self.actions=[{action:'vote',candidates:[1,2,3,null]}];
+        p.self.chat.game='read';
+        const ballot=rows([...campaign,open('9',phase,3),
+            {event:'chat',channel:'game',window_id:'9',seat:3,text:'过'},open('10',vote)]);
+        await request(p,ballot);
+        assert.match(description('vote'),/本轮已发言：1 号、2 号、3 号。无人空过/);
+        await request(p,ballot.slice(-4),true);
+        assert.match(description('vote'),/本轮已发言：3 号。空过情况记录不全/);
+        assert.doesNotMatch(description('vote'),/已空过|无人空过/);
+    }
+});
+
 test('speech requests include the public native skills of the active deck on every turn',async t=>{
     const request=mockDecisionRequest(t);
     const p=player([{action:'game_chat',channel:'game'}]);

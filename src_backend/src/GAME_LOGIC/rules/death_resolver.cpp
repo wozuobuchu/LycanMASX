@@ -13,7 +13,7 @@ namespace game_logic {
         batch.before.count = g.seats_.size();
         for (const auto& [seat, id] : g.seats_) {
             const auto& p = g.player(seat);
-            batch.before.seats[seat] = {id, {p.faction, p.victory_group}, p.life != LifeState::eliminated, p.idol, p.dealt_role == RoleId::awakened_lonely_maiden};
+            batch.before.seats[seat] = {id, {p.faction, p.victory_group}, p.life != LifeState::eliminated, p.idol, p.dealt_role == RoleId::awakened_lonely_maiden, p.converted};
         }
     }
 
@@ -35,6 +35,8 @@ namespace game_logic {
         victim.death_announced = true;
         victim.can_speak = false;
         victim.can_vote = false;
+        // A publicly certain death can precede its final cause while dawn awaits a rescue.
+        if (g.election_.pending) g.election_.candidates.erase(seat);
         g.events_.emplace_back(DeathAnnounced{seat});
     }
 
@@ -49,7 +51,8 @@ namespace game_logic {
         // Saving an earlier wound cannot undo a certain daytime death or its fate chain.
         const bool certain = rules.prevention_for(hit).kind == PreventionKind::lethal;
         if (certain) {
-            if (g.definition_.game_template.rules.reveal_eliminated_roles) g.reveal(hit.seat);
+            if (hit.induced_self_destruction()) batch.induced_exploder = hit.seat;
+            if (g.definition_.game_template.rules.reveal_eliminated_roles && batch.induced_exploder != hit.seat) g.reveal(hit.seat);
             announce(hit.seat);
             expand_links(hit, own_hit);
         }
@@ -66,7 +69,13 @@ namespace game_logic {
             auto& victim = g.player(hit.seat);
             if (victim.life == LifeState::eliminated) {
                 if (hit.at_night) g.night_.dawn_survivors[hit.seat] = false;
-                if (auto& record = batch.records[hit.seat]) DeathRules::merge_follow(*record, hit);
+                if (auto& record = batch.records[hit.seat]) {
+                    // Keep the earlier cause for order and skills. A blocked daytime strike adds no speech.
+                    if (record->death.at_night && hit.cause == DeathCause::self_destruct_attack && hit.skill == SkillId::induce_explosion &&
+                        rules.prevention_for(hit).kind == PreventionKind::lethal)
+                        record->induced_last_words = true;
+                    DeathRules::merge_follow(*record, hit);
+                }
                 return;
             }
             if (defer(hit)) return;
@@ -85,8 +94,7 @@ namespace game_logic {
                     break;
                 }
                 case PreventionKind::transfer:
-                    defense.substitute->instance->effect_spent = true;
-                    if (hit.cause == DeathCause::exile) g.reveal(hit.seat);
+                    trigger_substitute(*defense.substitute);
                     hit = hit.transferred_to(defense.substitute->targets.seats[0]);
                     continue;
                 case PreventionKind::lethal:
@@ -100,6 +108,15 @@ namespace game_logic {
         throw RuleFailure{FailureKind::progression};
     }
 
+    void DeathResolver::trigger_substitute(const Link& link) {
+        // Charge the actual transfer even if protection later saves the substitute.
+        link.instance->effect_spent = true;
+        const auto skill = skill_definition(link.instance->skill_id).key;
+        g.learn(link.actor, g.window(), SkillTriggered{skill, link.wire_id});
+        g.reveal(link.actor);
+        g.events_.emplace_back(PublicSkillUsed{g.window(), skill, link.actor, {}});
+    }
+
     void DeathResolver::confirm(const DeathSource& hit) {
         auto& victim = g.player(hit.seat);
         if (victim.life == LifeState::eliminated || batch.records[hit.seat]) throw RuleFailure{FailureKind::invalid_state};
@@ -111,7 +128,11 @@ namespace game_logic {
         std::erase_if(g.persistent_.servants, [&](const auto& servant) { return servant.target == hit.seat; });
         if (hit.at_night || hit.cause == DeathCause::departure) g.night_.dawn_survivors[hit.seat] = false;
         if (hit.cause == DeathCause::exile) g.persistent_.previous_exile = hit.seat;
-        if (g.definition_.game_template.rules.reveal_eliminated_roles) g.reveal(hit.seat);
+        if (hit.induced_self_destruction()) batch.induced_exploder = hit.seat;
+        if (batch.induced_exploder == hit.seat)
+            victim.death_skills_disabled = true;
+        else if (g.definition_.game_template.rules.reveal_eliminated_roles)
+            g.reveal(hit.seat);
 
         for (const auto& [seat, id] : g.seats_) {
             const auto& heir = batch.before.seats[seat];
@@ -121,6 +142,7 @@ namespace game_logic {
             else
                 inherit(seat, hit);
         }
+        g.transfer_team_vote();
         expand_links(hit);
         announce(hit.seat);
     }
@@ -146,11 +168,11 @@ namespace game_logic {
             auto hit = batch.follows.front();
             batch.follows.pop_front();
             if (hit.at_night) {
-                if (g.night_.dawn_protections[hit.seat].prevents(hit.cause, hit.bypass_protection)) continue;
-                std::vector<std::shared_ptr<SkillState>> spent;
+                if (g.night_.dawn_protections[hit.seat].prevents(hit)) continue;
+                std::vector<Link> spent;
                 const auto result = rules.redirect(hit, spent);
-                for (const auto& source : spent)
-                    source->effect_spent = true;
+                for (const auto& link : spent)
+                    trigger_substitute(link);
                 if (!result) continue;
                 hit = *result;
             }

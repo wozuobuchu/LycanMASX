@@ -72,6 +72,9 @@ int main() {
         }));
         check(game.rules.sheriff_enabled == preset.sheriff_enabled && game.rules.victory_mode == preset.victory);
         check(game.rules.sheriff_badge_explosion == preset.sheriff_badge_explosion);
+        check(game.rules.witch_self_save == preset.witch_self_save);
+        check(game.rules.reveal_eliminated_roles == preset.reveal_eliminated);
+        check(game.rules.first_night_attacks == preset.first_night_actions && game.rules.first_night_charm == preset.first_night_actions);
         check(!make_definition({preset.id, 0}) && !preset.deck.empty());
     }
 

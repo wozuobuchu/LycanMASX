@@ -15,6 +15,8 @@
             template.rules.revealEliminatedRoles ? t('revealOnExit') : t('hiddenOnExit'),
             template.rules.sheriff ? t('sheriff') : t('noSheriff'),
             badgeExplosion.name + ' ' + badgeExplosion.modes[template.rules.sheriffBadgeExplosion],
+            ...(template.deck.some(([role]) => role === 'witch' || role === 'awakened_witch')
+                ? [t('selfSave') + ' ' + ruleValueName(template.rules.witchSelfSave,language)] : []),
         ];
     }
     const translations = $derived(languages.map(cells));

@@ -13,8 +13,8 @@ namespace game_sync::wire {
     using game_logic::SeatId;
     using game_logic::SeatTargets;
     using game_logic::SkillOrigin;
-    inline constexpr std::string_view PHASES[]{"preparation", "dealing", "night_actions", "night_resolution", "sheriff_signup", "sheriff_speech", "sheriff_vote", "dawn", "day_speech", "exile_vote", "tie_speech", "tie_vote", "death_skill", "last_words", "badge_transfer", "finished", "speech_order", "collaboration", "before_exile", "after_vote", "alchemy"};
-    inline constexpr std::string_view STEPS[]{"guard", "wolves", "seer", "witch", "fear", "devour", "exchange", "redirect", "modifiers", "idol", "copy", "grant", "transfer", "dream", "bindings", "extra_attack", "hunt", "mist"};
+    inline constexpr std::string_view PHASES[]{"preparation", "dealing", "night_actions", "night_resolution", "sheriff_signup", "sheriff_speech", "sheriff_vote", "dawn", "day_speech", "exile_vote", "tie_speech", "tie_vote", "death_skill", "last_words", "badge_transfer", "finished", "speech_order", "collaboration", "before_exile", "after_vote", "alchemy", "duel_pursuit", "induced_explosion", "dream_execution"};
+    inline constexpr std::string_view STEPS[]{"guard", "wolves", "seer", "witch", "fear", "devour", "exchange", "redirect", "modifiers", "idol", "copy", "grant", "transfer", "dream", "bindings", "extra_attack", "hunt", "mist", "conversion"};
     inline constexpr std::string_view ORIGINS[]{"role", "granted", "copied", "template_specific", "borrowed"};
     inline constexpr std::string_view REASONS[]{"victory", "administrator_abort", "room_closed", "no_participants", "resource_failure", "round_limit_draw"};
     static_assert(std::size(PHASES) == static_cast<std::size_t>(Phase::SIZE));

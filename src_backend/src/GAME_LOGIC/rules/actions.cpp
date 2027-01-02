@@ -1,6 +1,5 @@
 #include "../game.hpp"
 #include "action_rules.hpp"
-#include "death_resolver.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -48,10 +47,6 @@ namespace game_logic {
     bool Game::team_target_allowed(SeatId effective) const {
         return alive(effective) && !player(effective).delayed_until_day && (!night_.mist_targets.count || night_.mist_targets.contains(effective));
     }
-    bool Game::team_attack_allowed() const {
-        return !night_.wolf_pack_feared && !night_.team_attack_weakened && night_.disrupted_wolves.empty() &&
-               (state_.phase.night != 1 || definition_.game_template.rules.first_night_attacks);
-    }
 
     Game::ActionProgress Game::use_skill(SeatId actor, const UseSkill& action, const std::shared_ptr<SkillState>& instance) {
         auto invocation = std::make_shared<SkillInvocation>();
@@ -75,7 +70,8 @@ namespace game_logic {
             return {FlowStep::wait_for_input, is_team_vote(action.skill_id) ? ActionProgress::Audience::pack : ActionProgress::Audience::actor};
         }
         resolution_.immediate.invocation = std::move(invocation);
-        return {FlowStep::resolve_skill};
+        const auto audience = action.skill_id == SkillId::awakened_protect ? ActionProgress::Audience::actor : ActionProgress::Audience::room;
+        return {FlowStep::resolve_skill, audience};
     }
 
     FlowStep Game::resolve_skill() {
@@ -90,7 +86,6 @@ namespace game_logic {
         const auto& action = *execution.invocation;
         const auto actor = action.actor;
         const auto original_phase = action.phase;
-        const bool during_election = sheriff_election_window();
         const auto& effect = execution.effect;
         // Prevention has finished. Spend the active skill before processing remaining passives.
         charge_skill(execution);
@@ -99,32 +94,7 @@ namespace game_logic {
         const bool applied = execution.result != SkillResult::ineffective;
         if (!effect.interrupt && SPEECH_WINDOWS.contains(original_phase))
             return FlowStep::wait_for_input;
-        if (effect.interrupt) {
-            resolution_.continuation = *effect.interrupt;
-            if (effect.interrupt == Continuation::resume_speech) {
-                day_.suspended_phase = original_phase;
-                day_.suspended_speech = day_.speaking;
-            }
-            day_.speaking.reset();
-            if (effect.explosion != Explosion::none) day_.voting.reset();
-        }
-        if (effect.explosion != Explosion::none && during_election) {
-            const bool double_explosion = definition_.game_template.rules.sheriff_badge_explosion == BadgeExplosionPolicy::double_explosion;
-            ++election_.explosions;
-            if (effect.explosion == Explosion::cancel_election || election_.explosions >= (double_explosion ? 2 : 1)) {
-                election_.pending = false;
-                const std::uint16_t round = original_phase == Phase::tie_speech ? 1 : 0;
-                events_.emplace_back(VoteResult{window(), VoteKind::sheriff, round, "no_sheriff", {}});
-                change_badge({}, "election_cancelled");
-            }
-        }
-        if (night_.deferred_dawn && effect.interrupt == Continuation::night) {
-            // Public daytime follows are settled before the rescue window, while their responses wait for dawn.
-            DeathResolver(*this).settle_public_follows();
-            if (status() != GameStatus::running) return FlowStep::wait_for_input;
-            night_.resume_after_alchemy = true;
-            return offer_alchemy() ? FlowStep::wait_for_input : FlowStep::finish_alchemy;
-        }
+        if (effect.interrupt) return continue_interrupt(effect);
         if (original_phase == Phase::before_exile) {
             // An ineffective restart follows the same ballot path as a declined flip.
             if (applied) return open_speeches({actor}, Phase::day_speech);
@@ -134,6 +104,22 @@ namespace game_logic {
         window_.decisions.clear();
         window_.choice_actor.reset();
         return FlowStep::resolve_deaths;
+    }
+
+    void Game::remember_decision(SeatId actor, const DecisionResponse& response) {
+        if (phase() == Phase::badge_transfer) return;
+        // At the deadline a helper may already have answered one of several invitations or left the game.
+        const auto offer = ActionRules(*this).describe_decision(actor, response.decision_id);
+        if (offer.choices.empty()) return;
+        // Only copy fields visible in this seat's offer. Successful skill decisions already went through use_skill.
+        PrivateDecisionChoice decision{phase(), response};
+        if (offer.skill) {
+            decision.skill = skill_definition(offer.skill->instance.skill_id).key;
+            decision.wire_id = offer.skill->instance.wire_id;
+        }
+        decision.target = offer.target;
+        decision.helpers = offer.helpers;
+        learn(actor, window(), decision);
     }
 
     Game::ActionProgress Game::apply_action(SeatId actor, const ValidatedAction& validated) {
@@ -174,6 +160,10 @@ namespace game_logic {
                     return {FlowStep::next_speech};
             }
         } else if (const auto* answer = std::get_if<DecisionResponse>(&action)) {
+            remember_decision(actor, *answer);
+            if (phase() == Phase::dream_execution) return {finish_dream_execution(answer->choice == Choice::accept)};
+            if (phase() == Phase::duel_pursuit && answer->choice == Choice::accept) return {pursue_duel(answer->targets.seats[0])};
+            if (phase() == Phase::induced_explosion && answer->choice == Choice::accept) return {answer_induction(actor, answer->targets.seats[0])};
             if (phase() == Phase::collaboration) {
                 auto& group = night_.collaborations.at(validated.index);
                 auto& response = group.responses.at(actor);

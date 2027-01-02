@@ -31,9 +31,13 @@ html:has(.catalog-detail.keep-scrollbar-gutter:modal) { scrollbar-gutter: stable
 }
 .catalog-detail .info-cells .caption-frame > bdi { align-content:center; }
 @container (width < 520px) {
-    .catalog-detail .info-cells li:last-child:nth-child(5) { grid-column:1/-1; }
+    .catalog-detail .info-cells li:last-child:nth-child(odd) { grid-column:1/-1; }
 }
 @container (width >= 520px) {
     .catalog-detail .detail-body .info-cells { grid-template-columns:1fr 1fr 1.35fr 1fr 2fr; }
     .catalog-detail .detail-body .info-cells:has(> :nth-child(6)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    /* A fox and a witch add two rules. Keep the four short labels above the three longer ones. */
+    .catalog-detail .detail-body .info-cells:has(> :nth-child(7)) { grid-template-columns:repeat(12,minmax(0,1fr)); }
+    .catalog-detail .info-cells:has(> :nth-child(7)) li { grid-column:span 3; }
+    .catalog-detail .info-cells:has(> :nth-child(7)) li:nth-child(n+5) { grid-column:span 4; }
 }

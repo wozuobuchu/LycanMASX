@@ -12,6 +12,10 @@ namespace game_logic {
     struct DeathAnnounced {
         SeatId seat;
     };
+    struct BearResult {
+        std::uint16_t day, night;
+        bool roared;
+    };
     struct BallotsPublished {
         VoteState vote;
     };
@@ -34,6 +38,15 @@ namespace game_logic {
         SeatId actor;
         SeatTargets targets;
     };
+    // An invitation never carries the source seat or a link to the owner's private skill.
+    struct ExplosionInvitation {
+        WindowId window;
+        SeatId target;
+    };
+    struct InducedExplosion {
+        WindowId window;
+        SeatId actor, target;
+    };
     struct CrowVotesAdded {
         WindowId window;
         std::uint16_t round;
@@ -52,7 +65,7 @@ namespace game_logic {
         std::optional<SeatId> previous, holder;
         std::string_view reason;
     };
-    using RuleEvent = std::variant<WindowOpened, DeathAnnounced, BallotsPublished, Learned, CardRevealed, CardDealt, PublicSkillUsed, VoteResult, BadgeChanged, CrowVotesAdded>;
+    using RuleEvent = std::variant<WindowOpened, DeathAnnounced, BallotsPublished, Learned, CardRevealed, CardDealt, PublicSkillUsed, VoteResult, BadgeChanged, CrowVotesAdded, ExplosionInvitation, InducedExplosion, BearResult>;
     /** @brief Return the sole authorized viewer or an empty value for a public event.
      * Every new event must explicitly choose its audience. */
     inline std::optional<PlayerId> event_owner(const RuleEvent& event) noexcept {
@@ -61,9 +74,12 @@ namespace game_logic {
             std::optional<PlayerId> operator()(const CardDealt& value) const noexcept { return value.owner; }
             std::optional<PlayerId> operator()(const WindowOpened&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const DeathAnnounced&) const noexcept { return {}; }
+            std::optional<PlayerId> operator()(const BearResult&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const BallotsPublished&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const CardRevealed&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const PublicSkillUsed&) const noexcept { return {}; }
+            std::optional<PlayerId> operator()(const ExplosionInvitation&) const noexcept { return {}; }
+            std::optional<PlayerId> operator()(const InducedExplosion&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const VoteResult&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const BadgeChanged&) const noexcept { return {}; }
             std::optional<PlayerId> operator()(const CrowVotesAdded&) const noexcept { return {}; }

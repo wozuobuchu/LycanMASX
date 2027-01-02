@@ -38,6 +38,9 @@ namespace game_logic {
         ten_knight_white_wolf_king,  // Ten-player knight and white wolf king family.
         ten_miracle_merchant,        // Ten-player miracle merchant family.
         twelve_awakened_lonely_maiden, // Twelve-player awakened lonely maiden family.
+        moonlit_abyss,
+        awakened_knight,
+        awakened_dream_weaver,
         SIZE                    // Number of entries; not a valid identifier.
     };
 } // namespace game_logic

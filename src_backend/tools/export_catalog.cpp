@@ -1,4 +1,5 @@
 #include "GAME_LOGIC/templates/template_catalog.hpp"
+#include "GAME_NET/template_config.hpp"
 #include "GAME_SYNC/encoding.hpp"
 
 #include <array>
@@ -56,14 +57,15 @@ namespace {
             entry["enumId"] = id;
             entry["trigger"] = triggers.at(static_cast<std::size_t>(skill.trigger));
             if (skill.trigger == SkillTrigger::active) {
-                if (skill.night_step != NightStep::SIZE) {
+                if (skill.night_step != NightStep::SIZE)
                     entry["night"] = game_sync::wire::STEPS[static_cast<std::size_t>(skill.night_step)];
-                } else {
-                    auto windows = Json::array();
-                    for (std::size_t i = 0; i < std::size(game_sync::wire::PHASES); ++i)
-                        if (skill.active_in(static_cast<Phase>(i))) windows.push_back(game_sync::wire::PHASES[i]);
-                    entry["windows"] = std::move(windows);
+                // A night step and daytime windows can belong to the same skill instance.
+                auto windows = Json::array();
+                for (std::size_t i = 0; i < std::size(game_sync::wire::PHASES); ++i) {
+                    const auto phase = static_cast<Phase>(i);
+                    if (phase != Phase::night_actions && skill.active_in(phase)) windows.push_back(game_sync::wire::PHASES[i]);
                 }
+                if (!windows.empty()) entry["windows"] = std::move(windows);
             }
             entry["priority"] = skill.priority;
             if (skill.max_uses_per_game) entry["uses"] = *skill.max_uses_per_game;
@@ -89,6 +91,7 @@ namespace {
             entry["victory"] = preset.victory == VictoryMode::eliminate_opposing_faction ? "eliminate_faction" : "eliminate_group";
             entry["revealEliminatedRoles"] = preset.reveal_eliminated;
             entry["firstNightActions"] = preset.first_night_actions;
+            entry["witchSelfSave"] = game_net::SELF_SAVE.at(static_cast<std::size_t>(preset.witch_self_save) - 1);
         }
         validate_ids<TemplateId>(result, template_by_key);
         return result;

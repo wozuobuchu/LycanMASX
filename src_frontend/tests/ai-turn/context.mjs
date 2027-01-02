@@ -151,6 +151,96 @@ test('a seat can find an earlier claim verbatim and revise it against a later pa
     assert.deepEqual(history.recalled,[{source:'private',event:{...ownEvent,period:'night/1'}}]);
 });
 
+test('private decisions survive prompt history, recall and snapshot-only recovery',()=>{
+    const p=player();
+    const common={kind:'decision_choice',day:1,night:1,targets:[]};
+    const records=[
+        {...common,phase:'duel_pursuit',decision_id:'10',window_id:'4',choice:'accept',targets:[0]},
+        {...common,phase:'duel_pursuit',decision_id:'11',window_id:'5',choice:'reject'},
+        {...common,phase:'induced_explosion',decision_id:'12',window_id:'6',choice:'timeout'},
+        {kind:'dream_activity',day:1,night:2,window_id:'7',target:0,acted:false},
+        {...common,night:2,phase:'dream_execution',decision_id:'13',window_id:'7',choice:'accept'},
+    ];
+    const rows=records.map((record,i)=>({stream:'private',event:{...record,event:'knowledge',seq:String(i+1)}}));
+    p.self.current_game.knowledge=records;
+    const restored=inspect(p);
+    assert.deepEqual(restored.private.knowledge,records);
+    assert.match(restored.knowledgeGuide,/decision_choice.*timeout.*window_id.*dream_activity.*原选席.*acted.*实际梦游者/);
+    const recent=inspect(p,rows).history.find(stream=>stream.source==='private').recent;
+    assert.deepEqual(recent.map(row=>row.choice),['accept','reject','timeout',undefined,'accept']);
+    const hits=inspect(p,rows,'窗口7').recalled;
+    assert.deepEqual(hits,rows.slice(-2).map(({event})=>({source:'private',event:{...event,period:'night/2'}})));
+    assert.doesNotMatch(JSON.stringify(inspect(player())),/decision_choice/);
+});
+
+test('only the recipient sees the same knowledge in the restored hand, recent history and recall',()=>{
+    const p=player();
+    const decision={kind:'decision_choice',targets:[]};
+    const records=[
+        {...decision,phase:'speech_order',choice:'counterclockwise',decision_id:'31'},
+        {...decision,phase:'after_vote',choice:'reject',decision_id:'32',skill:'retaliate_against_voters',skill_instance_id:'1'},
+        {...decision,phase:'collaboration',choice:'timeout',decision_id:'33',target:0,helpers:[2,3]},
+        {kind:'skill_choice',automatic:true,skill:'choose_idol',skill_instance_id:'2',source:{origin:'role'},targets:[1]},
+        {kind:'alchemy_wound',target:null},
+        {kind:'skill_acquired',skill:'poison',skill_instance_id:'3',source:{origin:'borrowed',seat:0},duration:'night'},
+        {kind:'skill_acquired',skill:'shoot',skill_instance_id:'4',source:{origin:'granted',seat:1},duration:'permanent'},
+        {kind:'team_vote_acquired',lost_skills:false},
+        {kind:'inheritance',target:1,role:'awakened_lonely_maiden',faction:3},
+        {kind:'converted'},
+        {kind:'dream_activity',target:0,acted:false},
+        {kind:'skill_triggered',skill:'awakened_charm',skill_instance_id:'5'},
+    ].map((record,i)=>({...record,day:1,night:i<2 ? 1 : 2,window_id:String(11+i)}));
+    const reports=structuredClone(records);
+    Object.assign(reports[2],{actor:9,approved:true,answers:['hidden'],source:{seat:9},targets:[9]});
+    reports[3].source.actor=9;
+    Object.assign(reports.at(-3),{actor:9,target:9,source:{seat:9}});
+    Object.assign(reports.at(-2),{actor:9,targets:[9],source:{seat:9}});
+    Object.assign(reports.at(-1),{target:9,targets:[9]});
+    p.self.current_game.knowledge=reports;
+    const rows=reports.map((record,i)=>({stream:'private',event:{...record,event:'knowledge',seq:String(i+1)}}));
+    const expected=records.map((record,i)=>({...record,event:'knowledge',seq:String(i+1),period:i<2?'day/1':'night/2'}));
+    const restored=inspect(p);
+    assert.deepEqual(restored.private.knowledge,records);
+    for (const key of ['decision_choice','speech_order','collaboration','automatic','alchemy_wound','skill_acquired',
+        'team_vote_acquired','inheritance','skill_triggered']) assert.ok(restored.knowledgeGuide.includes(key),key);
+    const current=inspect(p,rows);
+    assert.deepEqual(current.history[1].recent,expected);
+    assert.deepEqual(current.history[0].recent,[]);
+    assert.deepEqual(inspect(p,rows,'0号').recalled.map(row=>row.event),[expected[2],expected[5],expected.at(-2)]);
+    assert.deepEqual(inspect(p,rows,'3号').recalled.map(row=>row.event),[expected[2]]);
+    assert.deepEqual(inspect(p,rows,'9号').recalled,[]);
+    assert.deepEqual(inspect(p,rows,'private#12').recalled[0].event,expected.at(-1));
+    assert.deepEqual(inspect(player()).private.knowledge,[]);
+    assert.equal(inspect(player()).knowledgeGuide,undefined);
+});
+
+test('explosion history and recall show the invitee and accepted target without identifying the issuer',()=>{
+    const invitation={event:'explosion_invitation',seq:'1',window_id:'11',target:0};
+    const answer={event:'induced_explosion',seq:'2',window_id:'12',actor:0,target:2};
+    const rows=[{...invitation,actor:9},answer].map(event=>({stream:'public',event:{...event,source:{seat:9},targets:[9]}}));
+    const expected=[invitation,answer].map(event=>({...event,period:null}));
+    assert.deepEqual(inspect(player(),rows).history[0].recent,expected);
+    assert.deepEqual(recallPage(rows,'0号').entries.map(row=>row.event),expected);
+    assert.deepEqual(recallPage(rows,'9号').entries,[]);
+});
+
+test('public dawn history is searchable by day without a window or private substitute details',()=>{
+    const rows=[
+        {event:'bear_result',seq:'1',day:1,night:1,roared:true,seat:9,targets:[8,10]},
+        {event:'bear_result',seq:'2',day:2,night:2,roared:false},
+        {event:'public_skill_used',seq:'3',skill:'awakened_charm',actor:0,targets:[],target:9},
+    ].map(event=>({stream:'public',event}));
+    const view=inspect(player(),rows);
+    const [first,second,trigger]=view.history[0].recent;
+    assert.deepEqual(first,{event:'bear_result',seq:'1',day:1,night:1,roared:true,period:'day/1'});
+    assert.deepEqual(second,{...rows[1].event,period:'day/2'});
+    assert.deepEqual(trigger,{event:'public_skill_used',seq:'3',skill:'awakened_charm',actor:0,targets:[]});
+    assert.match(view.evidenceGuide,/bear_result.*awakened_charm/);
+    assert.deepEqual(recallPage(rows,{query:'bear_result',period:'day/2'}).entries,[{source:'public',event:second}]);
+    assert.deepEqual(recallPage(rows,'9号').entries,[]);
+    assert.deepEqual(view.history[1].recent,[]);
+});
+
 test('each stream includes 32 short older excerpts, 16 full recent events and verbatim recall',()=>{
     const p=player();
     const rows=[];

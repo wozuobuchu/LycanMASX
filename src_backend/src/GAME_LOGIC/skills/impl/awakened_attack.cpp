@@ -7,8 +7,9 @@ namespace game_logic {
     }
 
     bool Skill<SkillId::awakened_attack>::ready(const Game& g, SeatId actor, const SkillState& instance) {
-        const bool requires_pack = instance.enhanced || (instance.origin == SkillOrigin::copied && instance.origin_role == RoleId::werewolf);
-        return !requires_pack || g.wolf_attack_enabled(g.player(actor));
+        // An amplified knife is independent of the recipient's native or copied recipe.
+        if (instance.origin == SkillOrigin::granted) return true;
+        return !role_definition(instance.origin_role).extra_attack_requires_vote || g.has_team_vote(g.player(actor));
     }
 
     SkillResult Skill<SkillId::awakened_attack>::apply(SkillContext& context) {

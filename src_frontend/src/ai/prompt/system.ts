@@ -2,7 +2,7 @@ import { Language } from '../../i18n/index.ts';
 import { promptTranslator } from '../../i18n/prompts.ts';
 
 // Increment when the model-facing contract changes, including the order of the deck guide.
-export const PROMPT_VERSION = 54;
+export const PROMPT_VERSION = 57;
 
 export function systemPrompt(language:Language = Language.Simplified) {
     const t = promptTranslator(language);

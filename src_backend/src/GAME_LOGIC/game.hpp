@@ -138,6 +138,7 @@ namespace game_logic {
         FlowStep begin_night();
         FlowStep close_night_step();
         FlowStep finish_collaborations();
+        FlowStep finish_dream_execution(bool accept);
         FlowStep resolve_night();
         FlowStep begin_election();
         FlowStep finish_election();
@@ -163,18 +164,24 @@ namespace game_logic {
         void prepare_night();
         void queue_exile_inspections();
         void finish_night_abilities();
+        void resolve_conversions();
         void settle_modifiers();
         void collect_night_damage();
+        bool day_protected(SeatId seat) const;
         SeatId effect_target(SeatId actor, SeatId target, SkillId id);
-        void add_damage(SeatId actor, SeatId target, DeathCause cause, SkillId skill, bool bypass = false);
+        void add_damage(SeatId actor, SeatId target, DeathCause cause, SkillId skill, bool bypass = false, std::uint64_t source_instance = 0);
         void apply_poison(SeatId actor, SeatId target, SkillId skill);
         void invoke_passive(SeatId actor, SkillTrigger trigger, bool at_night, SeatTargets targets = {});
         void queue_passive(SeatId actor, const std::shared_ptr<SkillState>& instance, SkillTrigger trigger, bool at_night, SeatTargets targets = {}, DeathCause cause = DeathCause::none);
         void inherit_idol(SeatId actor, const DeathSource& death);
         void acquire_copy(SeatId actor, RoleId role);
         void return_borrowed();
+        static void return_loans(PlayerState& borrower);
         void update_wolf_knowledge();
-        bool wolf_attack_enabled(const PlayerState& actor) const;
+        void transfer_team_vote();
+        bool has_team_vote(const PlayerState& actor) const;
+        bool team_vote_open() const;
+        bool team_attack_allowed() const;
         SeatTargets antidote_targets() const noexcept;
         bool can_self_attack(SeatId actor) const;
         bool offer_alchemy();
@@ -194,6 +201,8 @@ namespace game_logic {
         bool sheriff_election_window() const noexcept;
         bool exile_eligible(SeatId seat) const;
         bool skill_ready(SeatId seat, SkillId skill_id, bool at_night) const;
+        bool sees_team_knife(SeatId seat) const;
+        void disclose_team_knife();
         bool in_night_step(NightStep step) const;
         bool night_skill(SkillId id) const { return in_night_step(skill_definition(id).night_step); }
         static bool matches_step(SkillId id, NightStep step) { return skill_definition(id).night_step == step; }
@@ -203,18 +212,29 @@ namespace game_logic {
         void announce_skill(const SkillInvocation& invocation, SeatTargets public_targets = {});
         void open_window(Phase phase, Duration timeout, std::optional<SeatId> speaker = {});
         void learn(SeatId owner, WindowId window_id, PrivateReport report);
+        void remember_acquisition(SeatId owner, const SkillState& skill);
+        void remember_decision(SeatId actor, const DecisionResponse& response);
         void change_badge(std::optional<SeatId> holder, std::string_view reason);
         FlowStep open_speeches(std::vector<SeatId> order, Phase phase);
         bool eligible_speaker(SeatId seat, Phase phase) const;
         std::vector<SeatId> pk_candidates() const;
         FlowStep open_vote(VoteKind kind, std::vector<SeatId> candidates, std::uint16_t round);
+        void publish_effect(const SkillInvocation& action, const FollowUp& effect);
+        void apply_day_damage(const SkillInvocation& action, const FollowUp& effect);
+        void suspend_speech(Continuation next);
+        FlowStep answer_induction(SeatId actor, SeatId target);
+        FlowStep pursue_duel(SeatId target);
+        FlowStep finish_pursuit();
+        FlowStep settle_interrupt();
+        void record_explosion(Explosion explosion);
+        FlowStep continue_interrupt(const FollowUp& effect);
         FlowStep finish_death_batch();
         void finish(GameOutcome outcome) noexcept;
+        DecisionId add_decision(SeatTargets actors);
         void open_choice(Phase phase, SeatId actor, std::shared_ptr<SkillState> skill = {});
         void queue_skill(std::shared_ptr<const SkillInvocation> invocation);
         void drain_skills();
         bool team_target_allowed(SeatId effective) const;
-        bool team_attack_allowed() const;
         struct ActionProgress {
             FlowStep next = FlowStep::wait_for_input;
             enum class Audience { room,

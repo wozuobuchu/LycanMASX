@@ -125,6 +125,9 @@ export async function checkGuide(page) {
         assert.ok(rules.includes('自爆吞警徽 ' + badgeRule), key);
         assert.ok(rules.includes(preset.victory === 'eliminate_faction' ? '屠城' : '屠边'), key);
         assert.ok(rules.includes(preset.sheriff ? '有警长' : '无警长'), key);
+        const selfSave = key === 'ten_miracle_merchant' ? '仅首夜' : '禁止';
+        const hasWitch = deck.some(role => ['witch', 'awakened_witch'].includes(role.key));
+        assert.deepEqual(rules.filter(label => label.startsWith('女巫自救')), hasWitch ? ['女巫自救 ' + selfSave] : [], key);
         assert.ok(rules.includes(preset.revealEliminatedRoles ? '出局亮牌' : '出局不亮牌'), key);
         assert.equal(rules.includes('咒狐可截胜'), deck.some(role => role.key === 'cursed_fox'), key);
         seen.add(template.key);

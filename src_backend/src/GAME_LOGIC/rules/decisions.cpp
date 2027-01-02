@@ -2,17 +2,13 @@
 #include "death_resolver.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <stdexcept>
 
 namespace game_logic {
     void Game::open_collaboration() {
         open_window(Phase::collaboration, duration(Phase::collaboration));
-        for (auto& collaboration : night_.collaborations) {
-            if (next_decision_ == std::numeric_limits<DecisionId>::max()) throw RuleFailure{FailureKind::progression};
-            collaboration.decision_id = next_decision_++;
-            window_.decisions.push_back({collaboration.decision_id, collaboration.invocation->helpers});
-        }
+        for (auto& collaboration : night_.collaborations)
+            collaboration.decision_id = add_decision(collaboration.invocation->helpers);
     }
     FlowStep Game::finish_collaborations() {
         for (const auto& collaboration : night_.collaborations) {
@@ -58,7 +54,7 @@ namespace game_logic {
     }
     FlowStep Game::finish_alchemy() {
         night_.deferred_dawn = false;
-        resolution_.continuation = night_.resume_after_alchemy ? Continuation::night : Continuation::exile;
+        if (!day_.pursuit) resolution_.continuation = night_.resume_after_alchemy ? Continuation::night : Continuation::exile;
         night_.resume_after_alchemy = false;
         DeathResolver(*this).commit_dawn();
         return FlowStep::resolve_deaths;

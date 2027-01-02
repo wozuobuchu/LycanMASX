@@ -1,7 +1,7 @@
 import type { Action, Pair } from '../../protocol/messages.ts';
 import type { GameSession } from '../../session/game-session.svelte';
 import { actionsFor } from '../action-adapter.ts';
-import { actionMenu, isPrivateChat, onlyFinishingActions, sameOptions } from '../action-menu.ts';
+import { actionMenu, forcedDecline, isPrivateChat, sameOptions } from '../action-menu.ts';
 import { ARCHIVE_RESERVE_MS, canDispatch, exhausted, MAX_WINDOW_REQUESTS, type RequestBudget } from '../budget.ts';
 import type { recoverProgress } from '../decision-recovery.ts';
 import type { GameMemory } from '../game-memory.ts';
@@ -21,12 +21,20 @@ export function deliveryState(s:Connection) {
 
 type Inference = {requestStarted:boolean; resumingRequest:boolean; offered:Action[]};
 
+function finishWithoutInference(menu:Action[]) {
+    // Decline only exhausted offers. Other decisions in the window still need their own answers.
+    const declines = menu.filter(forcedDecline);
+    if (declines.length) return {kind:'automatic',reason:'noTargets',menu:declines} as const;
+    if (menu.length && menu.every(a => a.action === 'end_speech' || a.action === 'pass'))
+        return {kind:'automatic',reason:'handoff',menu} as const;
+}
+
 /** Rebuild an unsent prompt without spending a replacement. Keep the original clock on reconnect. */
 export function reviewRequest(request:Inference, pair:Pair,
     session:Pick<GameSession,'deadline'|'historyPending'|'history'|'queue'>, memory:GameMemory, state:WindowState, now:number) {
     const remaining = (session.deadline ?? 0) - now;
     if (!request.resumingRequest && !session.historyPending && !session.queue?.hasPending && !state.pendingBatch &&
-        remaining > 0 && onlyFinishingActions(actionMenu(pair,session,memory,state))) return 'rebuild';
+        remaining > 0 && finishWithoutInference(actionMenu(pair,session,memory,state))) return 'rebuild';
     if (request.requestStarted) return 'refresh';
     if (!canDispatch(state.budget(),remaining))
         return session.deadline !== null && remaining <= 0 ? 'refresh' : 'cancel';
@@ -34,7 +42,7 @@ export function reviewRequest(request:Inference, pair:Pair,
 }
 
 type Progress = ReturnType<typeof recoverProgress>;
-export type AutomaticReason = 'order'|'profile'|'disabled'|'failures'|'requests'|'handoff';
+export type AutomaticReason = 'order'|'profile'|'disabled'|'failures'|'requests'|'handoff'|'noTargets';
 export type SeatWork =
     | {kind:'resume'; restored:NonNullable<Progress>; passive:boolean}
     | {kind:'request'; menu:Action[]; passive:boolean; permit:RequestBudget};
@@ -67,7 +75,8 @@ export function nextStep(input:ScheduleInput):NextStep {
     if (!menu.length) return {kind:'idle'};
     // A private message alone cannot leave another fetch for a ballot or invitation at the hard cap.
     if (!passive && permit.count === MAX_WINDOW_REQUESTS-1) menu = menu.filter(a => !isPrivateChat(a));
-    if (onlyFinishingActions(menu)) return {kind:'automatic',reason:'handoff',menu};
+    const finish = finishWithoutInference(menu);
+    if (finish) return finish;
     if (!canDispatch(permit,remainingMs)) return {kind:'stop'};
     const delay = wakeDelay(pair,session.history,menu,memory,state,now);
     if (delay !== 0) return {kind:'wait',phase:'waiting',

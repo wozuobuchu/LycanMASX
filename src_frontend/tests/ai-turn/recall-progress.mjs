@@ -27,6 +27,33 @@ function prompt(log,extra={}) {
         gap:false,feedback:null,recall:'',recallLog:log,...extra}));
 }
 
+test('restored recall hits obey the same visibility rules before replacing live history',()=>{
+    const invitation={event:'explosion_invitation',seq:'1',window_id:'6',target:0,period:'day/1'};
+    const dream={event:'knowledge',kind:'dream_activity',seq:'1',window_id:'7',day:1,night:2,target:0,acted:false,period:'night/2'};
+    const entries=[
+        {source:'public',event:{...invitation,actor:9,source:{seat:9}}},
+        {source:'private',event:{...dream,actor:9,targets:[9]}},
+        {source:'public',event:{event:'death',seq:'2',seat:1,observed_window:'6'}},
+    ];
+    const saved=structuredClone(entries);
+    const rows=entries.map(({source,event})=>({stream:source,event}));
+    const expected=[{source:'public',event:invitation},{source:'private',event:dream},entries[2]];
+    const receipt=step('old',entries);
+    const log={calls:[]};
+    recordRecalls(log,[receipt]);
+    for (const view of [
+        prompt({calls:[]},{rows,recentEvents:entries}),
+        prompt({calls:[]},{rows,page:receipt.value}),
+        prompt({calls:[]},{rows,feedback:{window:'8',steps:[receipt]}}),
+        prompt(log,{rows}),
+    ]) {
+        assert.deepEqual(view.recentEvents ?? view.recalled ?? view.feedback?.steps[0].value.entries ?? view.recallEvidence.entries,expected);
+        assert.equal(view.history[0].recent[0].ref,'public#1');
+        assert.equal(view.history[1].recent[0].ref,'private#1');
+        assert.deepEqual(entries,saved);
+    }
+});
+
 test('earlier hits remain readable once across pages, frozen receipts, snapshots and abbreviated history',()=>{
     const text='完整原话'.repeat(18)+'末尾改投', secret='同序号私聊';
     const one=hit('1',text), two=hit('1',secret,'private');
@@ -209,7 +236,7 @@ test('the next worker and archive see the same timed context after a rehost, inc
             {ok:false,reason:'timeout',detail:'timeout'}});
         const reply=await work;
         assert.equal(reply.entry.input,decisionPrompt(wire).prompt);
-        assert.equal(reply.entry.promptVersion,54);
+        assert.equal(reply.entry.promptVersion,57);
         assert.equal(reply.entry.queuedMs,275);
         if (ok) await runner.execute(reply.batch,undefined,false);
         return JSON.parse(reply.entry.input);

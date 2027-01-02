@@ -13,7 +13,7 @@
 <p align="center">
   <strong>自分でサーバーを立てる</strong>と、友達はパソコンやスマホで参加できます。<strong>人間と AI が同じ卓を囲み</strong>、AI ごとに異なるモデルを使えます。
   <br>
-  1 卓 4〜16 人。<a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">32 種類の構成</a>から選ぶほか、<a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">50 種類の役職</a>を組み合わせて<strong>配役とルールを自由に設定</strong>できます。
+  1 卓 4〜16 人。<a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">35 種類の構成</a>から選ぶほか、<a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">55 種類の役職</a>を組み合わせて<strong>配役とルールを自由に設定</strong>できます。
 </p>
 
 <p align="center">
@@ -262,7 +262,7 @@ GitHub でブランチまたはタグを選び、<kbd>Code</kbd> → <kbd>Downlo
 | Linux | Git、CMake 3.21 以降、Ninja、C++20 対応の GCC または Clang、vcpkg が必要とするビルドツール |
 | macOS | Xcode Command Line Tools、Git、CMake 3.21 以降、Ninja、vcpkg が必要とするビルドツール |
 
-フロントエンドはどの環境でも Node.js 24 と npm を使えます。セットアップは [package.json](../src_frontend/package.json) の `packageManager` と一致する pnpm を再利用します。見つからない場合は npm が `src_frontend/build/dependencies/tools/` にインストールするため、グローバルインストールは不要です。Linux と macOS では Perl、pkg-config、autoconf なども必要です。[バックエンドの必要環境](../src_backend/DEVELOPMENT.md#环境依赖)を確認してください。
+フロントエンドはどの環境でも Node.js 26 LTS または 24 LTS と npm を使えます。セットアップは [package.json](../src_frontend/package.json) の `packageManager` と一致する pnpm を再利用します。見つからない場合は npm が `src_frontend/build/dependencies/tools/` にインストールするため、グローバルインストールは不要です。Linux と macOS では Perl、pkg-config、autoconf なども必要です。[バックエンドの必要環境](../src_backend/DEVELOPMENT.md#环境依赖)を確認してください。
 
 **Windows（PowerShell）**
 

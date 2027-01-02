@@ -52,6 +52,7 @@ namespace game_logic {
         void inherit(SeatId heir, const DeathSource& death);
         void expand_links(const DeathSource& death, bool cause_pending = false);
         void drain_follows();
+        void trigger_substitute(const Link& link);
         void expire_day_delays();
         void schedule_responses();
         void schedule_skills(const DeathRecord& record);

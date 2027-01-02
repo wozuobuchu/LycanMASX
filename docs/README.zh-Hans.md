@@ -13,7 +13,7 @@
 <p align="center">
   <strong>自己开服</strong>，朋友用电脑或手机就能加入。<strong>真人与 AI 混合联机</strong>，支持多模型同桌。
   <br>
-  每桌 4–16 席，可选 <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">32 套预设</a>，也能从 <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">50 种身份</a>中<strong>自由配牌，自定房规</strong>。
+  每桌 4–16 席，可选 <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">35 套预设</a>，也能从 <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">55 种身份</a>中<strong>自由配牌，自定房规</strong>。
 </p>
 
 <p align="center">
@@ -262,7 +262,7 @@ AI 可以按日期、发言人、频道和关键词组合回查自己能看到�
 | Linux | Git、CMake 3.21+、Ninja、支持 C++20 的 GCC 或 Clang，以及 vcpkg 所需的系统构建工具 |
 | macOS | Xcode Command Line Tools、Git、CMake 3.21+、Ninja，以及 vcpkg 所需的系统构建工具 |
 
-三个平台都可使用 Node.js 24 和 npm 准备前端环境。前端下载脚本会复用符合 [package.json](../src_frontend/package.json) 中 `packageManager` 版本的 pnpm。找不到匹配版本时，脚本会用 npm 把它安装到 `src_frontend/build/dependencies/tools/`，无需全局安装。Linux 和 macOS 的依赖还涉及 Perl、pkg-config、autoconf 等工具，完整清单见[后端环境依赖](../src_backend/DEVELOPMENT.md#环境依赖)。
+三个平台都可使用 Node.js 26 LTS 或 24 LTS，配合 npm 准备前端环境。前端下载脚本会复用符合 [package.json](../src_frontend/package.json) 中 `packageManager` 版本的 pnpm。找不到匹配版本时，脚本会用 npm 把它安装到 `src_frontend/build/dependencies/tools/`，无需全局安装。Linux 和 macOS 的依赖还涉及 Perl、pkg-config、autoconf 等工具，完整清单见[后端环境依赖](../src_backend/DEVELOPMENT.md#环境依赖)。
 
 **Windows（PowerShell）**
 

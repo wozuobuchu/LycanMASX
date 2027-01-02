@@ -1,4 +1,4 @@
-import { actionKey, canInterruptSpeech, type StepRef } from '../../protocol/actions.ts';
+import { actionKey, isSpeechSkill, type StepRef } from '../../protocol/actions.ts';
 import type { Action, Fields, Pair } from '../../protocol/messages.ts';
 import type { GameSession } from '../../session/game-session.svelte';
 import { moveArgs, toolName, turnScope } from '../action-adapter.ts';
@@ -173,7 +173,7 @@ export class GameCommands {
 
     private async waitForInterruptBoard(action:Action, sequence?:string) {
         // Even an accepted interrupt may have been neutralized. Only its paired board can authorize the next step.
-        if (!canInterruptSpeech(action) || sequence === undefined) return;
+        if (!isSpeechSkill(action,this.context.pair.room.current_game?.phase) || sequence === undefined) return;
         const {session:s,signal,waitingForConnection,waitForChange,deadline} = this.context;
         while (!signal.aborted && (waitingForConnection() ||
             s.online && s.pair?.room.running && turnScope(s.pair) === this.turn && this.context.ownsGame(s.pair) &&

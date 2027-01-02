@@ -28,7 +28,7 @@ test('summary uses public votes before clipping, separates elections, PK and day
         result('6','exile',0,'pk',[0,1]),open('9',1,'tie_speech'),skill('9','duel'),open('13',1,'tie_speech'),
         open('14',1,'tie_vote'),ballot('14','exile',1),result('14','exile',1,'exile_selected',[0]),
         open('21',2,'day_speech'),{event:'chat',window_id:'21',text:'我投给 5 号'},skill('21','self_destruct',11),
-        ...Array.from({length:52},()=>({event:'death'})),
+        {event:'death',seat:11},...Array.from({length:52},()=>({event:'death'})),
     ];
     const info=summary(events,{privateEvents:[ballot('7','exile'),skill('7','self_destruct')]});
     assert.deepEqual(info.ballots.map(b=>[b.day,b.window,b.kind,b.round,b.result]),[
@@ -62,7 +62,10 @@ test('a restart voids the previous vote and a PK interruption preserves the firs
 test('only an uninterrupted public record of ordinary day speech supports a skipped exile vote',()=>{
     const explosion=skill('4','self_destruct_attack');
     const start=open('4',3,'day_speech');
-    assert.equal(summary([start,explosion]).interruptions[0].noExileVote,true);
+    assert.equal(summary([start,explosion,{event:'death',seat:0}]).interruptions[0].noExileVote,true);
+    assert.equal(summary([start,explosion]).interruptions[0].noExileVote,undefined);
+    assert.equal(summary([start,explosion,{event:'death',seat:3},open('5',3,'day_speech'),
+        {event:'death',seat:0}]).interruptions[0].noExileVote,undefined);
     for(const info of [summary([start,explosion],{gap:true}),summary([explosion]),
         summary([{...start,seq:'9'},{...explosion,seq:'10'}]),summary([start,{...explosion,seq:'3'}]),
         summary([start,open('5',3,'day_speech'),explosion]),summary([open('4',3,'sheriff_speech'),explosion]),
@@ -71,6 +74,25 @@ test('only an uninterrupted public record of ordinary day speech supports a skip
     assert.equal(missed.ballots[0].day,null);
     assert.equal(missed.ballots[0].cast,undefined);
     assert.equal(summary([start,{event:'chat',text:'我会投给 0 号'}],{privateEvents:[explosion]}),undefined);
+});
+
+test('an anonymous invitation, protected explosion and pursuit keep their own ruling windows',()=>{
+    const before=[open('2',2,'day_speech'),{event:'explosion_invitation',window_id:'2',target:0},
+        open('3',2,'induced_explosion'),{event:'induced_explosion',window_id:'3',actor:0,target:7}];
+    const history=summary([...before,{event:'death',seat:7},open('4',2,'day_speech'),skill('4','awakened_duel'),
+        open('5',2,'duel_pursuit'),skill('5','awakened_duel')]);
+    assert.deepEqual(history.interruptions,[
+        {day:2,window:'2',phase:'day_speech',skill:'induce_explosion',target:0},
+        {day:2,window:'3',phase:'induced_explosion',skill:'induced_explosion',actor:0,target:7},
+        {day:2,window:'4',phase:'day_speech',skill:'awakened_duel',actor:0},
+        {day:2,window:'5',phase:'duel_pursuit',skill:'awakened_duel',actor:0},
+    ]);
+    assert.equal(summary([...before,{event:'death',seat:0}]).interruptions[1].noExileVote,true);
+    for (const gap of [true,false]) {
+        const partial=summary([before.at(-1),{event:'death',seat:0}],{gap});
+        assert.deepEqual(partial.interruptions,[{day:null,window:'3',skill:'induced_explosion',actor:0,target:7}]);
+        assert.equal(partial.incomplete,true);
+    }
 });
 
 test('continuous numbering alone cannot rule out an earlier vote when an opening is missing or ambiguous',()=>{

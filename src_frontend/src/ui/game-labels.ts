@@ -5,12 +5,13 @@ export const phaseNamesKeys = {
     preparation:'readyAction',dealing:'dealing',night_actions:'night',night_resolution:'nightResults',sheriff_signup:'signup',sheriff_speech:'campaign',
     sheriff_vote:'election',dawn:'dawn',speech_order:'speakOrder',day_speech:'dayTalk',exile_vote:'exileVote',tie_speech:'tieSpeech',
     tie_vote:'tieVote',death_skill:'deathSkill',last_words:'lastWords',badge_transfer:'passBadge',collaboration:'teamReply',before_exile:'preExile',
-    after_vote:'postVote',alchemy:'rescue',finished:'gameOver',
+    after_vote:'postVote',alchemy:'rescue',finished:'gameOver',duel_pursuit:'duelPursuit',induced_explosion:'inducedExplosion',
+    dream_execution:'dreamExecution',
 } as const;
 export const phaseNames: Record<string,string> = localized(phaseNamesKeys);
 
 export const nightNamesKeys = {exchange:'swap',fear:'block',devour:'devour',redirect:'reflect',modifiers:'modifiers',idol:'idolStep',
-    copy:'mimic',grant:'grant',transfer:'claws',dream:'dream',guard:'guard',bindings:'bind',mist:'mist',wolves:'packStep',extra_attack:'extraHit',seer:'check',hunt:'hunt',witch:'potions'} as const;
+    copy:'mimic',grant:'grant',transfer:'claws',dream:'dream',guard:'guard',bindings:'bind',mist:'mist',wolves:'packStep',conversion:'conversion',extra_attack:'extraHit',seer:'check',hunt:'hunt',witch:'potions'} as const;
 export const nightNames: Record<string,string> = localized(nightNamesKeys);
 
 export const actionKeys = {use_skill:'useSkill', decision:'respond', vote:'vote', pass:'passActions', end_speech:'endTalk',

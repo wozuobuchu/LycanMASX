@@ -1,13 +1,11 @@
-import { actionKey, canInterruptSpeech } from '../protocol/actions.ts';
+import { actionKey, isSpeechSkill, matchesSubmission } from '../protocol/actions.ts';
 import type { Action, Fields } from '../protocol/messages.ts';
 
 /** Editable answers are complete. An optional interruption takes priority only while the player is using it. */
-export function pendingChoices(tasks: Action[], submitted: Fields[], windowId: string, active?: Action) {
+export function pendingChoices(tasks: Action[], submitted: Fields[], windowId: string, phase:string | undefined, active?: Action) {
     return tasks.filter(a => a.action !== 'end_speech' &&
-        (a === active || (!canInterruptSpeech(a) && !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true)))) &&
-        !submitted.some(row => row.action === a.action &&
-            (a.skill_instance_id === undefined || a.skill_instance_id === row.skill_instance_id) &&
-            (a.decision_id === undefined || a.decision_id === row.decision_id)))
+        (a === active || (!isSpeechSkill(a,phase) && !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true)))) &&
+        !submitted.some(row => matchesSubmission(a,row)))
         .map(a => windowId + ':' + actionKey(a));
 }
 

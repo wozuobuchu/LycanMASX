@@ -23,6 +23,8 @@ namespace game_logic {
         VictorySnapshot before;
         bool active = false;
         bool judged = false;
+        // A certain induced explosion keeps its public policy even if an earlier night hit wins the death order.
+        std::optional<SeatId> induced_exploder;
 
         std::vector<DeathSource> pending;
         std::vector<DawnEffect> deferred;
@@ -49,6 +51,7 @@ namespace game_logic {
         void clear() noexcept {
             active = judged = false;
             before = {};
+            induced_exploder.reset();
             pending.clear();
             deferred.clear();
             follows.clear();

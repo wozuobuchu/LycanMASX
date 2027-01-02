@@ -32,6 +32,7 @@ export function ballotHistory(events:Fields[], openVotes:boolean, gap:boolean) {
     const exileDays = new Set<number>();
     const restarted = new Set<number>();
     let lastSeq:string | undefined, active:string | undefined, exileWindow:string | undefined;
+    let explosion:Fields | undefined;
     let incomplete = gap;
     for (const event of events) {
         const {window_id:window,seq,skill,actor,round} = event;
@@ -40,7 +41,13 @@ export function ballotHistory(events:Fields[], openVotes:boolean, gap:boolean) {
             active = exileWindow = undefined;
         }
         lastSeq = isId(seq) ? seq : undefined;
+        // A protected exploder keeps the day alive. Only a public death in this resolution confirms it.
+        if (event.event === 'death' && explosion && !incomplete && event.seat === explosion.actor) {
+            explosion.noExileVote = true;
+            explosion = undefined;
+        }
         if (event.event === 'window_opened') {
+            explosion = undefined;
             const {day,night,phase} = event;
             // The shared timeline also marks conflicting dates or phases as unknown.
             if (!isId(window) || event.period === null || !periodOf(event) || typeof phase !== 'string') {
@@ -66,6 +73,22 @@ export function ballotHistory(events:Fields[], openVotes:boolean, gap:boolean) {
         const opening = windows.get(window);
         const day = opening?.day ?? null;
         if ((ruling || restart) && day === null) incomplete = true;
+        if (event.event === 'explosion_invitation' && seat(event.target)) {
+            interruptions.push({day,window,phase:opening?.phase,skill:'induce_explosion',target:event.target});
+            continue;
+        }
+        const induced = event.event === 'induced_explosion';
+        const ordinary = event.event === 'public_skill_used' && (skill === 'self_destruct' || skill === 'self_destruct_attack');
+        if (seat(actor) && (ordinary || induced)) {
+            const phase = opening?.phase;
+            const row = induced ? {day,window,phase,skill:'induced_explosion',actor,target:event.target} : {day,window,phase,skill,actor};
+            interruptions.push(row);
+            // The event proves acceptance even if its opening was lost. Inferring a skipped vote needs both.
+            if (induced && phase !== 'induced_explosion') incomplete = true;
+            if ((induced || phase === 'day_speech') && active === window && !incomplete && day !== null && !exileDays.has(day))
+                explosion = row;
+            continue;
+        }
         if (event.event === 'public_skill_used' && seat(actor)) {
             if (restart) {
                 if (day !== null) {
@@ -76,12 +99,8 @@ export function ballotHistory(events:Fields[], openVotes:boolean, gap:boolean) {
                 interruptions.push({day,window,skill,actor,voidedWindow});
                 // A restart discards unpublished choices and starts another round zero.
                 if (voidedWindow) ballots.delete(voidedWindow+'#exile#0');
-            } else if (skill === 'self_destruct' || skill === 'self_destruct_attack' || skill === 'duel') {
-                const phase = opening?.phase;
-                const noExileVote = skill !== 'duel' && phase === 'day_speech' && active === window &&
-                    !incomplete && day !== null && !exileDays.has(day);
-                interruptions.push({day,window,phase,skill,actor,noExileVote:noExileVote || undefined});
-            }
+            } else if (skill === 'duel' || skill === 'awakened_duel')
+                interruptions.push({day,window,phase:opening?.phase,skill,actor});
             continue;
         }
         if (!ruling) continue;

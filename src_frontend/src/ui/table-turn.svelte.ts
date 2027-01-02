@@ -1,14 +1,18 @@
 import { t, uiLanguage } from '../i18n/ui.ts';
 import { translator } from '../i18n/index.ts';
+import { dreamReport, skillDecision } from '../data/skill-decisions.ts';
 import { skillIndex } from './catalog.ts';
-import { actionKey, allowed, canInterruptSpeech } from '../protocol/actions';
+import { actionKey, allowed, isSpeechSkill } from '../protocol/actions';
 import { object, type Action, type Fields, type Pair } from '../protocol/messages';
 import { actionKeys, seatName, skillName } from './game-labels';
 
 const priority = new Map(['decision','vote','end_speech','sheriff_candidacy','use_skill','pass'].map((key,i) => [key,i]));
 export function turnLabel(a: Action, phase?:string, language=uiLanguage()) {
     const text = translator(language);
-    if (a.action === 'decision' && a.target !== undefined) return text('teamInvite', {target:seatName(a.target,text), id:a.decision_id});
+    if (a.action === 'decision' && phase === 'collaboration' && a.target !== undefined)
+        return text('teamInvite', {target:seatName(a.target,text), id:a.decision_id});
+    const decision = a.action === 'decision' && skillDecision(phase);
+    if (decision) return text(decision.title);
     if (a.action === 'end_speech') return phase === 'last_words' ? text('giveLastWords') : text('publicSpeech');
     if (a.skill) return skillName(a.skill,language);
     if (a.action === 'sheriff_candidacy') return a.standing?.includes(true) ? text('runForSheriff') : text('withdraw');
@@ -54,7 +58,12 @@ export class TableTurn {
         if (this.selected && !this.tasks.some(item=>actionKey(item)===this.selected)) {this.selected=''; changed=true;}
         if (changed) this.save();
     }
-    label(a:Action,language=uiLanguage()) {return turnLabel(a,this.pair().room.current_game?.phase,language);}
+    private get phase() {return this.pair().room.current_game?.phase;}
+    get decision() {return this.active?.action === 'decision' ? skillDecision(this.phase) : undefined;}
+    get dream() {return this.decision && dreamReport(this.pair());}
+    get dayGuard() {return this.active?.skill === 'awakened_protect' && isSpeechSkill(this.active,this.phase);}
+    get invitation() {return this.phase === 'collaboration' && this.active?.action === 'decision' && this.active.target !== undefined;}
+    label(a:Action,language=uiLanguage()) {return turnLabel(a,this.phase,language);}
     private selected = $state('');
     showingRecord = $state(false);
     private drafts = $state<Record<string,Draft>>({});
@@ -66,7 +75,7 @@ export class TableTurn {
                 skillIndex.compare(a.skill ?? '',b.skill ?? ''));
     });
     readonly active = $derived(this.tasks.find(a => actionKey(a) === this.selected) ?? this.tasks.find(a =>
-        !canInterruptSpeech(a) && !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true))));
+        !isSpeechSkill(a,this.phase) && !(a.action === 'sheriff_candidacy' && !a.standing?.includes(true))));
     isActive(a:Action) {
         const current=this.active;
         return !!current && actionKey(a)===actionKey(current);
@@ -121,7 +130,8 @@ export class TableTurn {
             case 'end_speech': return {action:a,args:{},label:t('endTalk')};
             case 'vote': return {action:a,args:{target:null},label:t('abstain')};
             case 'sheriff_candidacy': if (a.standing?.includes(true)) return {action:a,args:{standing:false},label:t('decline')}; break;
-            case 'decision': return {action:a,args:{choice:'reject',targets:[]},label:a.target !== undefined ? t('declineInvite') : t('pass')};
+            case 'decision': return {action:a,args:{choice:'reject',targets:[]},
+                label:this.invitation ? t('declineInvite') : t(this.decision?.reject ?? 'pass')};
             case 'pass': case 'use_skill': {
                 const pass=this.pair().self.actions.find(item=>item.action === 'pass');
                 if (pass) return {action:pass,args:{},label:t('passActions')};

@@ -480,6 +480,23 @@ test('release navigation, cold lobby assets and offline guide in Edge', async t 
     });
 });
 
+test('guide thumbnails keep the gargoyle and gravekeeper faces inside the crop', async t => {
+    const { origin, context } = await openReleaseBrowser(t);
+    const page = await context.newPage();
+    await page.goto(origin + '/#/table?panel=guide');
+    await page.locator('[data-role="gargoyle"]').getByRole('button', { name: '石像鬼', exact: true }).click();
+    // Eye midpoints measured in the original illustrations, before scaling and clipping.
+    for (const [role, x, y] of [['石像鬼', .49, .52], ['觉醒石像鬼', .49, .52], ['守墓人', .41, .53]]) {
+        const eyes = await page.locator(`.thumb[title="${role}"] img`).evaluate(async (img, [x, y]) => {
+            await img.decode();
+            const photo = img.getBoundingClientRect(), frame = img.parentElement.getBoundingClientRect();
+            return [(photo.left + x * photo.width - frame.left) / frame.width,
+                (photo.top + y * photo.height - frame.top) / frame.height];
+        }, [x, y]);
+        assert.ok(eyes.every(value => value > .3 && value < .65), `${role} eye position ${eyes}`);
+    }
+});
+
 test('cover, login and table share glass navigation, one responsive version label and matching control palettes', async t => {
     const {origin, context} = await openReleaseBrowser(t, {viewport:{width:1440,height:930}, reducedMotion:'reduce'});
     const navOffsets = page => page.locator('.brand, .main-nav').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().left));

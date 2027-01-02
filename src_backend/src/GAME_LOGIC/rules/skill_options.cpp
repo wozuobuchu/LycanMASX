@@ -66,9 +66,7 @@ namespace game_logic {
             }
         }
         const auto& limits = skill_definition(instance.skill_id);
-        if (instance.once_per_target() && instance.selections.used_targets.contains(selected)) return false;
-        const auto last_success = instance.selections.last_successful_night[selected];
-        return !limits.target_cooldown_nights || !last_success || g.state_.phase.night - last_success > limits.target_cooldown_nights;
+        return instance.selections.allows(selected, g.state_.phase.night, limits.target_cooldown_nights, instance.once_per_target());
     }
     TargetPolicy ActionRules::target_policy(SeatId actor, const SkillState& instance) const {
         const auto& definition = skill_definition(instance.skill_id);

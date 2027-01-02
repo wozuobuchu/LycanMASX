@@ -2,17 +2,38 @@ import { speechSkills } from '../../data/catalog.ts';
 import { bytes, isId, type Action, type Fields, type Pair } from '../messages.ts';
 
 export const actionKey = (a: Action) => [a.action,a.skill_instance_id,a.decision_id,a.channel].filter(v => v !== undefined).join('/');
+
+/** Use the same distinct-seat requirements when offering a skill and rechecking a queued pass. */
+export function hasRequiredSeats(a:Action) {
+    const minimum = a.min_targets ?? 0;
+    return (!minimum || new Set(a.candidates?.filter(seat => seat !== null)).size >= minimum) &&
+        (!a.helper_count || new Set(a.helpers).size >= a.helper_count);
+}
+
 // A null entry is a skill the seat meant to decline. A selection can still appear on a lagging board.
 export type PassScope = Record<string,Fields | null>;
 export function passWouldForfeitSkill(actions:Action[], scope?:PassScope) {
     return !!scope && actions.some(action => {
-        if (action.action !== 'use_skill') return false;
+        if (action.action !== 'use_skill' || !hasRequiredSeats(action)) return false;
         const selection = scope[actionKey(action)];
         return selection !== null && (!selection || !validSelection(action,selection));
     });
 }
 
-export const canInterruptSpeech = (a: Action) => a.action === 'use_skill' && speechSkills.has(a.skill ?? '');
+/** The same instance can be an ordinary night action, an optional speech action or a decision. */
+export function isSpeechSkill(a:Action, phase:string | undefined) {
+    return a.action === 'use_skill' && speechSkills.has(a.skill ?? '') &&
+        (phase === 'day_speech' || phase === 'sheriff_speech' || phase === 'tie_speech');
+}
+
+/** A decision submission identifies its offer by decision_id, even for a skill with multiple instances. */
+export function matchesSubmission(a:Action, row:Fields) {
+    if (a.action !== row.action) return false;
+    if (a.action === 'decision') return a.decision_id !== undefined && a.decision_id === row.decision_id &&
+        (row.skill_instance_id === undefined || a.skill_instance_id === row.skill_instance_id);
+    return (a.skill_instance_id === undefined || a.skill_instance_id === row.skill_instance_id) &&
+        (a.decision_id === undefined || a.decision_id === row.decision_id);
+}
 function validSeats(value: unknown, seats: (number | null)[] = [], min = 0, max = 0) {
     return Array.isArray(value) && value.length >= min && value.length <= max && new Set(value).size === value.length
         && value.every(seat => typeof seat === 'number' && seats.includes(seat));

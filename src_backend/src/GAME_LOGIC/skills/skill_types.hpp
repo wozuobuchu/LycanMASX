@@ -84,7 +84,7 @@ namespace game_logic {
     inline constexpr EnumSet<Phase> SETTLEMENT_WINDOWS{
         Phase::night_actions, Phase::night_resolution, Phase::dawn, Phase::exile_vote, Phase::tie_vote, Phase::sheriff_speech, Phase::day_speech, Phase::tie_speech,
         Phase::death_skill, Phase::before_exile, Phase::after_vote, Phase::alchemy, Phase::collaboration,
-        Phase::sheriff_signup, Phase::sheriff_vote, Phase::speech_order, Phase::last_words, Phase::badge_transfer
+        Phase::sheriff_signup, Phase::sheriff_vote, Phase::speech_order, Phase::last_words, Phase::badge_transfer, Phase::duel_pursuit, Phase::induced_explosion, Phase::dream_execution
     };
     inline constexpr EnumSet<Phase> NIGHT_ACTIONS_WINDOW{Phase::night_actions};
     inline constexpr EnumSet<Phase> INVESTIGATION_OR_POISON_WINDOWS{Phase::night_actions, Phase::collaboration};

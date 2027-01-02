@@ -35,7 +35,7 @@ namespace game_logic {
         DecisionId id{};
         std::vector<Choice> choices;
         std::optional<SkillOffer> skill;
-        std::vector<SeatId> recipients;
+        std::optional<std::vector<SeatId>> recipients; // A present list requires one recipient on acceptance.
         std::optional<SeatId> target;
         SeatTargets helpers;
         bool chat = false;
@@ -67,6 +67,9 @@ namespace game_logic {
         explicit ActionRules(const Game& game) noexcept : g(game) {}
         /** @brief Describe visible options. @param actor Dealt seat. @return Its current offers. */
         ActionMenu menu(SeatId actor) const;
+        /** @brief Describe one current decision. @param actor Dealt seat. @param id Decision in this window.
+         * @return The seat's offer with empty choices if no response is available. */
+        DecisionOffer describe_decision(SeatId actor, DecisionId id) const;
         /** @brief Default successor after a window closes. @param phase Input phase. @return Scheduled step. Throws on a non-input phase. */
         static FlowStep closing_step(Phase phase);
         /** @brief Identify a speech window including last words. @param phase Current phase. @return Whether it has a speaker. */
@@ -107,14 +110,13 @@ namespace game_logic {
         bool needs_skill(SeatId actor) const;
         bool needs_badge(SeatId actor) const;
         bool needs_ballot(SeatId actor) const;
-        bool needs_direction(SeatId actor) const;
+        bool needs_personal_choice(SeatId actor) const;
         bool separate_skill() const noexcept;
         bool speaking(SeatId actor) const;
         Candidacy candidacy(SeatId actor) const;
         CommandError ballot(SeatId actor, std::size_t& index) const;
         CommandError invitation(SeatId actor, DecisionId id, std::size_t& index) const;
         CommandError decision(SeatId actor, const DecisionResponse& answer, ValidatedAction& out) const;
-        DecisionOffer describe_decision(SeatId actor, DecisionId id) const;
         CommandError pass_error(SeatId actor, std::vector<SkillOffer>* offers = nullptr) const;
         std::optional<SkillOffer> skill_options(SeatId actor, const std::shared_ptr<SkillState>& instance) const;
         CommandError validate_skill(SeatId actor, const UseSkill& action, const std::shared_ptr<SkillState>& instance) const;

@@ -58,11 +58,16 @@ namespace game_logic {
         hidden_wolf,            // Hidden wolf with alignment camouflage and conditional attack.
         awakened_lonely_maiden, // Good villager who inherits a fallen idol.
         crow,                   // Good deity who secretly adds an exile vote.
+        awakened_guard,
+        awakened_knight,
+        awakened_white_wolf_king,
+        awakened_dream_weaver,
+        awakened_gargoyle,
         SIZE                    // Number of entries; not a valid identifier.
     };
 
     enum class PackAttack { ordinary,
-                            last_wolf,
+                            successor,
                             raven };
     enum class Recognition { meeting,
                              none,
@@ -88,6 +93,7 @@ namespace game_logic {
         SkillId enhanced_native = SkillId::invalid;
         SkillId enhanced_copy = SkillId::invalid;
         SkillId unique_native_targets = SkillId::invalid;
+        bool extra_attack_requires_vote = false;
 
         /** @brief Get the acquired capabilities in deterministic instance order. */
         constexpr SkillList copied_skills() const {
@@ -114,6 +120,7 @@ namespace game_logic {
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::self_destruct},
             .copy_override = SkillList{SkillId::awakened_attack},
+            .extra_attack_requires_vote = true,
         },
         RoleDefinition{
             .id = RoleId::seer,
@@ -209,7 +216,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::inspect_role},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::none,
             .hidden_from_pack = true,
         },
@@ -280,6 +287,7 @@ namespace game_logic {
             .attack = PackAttack::raven,
             .enhanced_native = SkillId::awakened_attack,
             .enhanced_copy = SkillId::awakened_attack,
+            .extra_attack_requires_vote = true,
         },
         RoleDefinition{
             .id = RoleId::day_scholar,
@@ -294,7 +302,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::amplify, SkillId::weaken},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::none,
         },
         RoleDefinition{
@@ -310,7 +318,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::devour_skill},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::all,
             .hidden_from_pack = true,
         },
@@ -349,7 +357,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::copy_skill},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::none,
             .hidden_from_pack = true,
             .mimics_alignment = true,
@@ -381,7 +389,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack, SkillId::bind_fates},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::random_one,
             .hidden_from_pack = true,
         },
@@ -463,7 +471,7 @@ namespace game_logic {
             .initial_faction = WOLF_FACTION,
             .victory_group = VictoryGroup::werewolf,
             .initial_skills = {SkillId::wolf_attack},
-            .attack = PackAttack::last_wolf,
+            .attack = PackAttack::successor,
             .recognition = Recognition::all,
             .hidden_from_pack = true,
             .appears_good = true,
@@ -482,6 +490,43 @@ namespace game_logic {
             .initial_faction = GOOD_FACTION,
             .victory_group = VictoryGroup::deity,
             .initial_skills = {SkillId::crow_curse},
+        },
+        RoleDefinition{
+            .id = RoleId::awakened_guard,
+            .key = "awakened_guard",
+            .initial_faction = GOOD_FACTION,
+            .victory_group = VictoryGroup::deity,
+            .initial_skills = {SkillId::awakened_protect},
+        },
+        RoleDefinition{
+            .id = RoleId::awakened_knight,
+            .key = "awakened_knight",
+            .initial_faction = GOOD_FACTION,
+            .victory_group = VictoryGroup::deity,
+            .initial_skills = {SkillId::awakened_duel},
+        },
+        RoleDefinition{
+            .id = RoleId::awakened_white_wolf_king,
+            .key = "awakened_white_wolf_king",
+            .initial_faction = WOLF_FACTION,
+            .victory_group = VictoryGroup::werewolf,
+            .initial_skills = {SkillId::wolf_attack, SkillId::induce_explosion},
+        },
+        RoleDefinition{
+            .id = RoleId::awakened_dream_weaver,
+            .key = "awakened_dream_weaver",
+            .initial_faction = GOOD_FACTION,
+            .victory_group = VictoryGroup::deity,
+            .initial_skills = {SkillId::awakened_dream},
+        },
+        RoleDefinition{
+            .id = RoleId::awakened_gargoyle,
+            .key = "awakened_gargoyle",
+            .initial_faction = WOLF_FACTION,
+            .victory_group = VictoryGroup::werewolf,
+            .initial_skills = {SkillId::wolf_attack, SkillId::self_destruct, SkillId::convert_neighbor},
+            .copy_override = SkillList{SkillId::self_destruct, SkillId::awakened_attack},
+            .extra_attack_requires_vote = true,
         },
 
     };
@@ -514,6 +559,8 @@ namespace game_logic {
             };
             if (!bound(role.enhanced_native, role.initial_skills) || !bound(role.unique_native_targets, role.initial_skills) ||
                 !bound(role.enhanced_copy, role.copied_skills())) return false;
+            if (role.extra_attack_requires_vote && !bound(SkillId::awakened_attack, role.initial_skills) &&
+                !bound(SkillId::awakened_attack, role.copied_skills())) return false;
             if (!valid_role(role) || static_cast<std::size_t>(role.id) != i + 1) return false;
         }
         return true;

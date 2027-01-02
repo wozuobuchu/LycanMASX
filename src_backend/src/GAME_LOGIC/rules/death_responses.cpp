@@ -56,12 +56,14 @@ namespace game_logic {
             if (g.player(seat).availability == Availability::removed) continue;
             schedule_skills(record);
             if (g.state_.sheriff.holder == seat) batch.badges.push_back(seat);
-            if (DeathRules::last_words(record.death, g.state_.phase.night)) batch.last_words.push_back(seat);
+            if (record.induced_last_words || batch.induced_exploder == seat || DeathRules::last_words(record.death, g.state_.phase.night)) batch.last_words.push_back(seat);
         }
     }
 
     bool DeathResolver::should_resume_speech() const {
-        return g.night_.deferred_dawn && g.resolution_.continuation == Continuation::resume_speech;
+        // A protected explosion cannot commit the unpublished night in the middle of an election.
+        return (g.night_.deferred_dawn || (g.election_.pending && !g.night_.dawn_committed)) &&
+               g.resolution_.continuation == Continuation::resume_speech;
     }
 
     void DeathResolver::settle_pending() {
@@ -92,13 +94,16 @@ namespace game_logic {
 
     bool DeathResolver::resolve_victory() {
         if (batch.judged) return false;
+        if (g.night_.conversion_victory_pending && !g.night_.dawn_committed) return false;
         batch.order_deaths();
         std::array<DeathRecord, MAX_PLAYERS> deaths{};
         std::size_t count = 0;
         for (auto seat : batch.confirmed)
             deaths[count++] = *batch.records[seat];
         batch.judged = true;
-        auto result = judge_victory(g.victory_rules_, batch.before, std::span{deaths}.first(count));
+        const auto timing = g.night_.conversion_victory_pending ? VictoryTiming::after_conversion : VictoryTiming::each_death;
+        auto result = judge_victory(g.victory_rules_, batch.before, std::span{deaths}.first(count), timing);
+        g.night_.conversion_victory_pending = false;
         if (!result) return false;
         for (const auto& [seat, id] : g.seats_)
             g.player(seat).winning_faction = result->personal_factions[seat];

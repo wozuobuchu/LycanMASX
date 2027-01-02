@@ -1,7 +1,7 @@
 import { compareSeq, isId, type Fields, type Hand, type Pair } from '../messages.ts';
 import type { HistoryEntry } from '../history.ts';
 import type { Intent, ReceiptState } from './types.ts';
-import { allowed, canInterruptSpeech, isLastSequence, sequenceConsumed } from './rules.ts';
+import { allowed, isLastSequence, matchesSubmission, sequenceConsumed } from './rules.ts';
 
 export function sameGame(intent: Intent, pair: Pair) {
     return intent.room === pair.room.room_id && intent.game === pair.room.game_id && intent.stream === pair.self.private_stream_id;
@@ -17,11 +17,29 @@ export function sequenceUnused(intent: Intent, last: unknown) {
     return seen < BigInt(intent.sequence) && (intent.before === null || seen >= BigInt(intent.before));
 }
 function matchesSelection(intent: Intent, row: Fields) {
-    if (intent.action.skill_instance_id && row.skill_instance_id !== intent.action.skill_instance_id) return false;
-    if (intent.action.decision_id && row.decision_id !== intent.action.decision_id) return false;
     return Object.entries(intent.args).every(([key,value]) =>
         (key === 'targets' && row.action === 'decision' && !(key in row) && Array.isArray(value) && value.length === 0)
         || JSON.stringify(row[key]) === JSON.stringify(value));
+}
+
+// The seat's append-only knowledge survives a decision or interrupt closing its own window.
+function confirmedChoice(intent: Intent, hand: Hand) {
+    const {action,args,knowledgeBefore:before,window} = intent;
+    if (before === undefined || !Number.isSafeInteger(before) || before < 0 || !isId(window)) return false;
+    return hand.knowledge?.some((row,index) => {
+        if (index < before || row.window_id !== window || row.automatic) return false;
+        if (row.kind === 'decision_choice')
+            return action.action === 'decision' && isId(action.decision_id) && row.decision_id === action.decision_id &&
+                row.skill_instance_id === action.skill_instance_id && row.skill === action.skill &&
+                row.choice !== 'timeout' && matchesSelection(intent,row);
+        if (row.kind !== 'skill_choice' || !isId(action.skill_instance_id) ||
+            row.skill_instance_id !== action.skill_instance_id || row.skill !== action.skill) return false;
+        if (action.action === 'use_skill') return matchesSelection(intent,row);
+        // Activating a skill in a personal decision records the instance and optional direction instead of the decision ID.
+        return action.action === 'decision' && (args.choice === 'accept' || args.choice === 'clockwise' || args.choice === 'counterclockwise') &&
+            row.direction === (args.choice === 'accept' ? undefined : args.choice) &&
+            JSON.stringify(row.targets) === JSON.stringify(args.targets);
+    });
 }
 
 function observedAction(intent: Intent, pair: Pair, hand: Hand, consumed: boolean): ReceiptState | undefined {
@@ -46,13 +64,7 @@ function observedAction(intent: Intent, pair: Pair, hand: Hand, consumed: boolea
             row.action === 'decision' && row.decision_id === intent.action.decision_id)) return 'action_invalidated';
     }
     if (!consumed || intent.action.action === 'game_chat') return;
-    if (hand.submitted?.some(row => row.action === intent.action.action && matchesSelection(intent,row))) return 'accepted';
-    // Daytime interrupts publish the original selection in the seat's append-only knowledge log.
-    const before = intent.knowledgeBefore;
-    if (!canInterruptSpeech(intent.action) || before === undefined || !Number.isSafeInteger(before) || before < 0) return;
-    if (hand.knowledge?.some((row,index) => index >= before &&
-        row.kind === 'skill_choice' && row.window_id === intent.window && row.skill === intent.action.skill &&
-        matchesSelection(intent,row))) return 'accepted';
+    if (hand.submitted?.some(row => matchesSubmission(intent.action,row) && matchesSelection(intent,row))) return 'accepted';
 }
 
 export function matchesChat(intent: Intent, pair: Pair, rows: HistoryEntry[]) {
@@ -95,6 +107,7 @@ export function inspectAction(intent:Intent, pair:Pair, rows:HistoryEntry[]) {
     const unused = inGame && sequenceUnused(intent,last);
     let observed:ReceiptState | undefined;
     if (inGame && isLastSequence(last) && intent.action.action === 'game_chat' && matchesChat(intent,pair,rows)) observed = 'accepted';
+    else if (consumed && hand && confirmedChoice(intent,hand)) observed = 'accepted';
     else if (inWindow && hand && isLastSequence(last) && intent.action.action !== 'spectator_chat') observed = observedAction(intent,pair,hand,consumed);
     else if (!inWindow && consumed && intent.action.action === 'end_speech') observed = 'speech_ended';
     return {inGame,inWindow,consumed,unused,observed};

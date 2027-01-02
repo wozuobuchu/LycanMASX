@@ -82,6 +82,9 @@ namespace {
             for (auto id : def->initial_skills)
                 if (id != S::wolf_attack) expected.insert(id);
             switch (role.id) {
+                case R::awakened_gargoyle:
+                    expected = {S::self_destruct, S::awakened_attack};
+                    break;
                 case R::werewolf:
                     expected = {S::awakened_attack};
                     break;
@@ -106,9 +109,32 @@ namespace {
                 if (s.at("source").at("origin") == "copied") actual.insert(s.at("skill").get<std::string>());
             }
             check(actual == names && self.at("faction") == WOLF_FACTION, "incorrect copy recipe");
+            const auto learned = m.reports(mimic, "skill_acquired");
+            check(learned.size() == actual.size(), "copy history differs from the role mapping");
+            for (const auto& receipt : learned) {
+                const auto key = receipt.at("skill").get<std::string>();
+                check(actual.contains(key) && receipt.at("duration") == "permanent" && receipt.at("source") == Json{{"origin", "copied"}, {"seat", other}}, "incorrect copied skill receipt");
+            }
         }
         std::puts("all role pairs and mimic targets passed");
     }
+    void awakened_dispatch() {
+        Match m(deck({R::awakened_dream_weaver, R::awakened_guard, R::awakened_white_wolf_king, R::awakened_knight, R::werewolf, R::villager, R::villager, R::villager}));
+        const auto wolf = m.who("werewolf"), guest = m.who("villager");
+        m.use(m.who("awakened_dream_weaver"), S::awakened_dream, guest);
+        m.until("night_actions", "guard");
+        m.use(m.who("awakened_guard"), S::awakened_protect, wolf);
+        m.until("day_speech");
+        m.use(m.who("awakened_white_wolf_king"), S::induce_explosion, guest);
+        reject(m, guest);
+        m.use(m.who("awakened_knight"), S::awakened_duel, wolf);
+        check(m.game->phase() == Phase::duel_pursuit && m.alive(wolf), "guarded duel did not permit pursuit");
+        Match conversion(TemplateId::awakened_dream_weaver);
+        conversion.until("night_actions", "conversion");
+        conversion.tick();
+        conversion.until("day_speech");
+    }
+
     void exchanges() {
         for (bool reverse : {false, true})
             for (bool overlap : {false, true}) {
@@ -191,8 +217,10 @@ namespace {
         departure.until("night_actions", "wolves");
         departure.use(departure.who("werewolf"), S::wolf_attack, victim);
         departure.until("alchemy");
+        const auto before_departure = departure.self(rescuer).at("knowledge");
         departure.remove(victim);
         check(departure.game->phase() != Phase::alchemy && !departure.self(rescuer).contains("rescue_targets"), "departed knife target remained selectable");
+        check(departure.self(rescuer).at("knowledge") == before_departure, "cancelled rescue recorded a timeout");
 
         for (auto special : {R::time_wolf_consort, R::sun_devouring_maid, R::magician}) {
             Match game(deck({special, R::werewolf, R::alchemist, R::witch, R::villager, R::villager, R::villager}));
@@ -247,6 +275,41 @@ namespace {
     bool offered(Match& m, SeatId seat, std::string_view key) {
         const auto actions = m.self(seat).at("actions");
         return std::any_of(actions.begin(), actions.end(), [&](const auto& a) { return a.value("skill", "") == key; });
+    }
+    void copied_and_granted_knives() {
+        for (const auto source : {R::werewolf, R::raven_claw_wolf}) {
+            Match m(deck({R::awakened_hidden_wolf, source, R::day_scholar, R::guard, R::villager, R::villager}));
+            const auto mimic = m.who("awakened_hidden_wolf"), wolf = m.who(std::string(role_definition(source).key));
+            const auto guard = m.who("guard"), first = m.who("villager"), second = m.who("villager", 1);
+            m.until("night_actions", "copy");
+            m.use(mimic, S::copy_skill, wolf);
+            m.until("night_actions", "modifiers", 2);
+            m.use(m.who("day_scholar"), S::amplify, mimic);
+            m.until("night_actions", "guard", 2);
+            m.use(guard, S::protect, first);
+            m.until("night_actions", "extra_attack", 2);
+            UseSkill gift{{}, S::awakened_attack, targets({first})};
+            const auto actions = m.self(mimic).at("actions");
+            for (const auto& offer : actions) {
+                if (offer.value("skill", "") != "awakened_attack") continue;
+                check(!gift.instance_id && offer.at("source").at("origin") == "granted", "copied knife unlocked before team vote");
+                gift.instance_id = std::stoull(offer.at("skill_instance_id").get<std::string>());
+            }
+            check(gift.instance_id.has_value(), "team vote restriction blocked an independent amplified knife");
+            const auto receipts = m.reports(mimic, "skill_acquired");
+            const auto& amplified = receipts.back();
+            check(amplified.at("skill_instance_id") == std::to_string(*gift.instance_id) && amplified.at("duration") == "night" && amplified.at("source") == Json{{"origin", "granted"}, {"seat", m.who("day_scholar")}}, "temporary knife confused with the copied knife");
+            m.act(mimic, gift);
+            m.until("day_speech");
+            check(m.alive(first), "amplified knife inherited the copied piercing effect");
+            m.remove(wolf);
+            m.until("night_actions", "guard", 3);
+            m.use(guard, S::protect, second);
+            m.until("night_actions", "extra_attack", 3);
+            m.use(mimic, S::awakened_attack, second);
+            m.until("day_speech");
+            check(m.alive(second) == (source == R::werewolf), "copied knife used the wrong protection policy after takeover");
+        }
     }
     void wolf_attack_eligibility() {
         for (const bool use_mist : {false, true}) {
@@ -463,6 +526,9 @@ namespace {
         m.until("night_actions", "transfer");
         m.use(king, S::transfer_claw, w);
         m.until("night_actions", "wolves");
+        const auto claw = m.reports(w, "skill_acquired");
+        check(claw.size() == 1 && claw.front().at("source") == Json{{"origin", "granted"}, {"seat", king}} && claw.front().at("duration") == "permanent" && claw.front().at("skill_instance_id") == skill(m, w, "shoot").at("skill_instance_id"), "missing permanent claw receipt");
+        check(m.reports(w2, "skill_acquired").empty(), "another wolf received the claw receipt");
         m.use(w, S::wolf_attack, hunter);
         m.until("death_skill");
         m.accept(hunter, targets({king}));
@@ -473,8 +539,9 @@ namespace {
             if (action.value("skill", "") == "patrol")
                 m.act(patrol, DecisionResponse{std::stoull(action["decision_id"].get<std::string>()), Choice::clockwise, {}});
         check(!m.alive(w2) && !m.alive(king) && !m.alive(hunter) && !m.alive(patrol) && m.game->status() == GameStatus::finished, "gun chain, transferred claw or patrol");
-        const auto direction = m.self(patrol).at("knowledge").back();
-        check(direction.at("skill") == "patrol" && direction.at("targets").empty() && direction.at("direction") == "clockwise", "lost a direction-only skill decision");
+        const auto patrol_history = m.self(patrol).at("knowledge");
+        const auto& direction = patrol_history.back();
+        check(patrol_history.size() == 1 && direction.at("kind") == "skill_choice" && direction.at("skill") == "patrol" && direction.at("targets").empty() && direction.at("direction") == "clockwise", "lost or duplicated a direction-only skill decision");
         Match x(deck({R::knight, R::white_wolf_king, R::red_moon_apostle, R::seer, R::villager, R::villager, R::werewolf, R::werewolf}));
         auto knight = x.who("knight"), red = x.who("red_moon_apostle"), white = x.who("white_wolf_king"), seer = x.who("seer");
         x.until("day_speech");
@@ -704,9 +771,11 @@ namespace {
         const auto witch = m.who("wolf_witch"), raven = m.who("raven_claw_wolf"), victim = m.who("villager");
         m.until("night_actions", "fear", 2);
         m.use(m.who("fox"), S::disrupt_wolves, witch);
-        m.until("night_actions", "extra_attack", 2);
-        check(!offered(m, raven, "wolf_attack") && !offered(m, witch, "wolf_attack"), "team attack offered during disruption");
-        check(m.game->process_command({1, m.game->window(), m.seats.at(raven), ++m.seq, m.now, UseSkill{{}, S::wolf_attack, targets({victim})}}).error == CommandError::wrong_phase, "blocked team attack accepted");
+        m.until("night_actions", "wolves", 2);
+        const auto protected_seat = m.who("villager", 1);
+        check(offered(m, raven, "wolf_attack") && offered(m, witch, "wolf_attack"), "disruption suppressed the ballot");
+        m.use(raven, S::wolf_attack, protected_seat);
+        m.use(witch, S::wolf_attack, protected_seat);
         m.until("night_actions", "extra_attack", 2);
         check(offered(m, raven, "awakened_attack"), "fox blocked personal attack");
         m.use(raven, S::awakened_attack, victim);
@@ -715,6 +784,7 @@ namespace {
         m.use(witch, S::wolf_witch_inspection, victim);
         m.until("day_speech", "", 2);
         check(!m.alive(victim) && m.self(witch).at("knowledge").back().at("role") == "villager", "personal abilities failed at settlement");
+        check(m.alive(protected_seat), "disrupted team attack dealt damage");
         m.until("night_actions", "wolves", 3);
         check(offered(m, witch, "wolf_attack"), "disruption leaked into the following night");
     }
@@ -849,10 +919,12 @@ namespace {
         use(repair, repair.who("magician"), S::exchange_targets, {selected, departed});
         repair.until("night_actions", "idol");
         repair.use(maiden, S::choose_idol, selected);
+        const auto submitted = repair.self(maiden).at("knowledge");
         repair.remove(departed);
         check(repair.self(maiden).at("submitted").front().at("targets") == Json::array({selected}), "hidden departure cleared original choice");
         repair.tick();
         check(repair.self(maiden).at("idol") == selected && skill(repair, maiden, "choose_idol").at("previous_targets") == Json::array({selected}), "mandatory fallback exposed replacement seat");
+        check(repair.self(maiden).at("knowledge") == submitted, "hidden idol replacement added a second choice");
     }
     void check_blocked_selection(Match& m, SeatId actor, S id, const char* key, SeatId seat) {
         const auto before = m.self(actor);
@@ -921,6 +993,8 @@ namespace {
         const auto pending = skill(m, witch, "cooperative_poison");
         check(pending.at("previous_targets") == Json::array({poison_target}) && pending.at("used_targets").empty(), "pending invitation consumed its poison target");
         reject(m, hit);
+        const auto declined = m.self(hit).at("knowledge").back();
+        check(declined.at("choice") == "reject" && declined.at("helpers") == Json::array({hit}) && m.self(selected).at("knowledge").empty(), "helper history disclosed the original invitation");
         m.until("night_actions", "exchange", 2);
         use(m, magician, S::exchange_targets, {poison_target, merchant});
         m.until("night_actions", "guard", 2);
@@ -955,6 +1029,7 @@ namespace {
         check(m.alive(hit) && m.alive(poison_target) && !m.alive(merchant), "protection or swapped poison hit the wrong player");
         const auto approved = skill(m, witch, "cooperative_poison");
         check(m.self(witch).at("knowledge").back().at("target") == poison_target, "poison report disclosed the swapped victim");
+        check(m.self(hit).at("knowledge").back().at("target") == merchant, "helper report disclosed the caster's original selection");
         check(approved.at("used_targets") == Json::array({poison_target}) && approved.at("remaining") == 2, "approved poison did not consume its original selection and one bottle");
         m.until("night_actions", "witch", 3);
         invitation.helpers = targets({guard, magician});
@@ -978,6 +1053,8 @@ namespace {
         UseSkill loan{{}, S::inspect_role, targets({other})};
         loan.instance_id = std::stoull(skill(m, maid, "inspect_role").at("skill_instance_id").get<std::string>());
         check(skill(m, maid, "inspect_role").at("skill_instance_id") != own_skill.at("skill_instance_id"), "loan reused the owner wire ID");
+        const auto borrowed = m.reports(maid, "skill_acquired");
+        check(borrowed.size() == 1 && borrowed.front().at("duration") == "night" && borrowed.front().at("source") == Json{{"origin", "borrowed"}, {"seat", owner}} && borrowed.front().at("skill_instance_id") == std::to_string(*loan.instance_id), "wrong borrower receipt or source");
         m.act(maid, loan);
         m.close_action_window();
         check(skill(m, maid, "inspect_role").at("used_targets") == Json::array({other}), "missing borrowed selection");
@@ -985,6 +1062,7 @@ namespace {
         m.until("night_actions", "seer", 3);
         const auto stale = m.game->process_command({1, m.game->window(), m.seats.at(maid), ++m.seq, m.now, loan});
         check(stale.error == CommandError::skill_unavailable, "expired loan wire ID still accepted");
+        check(m.reports(maid, "skill_acquired") == borrowed && m.reports(owner, "skill_acquired").empty(), "expired loan history lost or leaked");
         const auto foreign = m.game->process_command({1, m.game->window(), m.seats.at(owner), ++m.seq, m.now, loan});
         check(foreign.error == CommandError::skill_unavailable, "another owner's loan wire ID accepted");
         check(skill(m, owner, "inspect_role") == own_skill, "returning loan overwrote private history");
@@ -1098,12 +1176,10 @@ namespace {
 
             match.until("night_actions", "guard", 2);
             match.tick();
-            if (mentor_amplifies) {
-                // The conflict cancels both marks, leaving only the ordinary team knife.
-                match.use(wolf, S::wolf_attack, victim);
-                match.close_action_window();
-            }
-            check(match.room().value("night_step", "") == "seer", "an unexpected team or personal attack window opened after weakening the mentor");
+            // A conflict cancels both marks. The ballot remains open even if weakening succeeds.
+            match.use(wolf, S::wolf_attack, victim);
+            match.close_action_window();
+            check(match.room().value("night_step", "") == "seer", "weakening or a modifier conflict opened a personal knife");
             match.until("day_speech", "", 2);
             check(match.alive(mentor) == !mentor_amplifies, "the mentor must die only when both modifiers target wolves");
             check(match.alive(victim) == !mentor_amplifies, "only a cancelled weakening may leave the team knife available");
@@ -1264,11 +1340,18 @@ namespace {
             m.act(caster, u);
         }
         m.until("collaboration");
+        const auto offers = m.self(seer).at("actions");
+        auto expected = m.self(seer).at("knowledge");
+        for (const auto& offer : offers)
+            if (offer.at("action") == "decision")
+                expected.push_back(Json{{"kind", "decision_choice"}, {"phase", "collaboration"}, {"choice", "accept"}, {"targets", Json::array()}, {"window_id", std::to_string(m.game->window())}, {"day", 0}, {"night", 1}, {"decision_id", offer.at("decision_id")}, {"target", offer.at("target")}, {"helpers", offer.at("helpers")}});
         m.accept(seer);
         m.accept(seer);
         m.until("day_speech");
         check(!m.alive(v) && !m.alive(v2) && skill(m, a, "cooperative_poison")["remaining"] == 2 && skill(m, b, "cooperative_poison")["remaining"] == 2, "collaborations interfered");
-        check(m.self(seer)["knowledge"].back()["target"] == w && skill(m, seer, "inspect_alignment").at("previous_targets") == Json::array({w}) && m.self(seer)["knowledge"].back()["faction"] == GOOD_FACTION, "reflection did not return inspection");
+        check(m.self(seer).at("knowledge") == expected, "overlapping proposals lost a response or disclosed hidden information");
+        const auto report = m.inspections(seer).back();
+        check(report.at("target") == w && skill(m, seer, "inspect_alignment").at("previous_targets") == Json::array({w}) && report.at("faction") == GOOD_FACTION, "reflection did not return inspection");
         m.until("night_actions", "redirect", 2);
         check(!offered(m, r, "redirect_to_caster") && offered(m, r2, "redirect_to_caster"), "wrong reflector disabled");
     }
@@ -1285,11 +1368,14 @@ namespace {
                 expected |= n == wolf || n == beauty;
         }
         check(m.alive(cursed) && m.room()["bear_roared"] == expected, "fox immunity or multi-bear roar");
+        check(m.events("bear_result") == Json::array({Json{{"event", "bear_result"}, {"day", 1}, {"night", 1}, {"roared", expected}}}), "bear result split the group or revealed a seat");
         m.until("night_actions", "fear", 2);
         m.use(fox, S::disrupt_wolves, beauty);
-        check(m.game->phase() != Phase::night_actions, "disrupted empty night windows were opened");
+        check(m.room().value("night_step", "") == "wolves", "disrupted charm window remained open or pack ballot vanished");
         check(!offered(m, beauty, "charm"), "fox failed to block beauty");
-        check(!offered(m, wolf, "wolf_attack"), "fox failed to block team attack");
+        m.use(wolf, S::wolf_attack, fox);
+        m.until("day_speech");
+        check(m.alive(fox), "fox failed to block team damage");
     }
     void first_night_rules() {
         for (bool attacks : {false, true}) {
@@ -1442,6 +1528,7 @@ namespace {
             table.until("sheriff_speech");
             table.use(attacker, S::self_destruct_attack, target);
             check(table.game->phase() == Phase::alchemy && table.room().at("bear_roared").is_null(), "delayed dawn revealed the roar before rescue");
+            check(table.events("bear_result").empty(), "unsettled bear result was announced");
             if (rescue)
                 table.accept(rescuer, targets({charmer}));
             else
@@ -1449,6 +1536,7 @@ namespace {
             const auto announced = table.events("death");
             check(announced.size() == (rescue ? 2 : 3) && announced.front().at("seat") == attacker && announced.back().at("seat") == target, "delayed explosion reordered or duplicated a death");
             check(table.alive(charmer) == rescue && table.room().at("bear_roared") == rescue, "deferred roar did not distinguish the night follow from the daytime explosion");
+            check(table.events("bear_result").size() == 1 && table.events("bear_result").front().at("roared") == rescue, "deferred bear result differs from snapshot");
         }
 
         // A king can already be publicly dead when rescue closes, even if its target never affected the bear.
@@ -1475,6 +1563,8 @@ namespace {
         check(m.game->phase() == Phase::last_words && m.room().at("bear_roared") == true, "daytime explosion changed the published roar");
         m.until("day_speech", "", 2);
         check(m.room().at("bear_roared") == false, "next dawn retained the departed bear's roar");
+        const auto roars = m.events("bear_result");
+        check(roars.size() == 2 && roars.front().at("roared") == true && roars.back().at("day") == 2 && roars.back().at("roared") == false, "bear history lost a silent dawn");
     }
     void alchemy_and_replacement() {
         for (bool rescue : {false, true}) {
@@ -1652,6 +1742,7 @@ namespace {
             m.use(m.who("witch"), S::poison, charmer);
             m.until("day_speech");
             check(!m.alive(charmer) && m.alive(beauty) && m.alive(substitute) == protected_target, "night follow bypassed replacement or the substitute's protection");
+            check(m.reports(beauty, "skill_triggered").size() == 1 && m.room().at("participants").at(beauty).at("role") == "awakened_wolf_beauty", "night follow did not reveal the holder when the substitute was protected");
             m.until("exile_vote");
             m.act(m.who("witch"), CastVote{beauty});
             m.close_action_window();
@@ -1990,6 +2081,7 @@ namespace {
             check(!m.self(maiden).contains("observed_role"), "original seat triggered a swapped idol");
             m.remove(idol);
             check(m.self(maiden).at("faction") == WOLF_FACTION && m.self(maiden).at("copy_source") == nominal, "swapped succession lost its effective or private original seat");
+            check(m.reports(maiden, "inheritance").front().at("target") == nominal, "inheritance disclosed the exchanged idol");
         }
         // Last member of an edge dies: inheritance must count before checking that death.
         for (const auto id : {R::werewolf, R::seer, R::cursed_fox}) {
@@ -2009,6 +2101,9 @@ namespace {
             } else
                 m.remove(idol);
             check(m.game->status() == GameStatus::running, "last wolf or deity judged before succession");
+            const auto inherited = m.reports(maiden, "inheritance");
+            check(inherited.size() == 1 && inherited.front().at("target") == idol && inherited.front().at("role") == m.self(maiden).at("role") && inherited.front().at("faction") == m.self(maiden).at("faction"), "incorrect resulting identity in succession");
+            check(m.inspections(maiden).empty() == (id == R::werewolf), "exile disclosed the idol or non-exile lost the inspection");
             if (id == R::cursed_fox) {
                 m.remove(wolf);
                 const auto result = Projection::outcome(*m.game);
@@ -2146,10 +2241,13 @@ namespace {
             m.use(m.who("werewolf"), S::wolf_attack, victim);
             m.until("day_speech");
             // Inherit during the last speech. The very next window must offer the new rescue.
+            check(m.reports(maiden, "alchemy_wound").empty(), "heir saw the wound before acquiring the snake");
             while (!m.room().at("speech").at("next").is_null())
                 m.tick();
             m.remove(alchemist);
             m.until("alchemy");
+            const auto wounds = m.reports(maiden, "alchemy_wound");
+            check(wounds.size() == 1 && wounds.front().at("target") == victim, "late alchemist missed the first visible knife");
             m.accept(maiden, targets({victim}));
             check(m.alive(victim) && m.game->phase() == Phase::exile_vote, "new rescue missed its first legal decision window");
         }
@@ -2229,10 +2327,12 @@ int main(int argc, char** argv) {
         else if (argc == 2 && std::string_view(argv[1]) == "idol_departure")
             idol_departure();
         else {
+            awakened_dispatch();
             exchanges();
             exchange_lifetime();
             first_night_rules();
             wolf_attack_eligibility();
+            copied_and_granted_knives();
             night_attack_victory_order();
             suppression_at_dawn();
             duel_with_bound_player();

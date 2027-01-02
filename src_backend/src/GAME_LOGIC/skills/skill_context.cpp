@@ -12,7 +12,7 @@ namespace game_logic {
     SkillResult SkillContext::protect_targets(Defense kind) const {
         const auto instance = action.skill.lock();
         for (std::uint8_t i = 0; i < action.targets.count; ++i)
-            game.night_.protections.push_back({action.actor, action.targets.seats[i], kind, instance->enhanced});
+            game.night_.protections.push_back({action.actor, action.targets.seats[i], kind, instance->enhanced, instance->instance_id});
         return SkillResult::applied;
     }
 
@@ -22,7 +22,7 @@ namespace game_logic {
         // A night status retains its trigger budget after the borrowed ability returns.
         const auto instance = action.skill.lock();
         const auto original = instance->borrowed_from.lock();
-        game.persistent_.links.push_back({action.actor, action.targets, kind, original ? original : instance, action.night});
+        game.persistent_.links.push_back({action.actor, action.targets, kind, original ? original : instance, action.night, instance->wire_id});
         return SkillResult::applied;
     }
 
@@ -71,9 +71,10 @@ namespace game_logic {
         return SkillResult::applied;
     }
 
-    void Game::add_damage(SeatId actor, SeatId target, DeathCause cause, SkillId skill, bool bypass) {
+    void Game::add_damage(SeatId actor, SeatId target, DeathCause cause, SkillId skill, bool bypass, std::uint64_t source_instance) {
         DeathSource hit{target, cause, true, actor, skill};
         hit.bypass_protection = bypass;
+        hit.source_instance = source_instance;
         night_.attacks.push_back(hit);
     }
 
@@ -143,6 +144,7 @@ namespace game_logic {
                 if (player(target).faction == WOLF_FACTION) {
                     auto skill = grant_skill(target, SkillId::awakened_attack, SkillOrigin::granted, mark.caster);
                     skill->expires_after_night = state_.phase.night;
+                    remember_acquisition(target, *skill);
                 }
             }
         }

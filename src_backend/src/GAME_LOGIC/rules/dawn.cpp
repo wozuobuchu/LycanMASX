@@ -9,13 +9,12 @@ namespace game_logic {
             g.night_.dawn_protections[seat] = rules.protection(seat);
         for (const auto& link : g.persistent_.links) {
             if (link.kind != LinkKind::substitute) continue;
-            if (const auto skill = rules.replacement_skill(link))
-                g.night_.dawn_replacements.push_back({link.actor, link.targets.seats[0], skill});
+            if (rules.replacement_skill(link)) g.night_.dawn_replacements.push_back(link);
         }
         rules.sort_night_hits(g.night_.attacks);
         for (const auto& hit : g.night_.attacks) {
             if (!g.alive(hit.seat) || (!hit.team_attack() && hit.actor && g.player(*hit.actor).availability == Availability::removed)) continue;
-            if (!g.night_.dawn_protections[hit.seat].prevents(hit.cause, hit.bypass_protection))
+            if (!g.night_.dawn_protections[hit.seat].prevents(hit))
                 reserve(hit);
         }
         g.night_.attacks.clear();
@@ -33,7 +32,7 @@ namespace game_logic {
     }
 
     void DeathResolver::prepare_dawn() {
-        if (!batch.pending.empty()) begin();
+        if (!batch.pending.empty() || g.night_.conversion_victory_pending) begin();
         // Preserve the original knife through rescue. An election alone can still
         // invalidate a substitute or shield, so never charge the preview.
         if (g.night_.deferred_dawn)
@@ -55,8 +54,8 @@ namespace game_logic {
         auto plan = rules.dawn_plan();
         for (const auto& shield : plan.spent_shields)
             shield->remaining_uses = std::uint16_t{0};
-        for (const auto& skill : plan.spent_substitutes)
-            skill->effect_spent = true;
+        for (const auto& link : plan.spent_substitutes)
+            trigger_substitute(link);
         g.night_.secret_bodies.clear();
         mark_pending(plan.hits);
 
@@ -81,10 +80,14 @@ namespace game_logic {
         if (g.status() != GameStatus::running) return;
         // Only the night fatalities and departures alter the bear's frozen ring.
         g.night_.dawn_replacements.clear();
+        // A silent dawn must not disclose a hidden loss of the bear's power.
         for (const auto& [seat, id] : g.seats_) {
-            if (g.has_ability(seat, SkillId::detect_neighbor_wolf)) g.persistent_.bear_roared = false;
+            const auto& native = role_definition(g.player(seat).dealt_role).initial_skills;
+            if (std::ranges::find(native, SkillId::detect_neighbor_wolf) != native.end()) g.persistent_.bear_roared = false;
             g.invoke_passive(seat, SkillTrigger::dawn, true);
         }
         g.drain_skills();
+        if (g.persistent_.bear_roared.has_value())
+            g.events_.emplace_back(BearResult{g.state_.phase.day, g.state_.phase.night, *g.persistent_.bear_roared});
     }
 } // namespace game_logic

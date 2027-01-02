@@ -58,11 +58,14 @@ namespace game_logic {
                 invocation->night = state_.phase.night;
                 invocation->targets = SeatTargets{{target}, 1};
                 invocation->selected_targets = selected.count ? selected : invocation->targets;
+                // A hidden replacement keeps the submitted choice. Only a missing selection needs a new report.
+                if (!selected.count)
+                    learn(actor, window(), PrivateSkillUse{skill_definition(id).key, skill->wire_id, skill->origin, skill->visible_source_seat(), invocation->selected_targets, {}, {}, Choice::none, true});
                 night_.intents.emplace(actor, std::move(invocation));
             }
         }
         std::vector<std::shared_ptr<SkillState>> limited_votes;
-        if (step == NightStep::wolves && team_attack_allowed()) {
+        if (step == NightStep::wolves && team_vote_open()) {
             struct Ballot {
                 std::size_t count = 0;
                 std::shared_ptr<const SkillInvocation> first_vote;
@@ -72,8 +75,8 @@ namespace game_logic {
                 if (intent->window_id != window() || !is_team_vote(intent->skill_id) || !alive(seat)) continue;
                 const auto skill = intent->skill.lock();
                 if (!instance_ready(seat, skill, true)) continue;
-                skill->selections.previous_targets = intent->selected_targets;
-                skill->selections.last_selected_night = state_.phase.night;
+                night_.acted.remember(seat);
+                skill->selections.record_selection(intent->selected_targets, state_.phase.night);
                 const auto selected = intent->targets.seats[0];
                 if (alive(selected) && team_target_allowed(exchanged_target(selected))) {
                     auto& ballot = totals[selected];
@@ -139,6 +142,7 @@ namespace game_logic {
         if (status() != GameStatus::running) return FlowStep::wait_for_input;
         if (step == NightStep::wolves) {
             night_.team_knife_settled = true;
+            disclose_team_knife();
             // A limited vote consumes only its holder's own selection when that seat wins and the attack succeeds.
             for (const auto& skill : limited_votes)
                 if (night_.selected_wolf_target && skill->selections.previous_targets.contains(*night_.selected_wolf_target))
@@ -159,6 +163,17 @@ namespace game_logic {
         else
             return FlowStep::resolve_night;
         return FlowStep::wait_for_input;
+    }
+    bool Game::sees_team_knife(SeatId seat) const {
+        return night_.team_knife_settled && election_eligible(seat) && skill_ready(seat, SkillId::alchemical_antidote, true);
+    }
+    void Game::disclose_team_knife() {
+        if (!night_.team_knife_settled) return;
+        for (const auto& [seat, id] : seats_) {
+            if (night_.knife_viewers.contains(seat) || !sees_team_knife(seat)) continue;
+            night_.knife_viewers.remember(seat);
+            learn(seat, window(), AlchemyWound{night_.wolf_target});
+        }
     }
     SeatTargets Game::antidote_targets() const noexcept {
         SeatTargets wounds;
@@ -182,15 +197,38 @@ namespace game_logic {
                 })) add_damage(actor, actor, DeathCause::backlash, SkillId::devour_skill);
         }
     }
+    FlowStep Game::finish_dream_execution(bool accept) {
+        if (night_.dreams.empty()) throw RuleFailure{FailureKind::invalid_state};
+        const auto dream = night_.dreams.front();
+        night_.dreams.pop_front();
+        if (accept && alive(dream.actor) && alive(dream.target) && owns_skill(dream.actor, window_.choice_skill))
+            add_damage(dream.actor, dream.target, DeathCause::dream, SkillId::awakened_dream, false, dream.source_instance);
+        window_.decisions.clear();
+        window_.choice_actor.reset();
+        return FlowStep::resolve_night;
+    }
     FlowStep Game::resolve_night() {
+        // Collaboration has finished. Every dream reads the same activity snapshot and its already mapped target.
+        while (!night_.dreams.empty()) {
+            const auto& dream = night_.dreams.front();
+            const auto& skills = player(dream.actor).skills;
+            const auto source = std::ranges::find(skills, dream.source_instance, &SkillState::instance_id);
+            if (alive(dream.actor) && source != skills.end()) {
+                open_choice(Phase::dream_execution, dream.actor, *source);
+                learn(dream.actor, window(), DreamActivity{dream.selected, night_.acted.contains(dream.target)});
+                return FlowStep::wait_for_input;
+            }
+            night_.dreams.pop_front();
+        }
         state_.phase.phase = Phase::night_resolution;
         finish_night_abilities();
+        state_.phase.day = state_.phase.night;
+        resolve_conversions();
         collect_night_damage();
         DeathResolver deaths(*this);
         deaths.freeze_night();
         return_borrowed();
         night_.intents.clear();
-        state_.phase.day = state_.phase.night;
         for (const auto& [seat, identity] : seats_) {
             (void)identity;
             // Rescue may postpone the roar until after public daytime deaths. Keep the night roster separate.

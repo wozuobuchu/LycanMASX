@@ -87,6 +87,8 @@ namespace game_logic {
                     events_.emplace(events_.begin() + static_cast<std::ptrdiff_t>(window_.opening_event_index), *window_.opening);
                     window_.opening.reset();
                 }
+                // Succession can return a loan without opening a new window.
+                disclose_team_knife();
                 driving_ = false;
                 return;
             }

@@ -80,6 +80,7 @@ add_library(lycanmasx_game_logic STATIC
     src/GAME_LOGIC/rules/action_rules.cpp
     src/GAME_LOGIC/rules/skill_options.cpp
     src/GAME_LOGIC/rules/skill_effects.cpp
+    src/GAME_LOGIC/rules/day_decisions.cpp
     src/GAME_LOGIC/rules/skill_queue.cpp
     src/GAME_LOGIC/rules/actions.cpp
     src/GAME_LOGIC/rules/flow_step.hpp
@@ -346,6 +347,8 @@ set(network_fixture [==[$<TARGET_FILE:game_network_fixture>]==])
     set_tests_properties(websocket_large_replay PROPERTIES TIMEOUT 45)
     add_test(NAME websocket_sheriff_departure COMMAND websocket_match_tests $<TARGET_FILE:game_network_fixture> standard sheriff_departure)
     add_test(NAME websocket_custom_template COMMAND websocket_match_tests $<TARGET_FILE:game_network_fixture> standard custom)
+    add_test(NAME websocket_awakening_privacy COMMAND websocket_match_tests $<TARGET_FILE:game_network_fixture> moonlit_abyss awakening_privacy)
+    set_tests_properties(websocket_awakening_privacy PROPERTIES TIMEOUT 60)
     add_test(NAME websocket_collaboration_windows COMMAND websocket_match_tests $<TARGET_FILE:game_network_fixture> standard collaboration_windows)
     set_tests_properties(websocket_collaboration_windows PROPERTIES TIMEOUT 60)
     add_test(NAME websocket_eliminated_observer COMMAND websocket_match_tests $<TARGET_FILE:game_network_fixture> six_player_open eliminated_observer)
@@ -393,6 +396,13 @@ set(network_fixture [==[$<TARGET_FILE:game_network_fixture>]==])
     foreach(scenario IN ITEMS lifecycle periodic concurrent handoff shutdown)
         add_test(NAME olroom_${scenario} COMMAND olroom_tests ${scenario})
         set_tests_properties(olroom_${scenario} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    foreach(part IN ITEMS day night wolf)
+        add_executable(awakening_${part}_tests tests/awakening_${part}_tests.cpp)
+        configure_project_target(awakening_${part}_tests)
+        target_link_libraries(awakening_${part}_tests PRIVATE lycanmasx_runtime test_catalog)
+        add_test(NAME game_awakening_${part} COMMAND awakening_${part}_tests)
     endforeach()
 
     foreach(target IN ITEMS game_logic_tests rule_audit_tests adversarial_settlement_tests death_rule_tests settlement_tests custom_template_tests)

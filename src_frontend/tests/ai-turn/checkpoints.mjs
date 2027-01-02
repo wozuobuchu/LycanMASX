@@ -294,7 +294,7 @@ test('a pass uses the latest accepted target when the board lags behind a reopen
     assert.equal(state.replacement,false);
 });
 
-for(const mode of ['busy','rehost','accepted','lagging','new skill','new offer'])
+for(const mode of ['busy','rehost','accepted','lagging','new skill','new offer','no targets'])
 test('a pass only covers skills remaining in the original offer: '+mode,async t=>{
     const first={action:'use_skill',skill_instance_id:'1',skill:'inspect_alignment',min_targets:1,max_targets:1,candidates:[3,4,5]};
     const other={...first,skill_instance_id:'2'}, pass={action:'pass'};
@@ -303,6 +303,7 @@ test('a pass only covers skills remaining in the original offer: '+mode,async t=
     Object.assign(pair.room,{room_id:'6',version:'17'});
     pair.room.current_game.phase='night_actions';
     pair.self.current_game.last_sequence='4';
+    if(mode==='no targets')first.candidates=[];
     if(mode==='new skill' || mode==='new offer')reopen();
     if(mode==='new offer')batch.offered=pair.self.actions;
     storage(t,batch);

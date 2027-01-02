@@ -6,6 +6,7 @@ import { awaitBoard, boardReport } from '../ai-board-report.mjs';
 import { verifyElection } from '../election-evidence.mjs';
 import { actionsFor, moveArgs } from '../../src/ai/action-adapter.ts';
 import { automaticMove } from '../../src/ai/automatic-move.ts';
+import { decisionPrompt, parseToolInput } from '../../src/ai/tool-input.ts';
 import { decisionBasis, relevantChat } from '../../src/ai/context/basis.ts';
 import { player, inspect, decision, chat, ballotCall } from './fixtures.mjs';
 
@@ -41,7 +42,7 @@ test('automatic turns resolve remaining obligations using current permissions an
         assert.deepEqual(use(phase,[{action:'vote',candidates:[3,null]}]).args,{target:null});
     const pass={action:'pass'}, skill={action:'use_skill',skill_instance_id:'61',min_targets:1,max_targets:1,candidates:[2,3]};
     assert.equal(use('night_actions',[{...skill,skill:'wolf_attack'},pass]).action,pass);
-    for(const name of ['dream','choose_idol']){
+    for(const name of ['dream','choose_idol','awakened_dream','convert_neighbor']){
         const required={...skill,skill:name};
         assert.ok(required.candidates.includes(use('night_actions',[required]).args.targets[0]));
         p.self.actions=[{...required,candidates:[1]}];
@@ -49,6 +50,8 @@ test('automatic turns resolve remaining obligations using current permissions an
         assert.deepEqual(automaticMove(p,actionsFor(p)).args,{targets:[1]});
     }
     const invites=[decision('21'),decision('22')];
+    for (const phase of ['duel_pursuit','induced_explosion','dream_execution'])
+        assert.deepEqual(use(phase,invites).args,{choice:'reject',targets:[]});
     for(const id of ['21','22']){
         const reply=use('collaboration',invites);
         assert.equal(reply.action.decision_id,id);
@@ -57,6 +60,58 @@ test('automatic turns resolve remaining obligations using current permissions an
     }
     assert.deepEqual(use('speech_order',[{...decision('9'),min_targets:0,choices:['clockwise','counterclockwise']}]).args,{choice:'clockwise',targets:[]});
     assert.equal(use('sheriff_speech',[chat('21'),{...skill,skill:'self_destruct'}]),undefined);
+});
+
+test('awakening decisions use only the current private offer and its report',()=>{
+    const reply=decision('31'),pair=player([reply]),board=pair.room.current_game,hand=pair.self.current_game;
+    for (const [phase,hint] of [['induced_explosion',/不翻牌自爆/],['duel_pursuit',/收剑/]]) {
+        board.phase=phase;
+        const current=inspect(pair).options[0];
+        assert.match(current.task,hint);
+        assert.equal(current.tool,'reply_31');
+        assert.equal(current.source,undefined);
+        assert.equal(current.skill_instance_id,undefined);
+        assert.deepEqual(moveArgs(pair,reply,{choice:'accept',targets:[3]}),{choice:'accept',targets:[3]});
+        assert.equal(moveArgs(pair,reply,{choice:'accept',targets:[2]}),null);
+        assert.equal(moveArgs(pair,reply,{choice:'reject',targets:[3]}),null);
+    }
+    board.phase='dream_execution';
+    Object.assign(reply,{min_targets:0,max_targets:0,candidates:[]});
+    hand.knowledge=[{kind:'dream_activity',target:1,acted:true,window_id:'7'}];
+    assert.doesNotMatch(inspect(pair).options[0].task,/有行动/);
+    hand.knowledge.push({kind:'dream_activity',target:0,acted:false,window_id:'8'});
+    assert.match(inspect(pair).options[0].task,/原选 0 号.*实际梦游者.*未行动.*处决/);
+    assert.deepEqual(moveArgs(pair,reply,{choice:'accept'}),{choice:'accept',targets:[]});
+    assert.equal(moveArgs(pair,reply,{choice:'accept',targets:[0]}),null);
+});
+
+test('pursuit only offers sheathing when the last candidate leaves the window',()=>{
+    const reply=decision('31'), pair=player([reply]);
+    pair.room.current_game.phase='duel_pursuit';
+    const tool=()=>decisionPrompt(JSON.stringify(inspect(pair))).definitions.get('reply_31');
+    assert.match(tool().description,/accept/);
+    Object.assign(reply,{choices:['reject'],candidates:[],min_targets:0,max_targets:0});
+    const remaining=tool();
+    assert.doesNotMatch(remaining.description,/accept|选择另一名/);
+    assert.match(remaining.description,/收剑/);
+    assert.match(remaining.description,/reject/);
+    assert.equal(parseToolInput(remaining,{choice:'accept'}).invalid,true);
+    const result=parseToolInput(remaining,{choice:'reject'});
+    assert.ok(!result.invalid);
+    assert.deepEqual(moveArgs(pair,reply,result.args),{choice:'reject',targets:[]});
+});
+
+test('conversion overrides the original role advice and goal while preserving live skills only',()=>{
+    const pair=player(),hand=pair.self.current_game;
+    Object.assign(hand,{role:'lonely_maiden',dealt_role:'lonely_maiden',faction:2,idol:0,knowledge:[{kind:'converted'}],
+        skills:[{skill:'choose_idol',skill_instance_id:'4'}]});
+    const current=inspect(pair);
+    assert.match(current.roleRule,/狼队/);
+    assert.match(current.objective,/消灭/);
+    assert.equal(current.referencePlay,undefined);
+    assert.deepEqual(current.private.skills.map(s=>s.skill),['choose_idol']);
+    hand.skills=[{skill:'wolf_attack',skill_instance_id:'5'}];
+    assert.deepEqual(inspect(pair).private.skills.map(s=>s.skill),['wolf_attack']);
 });
 
 test('independent invitations, faction changes and PK withdrawals use only the latest private permissions',()=>{

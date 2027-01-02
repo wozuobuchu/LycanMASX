@@ -7,7 +7,7 @@ type TemplateRules = { sheriffBadgeExplosion: BadgeExplosionMode; victory?: 'eli
 
 function defineTemplate(name: string, deck: Deck, rules: TemplateRules) {
     const players = deck.reduce((sum, [, count]) => sum + count, 0);
-    return { name, deck, players, rules: { victory: 'eliminate_group', revealEliminatedRoles: false, sheriff: true, ...rules } } as const;
+    return { name, deck, players, rules: { victory: 'eliminate_group', revealEliminatedRoles: false, sheriff: true, witchSelfSave: 'forbidden', ...rules } } as const;
 }
 
 // Locally composed preview rooms stay separate from the server's built-in catalog.

@@ -80,10 +80,14 @@ test('speech, optional interruptions and answered decisions do not preempt chat'
     const offers=[{action:'end_speech'},{action:'use_skill',skill:'self_destruct'},
         {action:'sheriff_candidacy',standing:[false]},{action:'vote'},
         {action:'decision',decision_id:'3'},{action:'decision',decision_id:'4'}];
-    assert.deepEqual(pendingChoices(offers,[{action:'vote'},{action:'decision',decision_id:'3'}],'5'),['5:decision/4']);
+    assert.deepEqual(pendingChoices(offers,[{action:'vote'},{action:'decision',decision_id:'3'}],'5','sheriff_speech'),['5:decision/4']);
     const duel={action:'use_skill',skill:'duel',skill_instance_id:'17'};
-    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',offers[0]),[]);
-    assert.deepEqual(pendingChoices([offers[0],duel],[],'6',duel),['6:use_skill/17']);
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6','day_speech',offers[0]),[]);
+    assert.deepEqual(pendingChoices([offers[0],duel],[],'6','tie_speech',duel),['6:use_skill/17']);
+    assert.deepEqual(pendingChoices([duel],[],'7','night_actions'),['7:use_skill/17']);
+    const reply = {...duel,action:'decision',decision_id:'3'};
+    assert.deepEqual(pendingChoices([reply,{...reply,decision_id:'4'}],[{action:'decision',decision_id:'3'}],'8','death_skill'),
+        ['8:decision/17/4']);
 });
 
 test('private channel access changes do not replay old live chat or reveal a deferred line',()=>{
@@ -791,6 +795,97 @@ test('a human draft follows its own late echo without holding up verification or
     assert.equal(queue.acceptedChatId,first);
     assert.equal(queue.hasPending,false);
     assert.deepEqual(writes,['查验','下一条']);
+});
+
+async function lostReply(phase,action,args,record,{previous=[],consumed=true,stream='3',ended=false}={}) {
+    const hand={last_sequence:'4',submitted:[],knowledge:[...previous]};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'9',running:true,current_game:{phase}},
+        self:{user_id:'5',private_stream_id:'3',actions:[action],current_game:hand}};
+    const writes=[];
+    const queue=new ActionQueue({feed:{pair},settings:{retries:0},request:async(_op,{data})=>{
+        writes.push(data);
+        if (consumed) hand.last_sequence=data.sequence;
+        hand.knowledge.push({window_id:'9',...record});
+        pair.room.window_id='10';
+        pair.self.private_stream_id=stream;
+        pair.self.actions=[];
+        if (ended) {
+            pair.room.running=false;
+            delete pair.room.current_game;
+            pair.self.last_result=hand;
+            delete pair.self.current_game;
+        } else pair.room.current_game.phase='last_words';
+        throw new GameError('timeout');
+    },refreshPair:async()=>pair},()=>{},undefined,true);
+    const accepted=await queue.submit(action,args);
+    assert.equal(writes.length,1);
+    if (accepted) assert.equal(queue.hasPending,false);
+    return accepted;
+}
+
+test('a lost reply can be verified after the decision or speech window has closed', async () => {
+    const decision={action:'decision',decision_id:'32',choices:['accept','reject'],candidates:[0,1],min_targets:1,max_targets:1};
+    const targeted={choice:'accept',targets:[0]};
+    const accepted={kind:'decision_choice',decision_id:'32',...targeted};
+    const skill={skill:'shoot',skill_instance_id:'7'};
+    const duel={skill:'awakened_duel',skill_instance_id:'8'};
+    const declined={choice:'reject',targets:[]};
+    for (const [phase,action,args,record] of [
+        ['duel_pursuit',decision,targeted,accepted],
+        ['induced_explosion',decision,targeted,accepted],
+        ['dream_execution',{...decision,candidates:[],min_targets:0,max_targets:0},declined,{...accepted,...declined}],
+        ['death_skill',{...decision,...skill},targeted,{kind:'skill_choice',...skill,targets:[0]}],
+        ['death_skill',{...decision,...skill},declined,{...accepted,...skill,...declined}],
+        ['day_speech',{...duel,action:'use_skill',candidates:[0,1],min_targets:1,max_targets:1},
+            {targets:[0]},{kind:'skill_choice',...duel,targets:[0]}],
+    ]) {
+        assert.equal(await lostReply(phase,action,args,record),true,phase);
+    }
+    assert.equal(await lostReply('duel_pursuit',decision,targeted,accepted,{ended:true}),true);
+});
+
+test('only a new matching report in the same private stream can confirm a consumed decision', async () => {
+    const action={action:'decision',decision_id:'32',choices:['accept','reject'],candidates:[0,1],min_targets:1,max_targets:1};
+    const answer={kind:'decision_choice',window_id:'9',decision_id:'32',choice:'accept',targets:[0]};
+    const submit=(report,options)=>lostReply('duel_pursuit',action,{choice:'accept',targets:[0]},report,options);
+    for (const mismatch of [{targets:[1]},{window_id:'8'},{decision_id:'33'},{choice:'timeout'},{choice:'reject'}])
+        assert.equal(await submit({...answer,...mismatch},{previous:[answer]}),false);
+    assert.equal(await submit(answer,{consumed:false}),false);
+    assert.equal(await submit(answer,{stream:'4'}),false);
+});
+
+test('a lost patrol reply requires the chosen direction and a manual selection of this instance', async () => {
+    const skill={skill:'patrol',skill_instance_id:'7'};
+    const action={action:'decision',decision_id:'32',...skill,choices:['clockwise','counterclockwise']};
+    const submit=overrides=>lostReply('death_skill',action,{choice:'clockwise',targets:[]},
+        {kind:'skill_choice',...skill,targets:[],direction:'clockwise',...overrides});
+    assert.equal(await submit({}),true);
+    for (const mismatch of [{skill_instance_id:'8'},{direction:'counterclockwise'},{automatic:true}])
+        assert.equal(await submit(mismatch),false);
+});
+
+test('a timeout verifies a skill response by decision ID and exact targets even without instance metadata', async () => {
+    const action={action:'decision',skill:'shoot',skill_instance_id:'7',decision_id:'32',choices:['accept','reject'],
+        candidates:[0,1],min_targets:1,max_targets:1};
+    const answer={action:'decision',decision_id:'32',choice:'accept',targets:[0]};
+    const hand={last_sequence:null,submitted:[]};
+    const pair={room:{room_id:'1',game_id:'2',window_id:'9',running:true,current_game:{phase:'death_skill'}},
+        self:{user_id:'5',private_stream_id:'3',actions:[action],current_game:hand}};
+    const request=Promise.withResolvers(), refresh=Promise.withResolvers(), reading=Promise.withResolvers();
+    const queue=new ActionQueue({feed:{pair},settings:{retries:0},
+        request:(_op,{data})=>{hand.last_sequence=data.sequence; return request.promise;},
+        refreshPair:()=>{reading.resolve(); return refresh.promise;}},()=>{},undefined,true);
+    const submitted=queue.submit(action,{choice:'accept',targets:[0]});
+    await new Promise(setImmediate);
+    hand.submitted.push({...answer,targets:[1]},{...answer,decision_id:'33'},{...answer,skill_instance_id:'8'});
+    queue.reconcileObserved(pair);
+    assert.equal(queue.hasPending,true);
+    request.reject(new GameError('timeout'));
+    await reading.promise;
+    hand.submitted.push(answer);
+    refresh.resolve(pair);
+    assert.equal(await submitted,true);
+    assert.equal(queue.hasPending,false);
 });
 
 test('a consumed targeted decision with no verifiable target releases the next invitation when its ID closes', async () => {

@@ -1,4 +1,4 @@
-import { canInterruptSpeech } from '../protocol/actions.ts';
+import { isSpeechSkill } from '../protocol/actions.ts';
 import { compareSeq, isId, object, type Pair } from '../protocol/messages.ts';
 import type { HistoryEntry } from '../protocol/history.ts';
 import { LISTEN_COOLDOWN_MS } from './budget.ts';
@@ -15,7 +15,7 @@ export function restoreListening(value: unknown): Listening | undefined {
 function publicEvidence(pair: Pair) {
     const board = pair.room.current_game!;
     const seats = (items: (number|null)[] = []) => [...items].sort((a,b) => (a ?? -1)-(b ?? -1));
-    const permissions = pair.self.actions.filter(canInterruptSpeech).map(a =>
+    const permissions = pair.self.actions.filter(a => isSpeechSkill(a,board.phase)).map(a =>
         JSON.stringify([a.skill,a.min_targets,a.max_targets,seats(a.candidates)])).sort();
     const withdraw = pair.self.actions.some(a => a.action === 'sheriff_candidacy' && a.standing?.includes(false));
     // Reveals and deaths are also delivered as events. Count each once from the paired board.

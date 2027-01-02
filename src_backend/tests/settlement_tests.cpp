@@ -365,13 +365,16 @@ namespace {
         m.tick();
         check(m.room().at("candidates").empty(), "elected sheriff remained a candidate");
         check(m.room()["sheriff"] == victim && m.room()["phase"] == "speech_order", "pending sheriff cannot select direction");
-        if (choose_direction) {
-            const auto actions = m.self(victim).at("actions");
-            const auto direction = std::find_if(actions.begin(), actions.end(), [](const auto& action) { return action.at("action") == "decision"; });
-            check(direction != actions.end(), "pending sheriff missing direction decision");
+        const auto actions = m.self(victim).at("actions");
+        const auto direction = std::find_if(actions.begin(), actions.end(), [](const auto& action) { return action.at("action") == "decision"; });
+        check(direction != actions.end(), "pending sheriff missing direction decision");
+        auto expected = m.self(victim).at("knowledge");
+        expected.push_back(Json{{"kind", "decision_choice"}, {"phase", "speech_order"}, {"window_id", std::to_string(m.game->window())}, {"day", 1}, {"night", 1}, {"decision_id", direction->at("decision_id")}, {"choice", choose_direction ? "counterclockwise" : "timeout"}, {"targets", Json::array()}});
+        if (choose_direction)
             m.act(victim, DecisionResponse{std::stoull(direction->at("decision_id").get<std::string>()), Choice::counterclockwise, {}});
-        } else
+        else
             m.tick();
+        check(m.self(victim).at("knowledge") == expected, "speaker order did not distinguish a chosen direction from a timeout");
         const auto first = (victim + (choose_direction ? 11 : 1)) % 12;
         check(m.room().at("speaker") == first, "sheriff direction ignored");
         SeatId last{};
@@ -593,6 +596,14 @@ namespace {
         auto skills = m.self(dream).at("skills");
         for (const auto& skill : skills)
             if (skill.at("skill") == "dream") check(skill.at("last_used_night").is_null(), "mandatory timeout bypassed first night");
+        m.until("night_actions", "dream", 2);
+        check(m.self(dream).at("knowledge").empty(), "unavailable dream received a random choice");
+        const auto window = std::to_string(m.game->window());
+        m.tick();
+        const auto view = m.self(dream);
+        const auto& instance = view.at("skills").front();
+        const Json expected{{"kind", "skill_choice"}, {"skill", "dream"}, {"skill_instance_id", instance.at("skill_instance_id")}, {"source", instance.at("source")}, {"targets", instance.at("previous_targets")}, {"window_id", window}, {"day", 1}, {"night", 2}, {"automatic", true}};
+        check(instance.at("previous_targets").size() == 1 && view.at("knowledge") == Json::array({expected}), "ordinary dream lost its random original choice");
     }
     void idol() {
         for (bool reselect : {false, true}) {
@@ -613,6 +624,10 @@ namespace {
             m.tick();
             auto chosen = m.self(maiden)["idol"];
             check(!chosen.is_null() && chosen != target && (!reselect || chosen == other), "invalid idol assigned");
+            const auto history = m.self(maiden).at("knowledge");
+            check(history.size() == 2 && history.front().at("targets") == Json::array({target}) && !history.front().contains("automatic"), "the invalidated idol submission was overwritten");
+            const auto& last = history.back();
+            check(last.at("kind") == "skill_choice" && last.at("skill") == "choose_idol" && last.at("targets") == Json::array({chosen}) && (reselect ? !last.contains("automatic") : last.at("automatic") == true), "idol reselection and random fallback were indistinguishable");
             m.remove(chosen.get<SeatId>());
             check(m.self(maiden)["idol"] == chosen, "established idol lost");
         }

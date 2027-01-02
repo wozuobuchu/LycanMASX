@@ -6,6 +6,115 @@ import { observeClock } from '../src/ui/table/clock.ts';
 import { JudgePlayback, observePlayback, publicCue, BULLETIN_MS } from '../src/ui/judge-playback.ts';
 import { judgeEvent, knowledgeText, privateKnowledge, submissionText, turnResult } from '../src/ui/judge-events.ts';
 
+test('invitation cues show the invitee only and dream reports stay private',()=>{
+    const invitation=judgeEvent({event:'explosion_invitation',target:0});
+    assert.deepEqual(invitation.seats,[0]);
+    assert.match(invitation.text,/0 号席.*诱导/);
+    const blast=judgeEvent({event:'induced_explosion',actor:0,target:3});
+    assert.deepEqual(blast.seats,[0,3]);
+    assert.equal(blast.motion,'burst');
+    assert.equal(judgeEvent({event:'public_skill_used',skill:'awakened_duel',actor:1,targets:[0]}).motion,'duel');
+    const dream={event:'knowledge',kind:'dream_activity',day:1,night:2,target:0,acted:false};
+    assert.equal(judgeEvent(dream),undefined);
+    assert.match(privateKnowledge(dream).text,/第 2 夜.*0 号.*未行动/);
+    assert.match(knowledgeText({...dream,acted:true}),/今晚有行动/);
+    assert.match(privateKnowledge({event:'knowledge',kind:'converted'}).text,/加入狼队/);
+});
+
+test('private decision history distinguishes answers from deadlines without replaying a public effect',()=>{
+    for(const [phase,title,yes,no] of [
+        ['dream_execution','梦语处决','处决','放过'],
+        ['duel_pursuit','决斗追击','追击','收剑'],
+        ['induced_explosion','诱导自爆','自爆带人','拒绝'],
+    ]) {
+        for(const choice of ['accept','reject','timeout']) {
+            const dream=phase==='dream_execution';
+            const targets=choice==='accept' && !dream ? [0] : [];
+            const entry={event:'knowledge',kind:'decision_choice',phase,choice,targets,day:1,night:dream?2:1,decision_id:'12',window_id:'9'};
+            const text=knowledgeText(entry);
+            assert.match(text,dream ? /第 2 夜/ : /第 1 天/);
+            assert.ok(text.includes(title));
+            assert.ok(text.includes(choice==='timeout' ? '超时，按'+no+'处理' : '已选择'+(choice==='accept'?yes:no)));
+            assert.equal(text.includes('目标 0 号'),targets.length===1);
+            assert.equal(privateKnowledge(entry),undefined);
+            assert.equal(judgeEvent(entry),undefined);
+        }
+    }
+});
+
+test('private answers distinguish passing a skill, choosing speech order and ignoring a poison invitation',()=>{
+    const base={event:'knowledge',kind:'decision_choice',day:1,night:1,decision_id:'14',window_id:'8',targets:[]};
+    for (const [phase,skill] of [['death_skill','shoot'],['before_exile','restart_vote'],
+        ['after_vote','retaliate_against_voters'],['alchemy','alchemical_antidote']]) {
+        const record={...base,phase,skill,skill_instance_id:'25',choice:'reject'};
+        assert.match(knowledgeText(record),/已选择放弃/);
+        assert.match(knowledgeText({...record,choice:'timeout'}),/超时，按放弃处理/);
+        assert.equal(privateKnowledge(record),undefined);
+        assert.equal(judgeEvent(record),undefined);
+    }
+    assert.match(knowledgeText({...base,phase:'death_skill',choice:'reject'}),/死亡技能.*放弃/);
+    const order={...base,phase:'speech_order'};
+    assert.match(knowledgeText({...order,choice:'clockwise'}),/已选择顺时针/);
+    assert.match(knowledgeText({...order,choice:'counterclockwise'}),/已选择逆时针/);
+    assert.match(knowledgeText({...order,choice:'timeout'}),/超时，按顺时针处理/);
+    const invitation={...base,phase:'collaboration',target:0,helpers:[1,3],night:2};
+    for (const [choice,reply] of [['accept','同意'],['reject','拒绝'],['timeout','超时未答复']]) {
+        const record={...invitation,choice};
+        assert.match(knowledgeText(record),/第 2 夜.*目标 0 号.*邀请 14.*协助者 1 号、3 号/);
+        assert.ok(knowledgeText(record).endsWith(reply));
+        assert.equal(judgeEvent(record),undefined);
+    }
+});
+
+test('private results distinguish automatic targets, acquisition, inheritance and inspections',()=>{
+    const base={event:'knowledge',day:0,night:1};
+    const report=fields=>{
+        const record={...base,...fields};
+        assert.equal(judgeEvent(record),undefined);
+        const cue=privateKnowledge(record);
+        assert.equal(cue.text,knowledgeText(record));
+        return cue;
+    };
+    const auto=report({kind:'skill_choice',skill:'choose_idol',targets:[0],automatic:true});
+    assert.match(auto.text,/随机.*目标 0 号/);
+    assert.doesNotMatch(auto.text,/已提交/);
+    assert.deepEqual(auto.seats,[0]);
+    assert.match(report({kind:'alchemy_wound',target:0}).text,/团队刀口.*0 号/);
+    assert.match(report({kind:'alchemy_wound',target:null}).text,/团队刀口.*空刀/);
+    const acquired={kind:'skill_acquired',skill:'shoot',skill_instance_id:'91',duration:'permanent'};
+    assert.match(report({...acquired,source:{origin:'granted',seat:0}}).text,/开枪.*受赠.*来源 0 号.*永久/);
+    assert.match(report({...acquired,source:{origin:'copied'}}).text,/开枪.*模仿.*永久/);
+    assert.match(report({...acquired,source:{origin:'borrowed',seat:2},duration:'night'}).text,/借用.*来源 2 号.*仅限当夜/);
+    assert.doesNotMatch(report({...acquired,kind:'skill_received',skill:'poison',source:{origin:'granted',seat:2}}).text,/2 号/);
+    assert.match(report({kind:'team_vote_acquired',lost_skills:true}).text,/投票权.*失去全部原技能/);
+    assert.doesNotMatch(report({kind:'team_vote_acquired',lost_skills:false}).text,/失去/);
+    assert.match(report({kind:'inheritance',target:0,role:'werewolf',faction:2}).text,/崇拜目标 0 号.*你是狼人.*狼人阵营/);
+    assert.match(report({kind:'inheritance',target:0,role:'awakened_lonely_maiden',faction:3}).text,/你是觉醒孤独少女.*咒狐阵营/);
+    assert.match(report({target:0,role:'seer',faction:1}).text,/0 号 为预言家.*好人阵营/);
+});
+
+test('the bear announces only a dawn result and a triggered charm never names its substitute',()=>{
+    for (const roared of [false,true]) {
+        const event={event:'bear_result',day:2,night:2,roared};
+        const cue=judgeEvent(event);
+        assert.equal(cue.text,'第 2 天 · '+(roared?'听到了熊的咆哮':'未听到熊的咆哮'));
+        assert.deepEqual(cue.seats,[]);
+        assert.equal(privateKnowledge(event),undefined);
+    }
+    const skill='awakened_charm';
+    const choice={event:'knowledge',kind:'skill_choice',skill,skill_instance_id:'9',targets:[4]};
+    assert.equal(privateKnowledge(choice),undefined);
+    assert.equal(judgeEvent(choice),undefined);
+    const triggered=privateKnowledge({event:'knowledge',kind:'skill_triggered',skill,skill_instance_id:'9'});
+    assert.deepEqual(triggered.seats,[]);
+    assert.match(triggered.text,/觉醒魅惑已触发.*替身/);
+    const activated=judgeEvent({event:'public_skill_used',actor:0,skill,targets:[]});
+    assert.deepEqual(activated.seats,[0]);
+    assert.match(activated.text,/0 号席.*觉醒魅惑已触发.*替身/);
+    assert.equal(activated.role,undefined);
+    assert.equal(judgeEvent({event:'card_revealed',seat:0,role:'awakened_wolf_beauty'}).role,'awakened_wolf_beauty');
+});
+
 function snapshot(feed, game, version, pub, priv = '0', period = {day:0, night:1}, stream = '4') {
     const stamp = {room_id:'7', game_id:game, version, public_seq:pub, remaining_ms:null};
     const previous = feed.pair;

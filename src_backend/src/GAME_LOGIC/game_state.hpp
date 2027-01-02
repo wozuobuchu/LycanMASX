@@ -45,6 +45,23 @@ namespace game_logic {
         // Night numbers start at one. Failed effects leave the last success for each seat intact.
         std::array<std::uint16_t, MAX_PLAYERS> last_successful_night{};
 
+        /** @brief Record an attempt before exchange or reflection, even if the effect later fails.
+         * @param selected Original submitted seats. @param night Round beginning with this night. */
+        constexpr void record_selection(const SeatTargets& selected, std::uint16_t night) noexcept {
+            previous_targets = selected;
+            last_selected_night = night;
+        }
+
+        /** @brief Check this instance's history independently of shared merchant restrictions.
+         * @param seat Validated original seat. @param night Round beginning with this night.
+         * @param cooldown Number of subsequent rounds excluded. @param unique Whether selection consumes lifetime eligibility.
+         * @return False if this instance has already consumed the seat or its cooldown is active. */
+        constexpr bool allows(SeatId seat, std::uint16_t night, std::uint16_t cooldown, bool unique) const noexcept {
+            if (unique && used_targets.contains(seat)) return false;
+            const auto last = last_successful_night[seat];
+            return !cooldown || !last || night - last > cooldown;
+        }
+
         /**
          * @brief Record a successful selection for this holder.
          * @param seat Original, validated seat.
@@ -120,6 +137,16 @@ namespace game_logic {
         SeatTargets helpers;
         std::string_view selected_skill;
         Choice direction;
+        bool automatic = false;
+    };
+    struct PrivateDecisionChoice {
+        Phase phase;
+        // A deadline has no submitted answer. Keep it distinct from an explicit rejection.
+        DecisionResponse response;
+        std::string_view skill{};
+        std::uint64_t wire_id{};
+        std::optional<SeatId> target{};
+        SeatTargets helpers{};
     };
     struct CooperativePoisonResult {
         SeatId selected_target;
@@ -129,7 +156,34 @@ namespace game_logic {
         std::string_view skill;
         std::uint64_t wire_id;
     };
-    using PrivateReport = std::variant<InspectionReport, WitchWounds, PrivateSkillUse, CooperativePoisonResult, SkillReceived>;
+    struct SkillAcquired {
+        std::string_view skill;
+        std::uint64_t wire_id;
+        SkillOrigin origin;
+        std::optional<SeatId> visible_source;
+        bool temporary;
+    };
+    struct SkillTriggered {
+        std::string_view skill;
+        std::uint64_t wire_id;
+    };
+    struct TeamVoteAcquired {
+        bool lost_skills;
+    };
+    struct Inheritance {
+        SeatId selected_idol;
+        RoleId role;
+        FactionId faction;
+    };
+    struct AlchemyWound {
+        std::optional<SeatId> target;
+    };
+    struct DreamActivity {
+        SeatId selected_target;
+        bool acted;
+    };
+    struct Converted {};
+    using PrivateReport = std::variant<InspectionReport, WitchWounds, PrivateSkillUse, CooperativePoisonResult, SkillReceived, DreamActivity, Converted, PrivateDecisionChoice, SkillAcquired, SkillTriggered, TeamVoteAcquired, Inheritance, AlchemyWound>;
     struct Knowledge {
         WindowId learned_in;
         std::uint16_t day, night;
@@ -155,6 +209,9 @@ namespace game_logic {
         RoleId observed_role = RoleId::invalid;
         FactionId winning_faction = UNASSIGNED_FACTION;
         SeatTargets known_wolves;
+        // Conversion changes allegiance immediately. The original powers last until pack succession.
+        bool converted = false;
+        bool inherited_team_vote = false;
         // Successful native and merchant protections share a cooldown across sources.
         SeatTargets previous_guards;
         SeatTargets current_guards;

@@ -87,7 +87,7 @@ namespace game_logic {
         if (phase() == Phase::collaboration) {
             std::erase_if(night_.collaborations, [&](const auto& group) {
                 const auto& invocation = *group.invocation;
-                if (alive(invocation.actor) && alive(invocation.targets.seats[0])) return false;
+                if (alive(invocation.actor) && alive(invocation.targets.seats[0]) && owns_skill(invocation.actor, invocation.skill.lock())) return false;
                 std::erase_if(window_.decisions, [&](const auto& decision) { return decision.id == group.decision_id; });
                 return true;
             });

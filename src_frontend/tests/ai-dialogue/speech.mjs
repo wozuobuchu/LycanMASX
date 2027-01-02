@@ -429,6 +429,40 @@ for(const canSpeak of [false,true]) test(canSpeak
     assert.equal(speech.calls,messages);
 });
 
+test('a hosted knight sheathes once without a model request when pursuit has no targets',{timeout:90000},async t=>{
+    const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
+    const host=await hostedRoom(context,origin,server,'awakened_knight',{spectate:true});
+    let wolf, pursuit, requests=0;
+    const accepted=await forwardWithReceipts(host,server.url,(m,route,seat)=>{
+        if(m.event!=='private_snapshot' || !m.current_game)return;
+        if(m.current_game.role==='werewolf')wolf=seat;
+        const reply=m.actions.find(a=>a.action==='decision');
+        if(m.current_game.role!=='awakened_knight' || !reply)return;
+        // Replay the private offer after all remaining candidates have left.
+        pursuit={seat,window:m.window_id,tool:'reply_'+reply.decision_id};
+        route.send(JSON.stringify({...m,actions:[{...reply,choices:['reject'],min_targets:0,max_targets:0,candidates:[]}]}));
+        return false;
+    });
+    await mockDecisions(context,v=>{
+        if(v.clock.phase==='duel_pursuit')requests++;
+        if(v.clock.phase==='sheriff_signup')return {tool:'sheriff_candidacy',args:{standing:false}};
+        if(v.clock.phase==='day_speech' && v.options.some(a=>a.tool==='end_speak')){
+            const duel=v.options.find(a=>a.skill==='awakened_duel');
+            return duel ? move(duel,{targets:[wolf]}) : {tool:'end_speak',args:{}};
+        }
+        return skipNight(v) ?? mockMove(v);
+    });
+    await addTemporarySeats(host,12,n=>'offline-sheathe-'+n);
+    await button(host,'关闭侧栏').click();await button(host,'开始发牌').click();
+    for(let i=0;i<900 && !pursuit;i++)await delay(50);
+    assert.ok(pursuit,'reached a pursuit window');
+    const record=await waitForDecision(host,{...pursuit,kind:'automatic',state:'success'});
+    assert.equal(record.reason,'没有可选目标，自动放弃');
+    assert.equal(requests,0);
+    assert.deepEqual(accepted.filter(a=>a.seat===pursuit.seat && a.window_id===pursuit.window)
+        .map(a=>[a.action,a.choice,a.targets]),[['decision','reject',[]]]);
+});
+
 test('a speaker hands off while its model is still thinking if speaking permission disappears',{timeout:60000},async t=>{
     const server=await gameServer(t), {context,origin}=await openReleaseBrowser(t);
     const host=await hostedRoom(context,origin,server,'six_player_open',{spectate:true,sheriff:true});

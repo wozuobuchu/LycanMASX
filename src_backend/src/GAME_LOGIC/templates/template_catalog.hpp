@@ -17,6 +17,7 @@ namespace game_logic {
         VictoryMode victory = VictoryMode::eliminate_wolves_or_good_group;
         bool reveal_eliminated = false;
         bool first_night_actions = true;
+        SelfSavePolicy witch_self_save = SelfSavePolicy::forbidden;
     };
 
     inline constexpr std::array TEMPLATE_CATALOG{
@@ -230,6 +231,7 @@ namespace game_logic {
             .sheriff_enabled = true,
             .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
             .deck = {{RoleId::werewolf, 1}, {RoleId::awakened_wolf_beauty, 1}, {RoleId::sun_devouring_maid, 1}, {RoleId::time_wolf_consort, 1}, {RoleId::awakened_seer, 1}, {RoleId::mirror_maiden, 1}, {RoleId::witch, 1}, {RoleId::miracle_merchant, 1}, {RoleId::dream_weaver, 1}, {RoleId::cursed_fox, 1}, {RoleId::demon_hunter, 2}},
+            .victory = VictoryMode::eliminate_opposing_faction,
         },
         TemplateMetadata{
             .id = TemplateId::six_player_open,
@@ -261,7 +263,7 @@ namespace game_logic {
             .id = TemplateId::ten_knight_white_wolf_king,
             .key = "ten_knight_white_wolf_king",
             .player_count = 10,
-            .sheriff_enabled = true,
+            .sheriff_enabled = false,
             .sheriff_badge_explosion = BadgeExplosionPolicy::single,
             .deck = {{RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::knight, 1}, {RoleId::fool, 1}, {RoleId::villager, 3}, {RoleId::werewolf, 2}, {RoleId::white_wolf_king, 1}},
         },
@@ -269,9 +271,10 @@ namespace game_logic {
             .id = TemplateId::ten_miracle_merchant,
             .key = "ten_miracle_merchant",
             .player_count = 10,
-            .sheriff_enabled = false,
-            .sheriff_badge_explosion = BadgeExplosionPolicy::single,
+            .sheriff_enabled = true,
+            .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
             .deck = {{RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::miracle_merchant, 1}, {RoleId::villager, 4}, {RoleId::werewolf, 2}, {RoleId::wolf_king, 1}},
+            .witch_self_save = SelfSavePolicy::first_night_only,
         },
         TemplateMetadata{
             .id = TemplateId::twelve_awakened_lonely_maiden,
@@ -280,6 +283,30 @@ namespace game_logic {
             .sheriff_enabled = true,
             .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
             .deck = {{RoleId::werewolf, 4}, {RoleId::villager, 3}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::dream_weaver, 1}, {RoleId::hunter, 1}, {RoleId::awakened_lonely_maiden, 1}},
+        },
+        TemplateMetadata{
+            .id = TemplateId::moonlit_abyss,
+            .key = "moonlit_abyss",
+            .player_count = 12,
+            .sheriff_enabled = true,
+            .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
+            .deck = {{RoleId::werewolf, 3}, {RoleId::awakened_white_wolf_king, 1}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::hunter, 1}, {RoleId::awakened_guard, 1}, {RoleId::villager, 4}},
+        },
+        TemplateMetadata{
+            .id = TemplateId::awakened_knight,
+            .key = "awakened_knight",
+            .player_count = 12,
+            .sheriff_enabled = true,
+            .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
+            .deck = {{RoleId::werewolf, 3}, {RoleId::awakened_wolf_beauty, 1}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::awakened_knight, 1}, {RoleId::awakened_guard, 1}, {RoleId::villager, 4}},
+        },
+        TemplateMetadata{
+            .id = TemplateId::awakened_dream_weaver,
+            .key = "awakened_dream_weaver",
+            .player_count = 12,
+            .sheriff_enabled = true,
+            .sheriff_badge_explosion = BadgeExplosionPolicy::double_explosion,
+            .deck = {{RoleId::werewolf, 1}, {RoleId::wolf_king, 1}, {RoleId::awakened_gargoyle, 1}, {RoleId::seer, 1}, {RoleId::witch, 1}, {RoleId::hunter, 1}, {RoleId::gravekeeper, 1}, {RoleId::awakened_dream_weaver, 1}, {RoleId::villager, 4}},
         },
     };
 

@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.21)
 get_filename_component(project_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(dependencies_root "${project_root}/build/dependencies" ABSOLUTE)
 set(vcpkg_root "${dependencies_root}/vcpkg")
+if(NOT DEFINED BUILDTREES_ROOT)
+    set(BUILDTREES_ROOT "${dependencies_root}/buildtrees")
+endif()
 file(MAKE_DIRECTORY "${dependencies_root}")
 file(LOCK "${dependencies_root}/download.lock" GUARD PROCESS TIMEOUT 0)
 find_package(Git REQUIRED)
@@ -71,9 +74,13 @@ endif()
 # Invalidate the ready marker before changing the toolchain or installed packages.
 # A failed refresh must never advertise a partially updated environment as ready.
 file(REMOVE "${dependencies_root}/environment.json")
-execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${vcpkg_root}" rev-parse HEAD
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${vcpkg_root}" rev-parse --verify HEAD
     OUTPUT_VARIABLE current_revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT current_revision STREQUAL latest_revision)
+    # A depth-one fetch disconnects the previous checkout. Retain one recovery point.
+    if(current_revision)
+        run_checked("${GIT_EXECUTABLE}" -C "${vcpkg_root}" update-ref refs/lycanmasx/previous "${current_revision}")
+    endif()
     run_checked("${GIT_EXECUTABLE}" -C "${vcpkg_root}" checkout --detach "${latest_revision}")
 endif()
 message(STATUS "Using current vcpkg ports at ${latest_revision}")
@@ -126,7 +133,7 @@ execute_process(COMMAND "${vcpkg_executable}" install "--triplet=${TRIPLET}"
     "--overlay-ports=${drogon_port}"
     "--x-manifest-root=${project_root}"
     "--x-install-root=${dependencies_root}/installed"
-    "--x-buildtrees-root=${dependencies_root}/buildtrees"
+    "--x-buildtrees-root=${BUILDTREES_ROOT}"
     "--x-packages-root=${dependencies_root}/packages"
     RESULT_VARIABLE install_result)
 if(NOT install_result STREQUAL "0")

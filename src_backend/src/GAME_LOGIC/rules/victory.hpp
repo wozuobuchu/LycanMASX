@@ -30,6 +30,7 @@ namespace game_logic {
         bool alive{};
         std::optional<SeatId> idol{};
         bool inherits{};
+        bool converted{};
     };
     struct VictorySnapshot {
         std::array<VictorySeat, MAX_PLAYERS> seats{};
@@ -38,7 +39,7 @@ namespace game_logic {
 
     struct VictoryResult {
         FactionId winner{};
-        std::uint64_t decisive_death_order{};
+        std::optional<std::uint64_t> decisive_death_order;
         std::array<FactionId, MAX_PLAYERS> personal_factions{};
         std::vector<PlayerId> winners;
     };
@@ -50,9 +51,13 @@ namespace game_logic {
         return cause == DeathCause::exile ? Allegiance{WOLF_FACTION, VictoryGroup::werewolf} : idol;
     }
 
-    /** @brief Find the first decisive prefix without changing the supplied roster.
+    enum class VictoryTiming { each_death,
+                               after_conversion };
+
+    /** @brief Find the first decisive prefix or resolve a pending conversion victory.
      * @param rules Frozen victory conditions. @param before Roster at batch entry.
      * @param deaths Confirmed unique eliminations in ascending death order.
-     * @return Winners at that prefix or empty if play continues. Throws on malformed records or allocation failure. */
-    std::optional<VictoryResult> judge_victory(const VictoryRules& rules, const VictorySnapshot& before, std::span<const DeathRecord> deaths);
+     * @param timing A decisive conversion waits for every dawn death, including death skills.
+     * @return Winners or empty if play continues. Throws on malformed records or allocation failure. */
+    std::optional<VictoryResult> judge_victory(const VictoryRules& rules, const VictorySnapshot& before, std::span<const DeathRecord> deaths, VictoryTiming timing = VictoryTiming::each_death);
 } // namespace game_logic

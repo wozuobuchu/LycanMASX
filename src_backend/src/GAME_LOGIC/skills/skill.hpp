@@ -55,9 +55,15 @@ namespace game_logic {
         secret_body,              // Share one damage shield with awakened exile immunity.
         transfer_claw,            // Transfer one remaining wolf-king claw to a teammate.
         crow_curse,               // Add an anonymous ordinary vote at the following exile.
+        awakened_protect,
+        awakened_duel,
+        induce_explosion,
+        awakened_dream,
+        convert_neighbor,
         SIZE                      // Number of entries; not a valid identifier.
     };
 
+    struct FollowUp;
     template <SkillId>
     struct Skill;
 
@@ -937,6 +943,105 @@ namespace game_logic {
             .priority = 500,
             .targets = NO_TARGET,
             .max_uses_per_game = std::uint16_t{1},
+            .check = &check,
+            .apply = &apply,
+        };
+    };
+
+    template <>
+    struct Skill<SkillId::awakened_protect> {
+        /** @copydoc SkillHandler */
+        static SkillResult apply(SkillContext& context);
+        /** @copydoc SkillReady */
+        static bool ready(const Game& g, SeatId actor, const SkillState& instance);
+        /** @copydoc SkillCheck */
+        static CommandError check(const Game& g, SeatId actor, const UseSkill& action, const SkillState& instance);
+        static constexpr SkillDefinition definition{
+            .key = "awakened_protect",
+            .night_step = NightStep::guard,
+            .windows = {Phase::night_actions, Phase::day_speech, Phase::tie_speech},
+            .priority = 600,
+            .targets = ONE_SEAT,
+            .target_cooldown_nights = 1,
+            .mapping = TargetMapping::reflectable,
+            .allow_pending = true,
+            .ready = &ready,
+            .check = &check,
+            .apply = &apply,
+        };
+    };
+
+    template <>
+    struct Skill<SkillId::awakened_duel> {
+        /** @brief Build one duel before allegiance can change. @param g Current game. @param knight Owner.
+         * @param target Validated original seat. @return Damage and continuation of this strike. */
+        static FollowUp challenge(const Game& g, SeatId knight, SeatId target);
+        /** @copydoc SkillHandler */
+        static SkillResult apply(SkillContext& context);
+        /** @copydoc SkillCheck */
+        static CommandError check(const Game& g, SeatId actor, const UseSkill& action, const SkillState& instance);
+        static constexpr SkillDefinition definition{
+            .key = "awakened_duel",
+            .windows = DAY_SPEECH_WINDOWS,
+            .priority = 300,
+            .targets = ONE_OTHER,
+            .max_uses_per_game = std::uint16_t{1},
+            .once_per_target = true,
+            .allow_pending = true,
+            .check = &check,
+            .apply = &apply,
+        };
+    };
+
+    template <>
+    struct Skill<SkillId::induce_explosion> {
+        /** @copydoc SkillHandler */
+        static SkillResult apply(SkillContext& context);
+        /** @copydoc SkillCheck */
+        static CommandError check(const Game& g, SeatId actor, const UseSkill& action, const SkillState& instance);
+        static constexpr SkillDefinition definition{
+            .key = "induce_explosion",
+            .windows = DAY_SPEECH_WINDOWS,
+            .priority = 300,
+            .targets = ONE_SEAT,
+            .max_uses_per_game = std::uint16_t{1},
+            .allow_pending = true,
+            .check = &check,
+            .apply = &apply,
+        };
+    };
+
+    template <>
+    struct Skill<SkillId::awakened_dream> {
+        /** @copydoc SkillHandler */
+        static SkillResult apply(SkillContext& context);
+        static constexpr SkillDefinition definition{
+            .key = "awakened_dream",
+            .night_step = NightStep::dream,
+            .priority = 600,
+            .targets = ONE_OTHER,
+            .target_cooldown_nights = 1,
+            .timeout = SkillTimeout::random_target,
+            .apply = &apply,
+        };
+    };
+
+    template <>
+    struct Skill<SkillId::convert_neighbor> {
+        /** @copydoc SkillHandler */
+        static SkillResult apply(SkillContext& context);
+        /** @copydoc SkillReady */
+        static bool ready(const Game& g, SeatId actor, const SkillState& instance);
+        /** @copydoc SkillCheck */
+        static CommandError check(const Game& g, SeatId actor, const UseSkill& action, const SkillState& instance);
+        static constexpr SkillDefinition definition{
+            .key = "convert_neighbor",
+            .night_step = NightStep::conversion,
+            .priority = 600,
+            .targets = ONE_OTHER,
+            .max_uses_per_game = std::uint16_t{1},
+            .timeout = SkillTimeout::random_target,
+            .ready = &ready,
             .check = &check,
             .apply = &apply,
         };

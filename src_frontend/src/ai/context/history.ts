@@ -1,7 +1,7 @@
 import { compareSeq, type Board, type Fields } from '../../protocol/messages.ts';
 import { follows, type HistoryEntry, type Waters } from '../../protocol/history.ts';
 import { periodOf, type Period } from '../../protocol/period.ts';
-import { fields, anonymousGift, eventFields } from './visibility.ts';
+import { visibleEvent } from './visibility.ts';
 
 const RECENT_EVENTS = 16;
 const EARLIER_EVENTS = 32;
@@ -42,13 +42,13 @@ export function visibleHistory(rows: HistoryEntry[], participants: Board['partic
             publicSeq = seq;
         }
         if (remaining[stream]-- > 0) continue;
-        const visible = anonymousGift(fields(event,eventFields));
+        const visible = visibleEvent(event);
         // The roster already provides this ID. Keep it when the seat or its mapping is unknown.
         if (event.event === 'chat' && typeof event.sender === 'string' &&
             participants.some(p => p.seat === event.seat && p.user_id === event.sender)) delete visible.sender;
         // A knowledge report can arrive in a later period than the action it references.
         // Death and reveal only have an observation boundary, never a proven event time.
-        if (event.event === 'knowledge') {
+        if (event.event === 'knowledge' || event.event === 'bear_result') {
             if ('day' in event || 'night' in event) visible.period = periodOf(event) ?? null;
         } else if (event.event === 'chat' || typeof event.window_id === 'string') {
             const window = typeof event.window_id === 'string' ? windows.get(event.window_id) : undefined;

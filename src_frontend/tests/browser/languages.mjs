@@ -735,7 +735,7 @@ test('preset rule cells form complete rows with stable dividers in every languag
     const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'},{ignoreDefaultArgs:['--hide-scrollbars']});
     const page=await context.newPage();
     await page.goto(origin+'/#/login?panel=guide&section=templates');
-    for (const [preset,count] of [['standard',5],['cursed_fox_crow',6],['cloud_investigation',6]]) {
+    for (const [preset,count] of [['six_player_open',5],['standard',6],['ten_miracle_merchant',6],['cursed_fox_crow',7],['cloud_investigation',7],['salon_night',7]]) {
         await page.locator('[data-template="'+preset+'"] button').click();
         const rules=page.locator('.catalog-detail .info-cells');
         await rules.waitFor();
@@ -756,7 +756,7 @@ test('preset rule cells form complete rows with stable dividers in every languag
                 baseline??=cells;
                 assert.deepEqual(cells,baseline,label);
                 const rows=Map.groupBy(cells,cell=>cell.top);
-                assert.equal(rows.size,width===1280 ? count===5 ? 1 : 2 : 3,label);
+                assert.equal(rows.size,width===1280 ? count===5 ? 1 : 2 : Math.ceil(count/2),label);
                 let previous;
                 for (const row of rows.values()) {
                     assert.equal(row[0].left,row[0].start,label);
@@ -1028,8 +1028,30 @@ test('short seat states, revealed roles and result labels fit in every language'
     }
     room.settle();
     await page.locator('.result-sheet[open]').waitFor();
+    // The timed announcement can disappear between the baseline and a language change.
+    await page.locator('.bulletin[data-motion=end]').waitFor({state:'detached'});
     for(const width of [1440,390,320]) {
         await compareLabels(page,'results',width,800,['.role-line .caption-frame > bdi','.verdict .info-cells .caption-frame > bdi']);
+    }
+});
+
+test('the private log localizes saved pursuit choices and deadline defaults',async t=>{
+    const {origin,context}=await openReleaseBrowser(t,{reducedMotion:'reduce'});
+    const page=await context.newPage();
+    const base={kind:'decision_choice',day:1,night:1,phase:'duel_pursuit'};
+    const knowledge=[
+        {...base,window_id:'1',decision_id:'10',choice:'accept',targets:[3]},
+        {...base,window_id:'2',decision_id:'11',choice:'timeout',targets:[]},
+    ];
+    await mirrorRoom(page,origin,{scene:'day',turn:{phase:'day_speech',actions:[],hand:{role:'awakened_knight',knowledge}}});
+    const records=page.locator('.table-fold .fold-body ol li');
+    await records.first().waitFor({state:'attached'});
+    for(const code of languages) {
+        await prefer(page,code);
+        const {messages}=dictionaries[code];
+        const [pursuit,timeout]=await records.allTextContents();
+        assert.ok(pursuit.includes(messages.duelPursuit) && pursuit.includes(messages.continueDuel) && pursuit.includes('3'),pursuit);
+        assert.ok(timeout.includes(messages.sheathe) && !timeout.includes('{') && !timeout.includes('3'),timeout);
     }
 });
 
@@ -1042,6 +1064,15 @@ test('election, voting and skill controls keep their hit areas and legible choic
         {phase:'exile_vote',actions:[{action:'vote',candidates:[1,2,3,null]}]},
         {phase:'collaboration',actions:[{action:'decision',decision_id:'18',target:2,helpers:[0,3],choices:['accept','reject']}]},
         {phase:'speech_order',actions:[{action:'decision',decision_id:'19',choices:['clockwise','counterclockwise']}]},
+        {phase:'duel_pursuit',actions:[{action:'decision',decision_id:'20',choices:['reject','accept'],
+            candidates:[1,2],min_targets:1,max_targets:1}],accept:'continueDuel',reject:'sheathe'},
+        {phase:'duel_pursuit',actions:[{action:'decision',decision_id:'23',choices:['reject'],
+            candidates:[],min_targets:0,max_targets:0}],accept:'continueDuel',reject:'sheathe'},
+        {phase:'induced_explosion',actions:[{action:'decision',decision_id:'21',choices:['reject','accept'],
+            candidates:[1,2],min_targets:1,max_targets:1}],accept:'detonate',reject:'reject'},
+        {phase:'dream_execution',actions:[{action:'decision',decision_id:'22',choices:['reject','accept'],
+            candidates:[],min_targets:0,max_targets:0}],accept:'executeDream',reject:'spareDream',
+            hand:{knowledge:[{kind:'dream_activity',window_id:'3',target:0,acted:false}]}},
         {phase:'night_actions',actions:[
             {...skill,skill:'inspect_alignment',skill_instance_id:'1'},
             {...skill,skill:'poison',skill_instance_id:'2'},
@@ -1050,7 +1081,7 @@ test('election, voting and skill controls keep their hit areas and legible choic
     ];
     for(const turn of turns) {
         const page=await context.newPage();
-        await mirrorRoom(page,origin,{scene:turn.phase==='night_actions' ? 'night' : 'day',turn});
+        await mirrorRoom(page,origin,{scene:['night_actions','dream_execution'].includes(turn.phase) ? 'night' : 'day',turn});
         if(turn.phase==='sheriff_speech') await page.getByRole('tab',{name:'退水'}).click();
         await page.locator('.turn-card').waitFor();
         await page.evaluate(()=>document.fonts.ready);
@@ -1081,6 +1112,16 @@ test('election, voting and skill controls keep their hit areas and legible choic
                 }
                 if(turn.phase==='sheriff_speech') assert.equal(await page.locator('[data-accept]').innerText(),messages.withdraw);
                 if(turn.phase==='collaboration') assert.equal(await page.locator('[data-skip]').getAttribute('aria-label'),messages.declineInvite);
+                if(turn.accept) {
+                    assert.equal(await page.locator('[data-accept]').getAttribute('aria-label'),messages[turn.accept]);
+                    assert.equal(await page.locator('[data-skip]').getAttribute('aria-label'),messages[turn.reject]);
+                    assert.equal(await page.locator('[data-accept]').isEnabled(),turn.phase==='dream_execution');
+                    assert.ok(await page.locator('[data-skip]').isEnabled());
+                    if(turn.phase==='duel_pursuit') assert.equal((await page.locator('.turn-card').innerText()).includes(
+                        messages.duelChoice),turn.actions[0].choices.includes('accept'),description);
+                    if(turn.phase==='dream_execution') assert.ok((await page.locator('.turn-card').innerText()).includes(
+                        messages.dreamIdle.replace('{when}','').replace('{target}',messages.seatNumber.replace('{seat}','0'))));
+                }
                 if(turn.phase==='exile_vote') assert.equal(await page.locator('[data-skip]').innerText(),messages.abstain);
             }
         }

@@ -1,6 +1,7 @@
 import { isId, object, type Fields } from '../../protocol/messages.ts';
 import { transportSummaries } from '../decision-feedback.ts';
 import type { Memory, promptHistory } from './history.ts';
+import { visibleEvent } from './visibility.ts';
 import { isRecall, promptLog, type RecallLog } from './recall-log.ts';
 import { searchFields, type recallPage, type RecallSearch } from './recall.ts';
 
@@ -58,7 +59,14 @@ class PromptRecords {
     }
 
     entries(rows:Memory[]) {
-        return rows.map(({source,event})=>({source,event:this.event(source,event)}));
+        return rows.map(({source,event}) => {
+            // Restored hits can predate the current disclosure rules and take precedence over live history.
+            const visible = visibleEvent(event);
+            if ('period' in event) visible.period = event.period;
+            if ('observed_window' in event && (event.event === 'death' || event.event === 'card_revealed'))
+                visible.observed_window = event.observed_window;
+            return {source,event:this.event(source,visible)};
+        });
     }
 
     // Receipts and the active page already contain their full hits. Only add missing

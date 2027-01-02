@@ -13,7 +13,7 @@
 <p align="center">
   <strong>自己架設伺服器</strong>，朋友用電腦或手機就能加入。<strong>真人與 AI 混合連線</strong>，支援多模型同桌。
   <br>
-  每桌 4–16 席，可選 <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">32 套預設</a>，也能從 <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">50 種身分</a>中<strong>自由配牌，自定房規</strong>。
+  每桌 4–16 席，可選 <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">35 套預設</a>，也能從 <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">55 種身分</a>中<strong>自由配牌，自定房規</strong>。
 </p>
 
 <p align="center">
@@ -262,7 +262,7 @@ AI 可以按日期、發言人、頻道和關鍵字組合回查自己能看到�
 | Linux | Git、CMake 3.21+、Ninja、支援 C++20 的 GCC 或 Clang，以及 vcpkg 所需的系統建置工具 |
 | macOS | Xcode Command Line Tools、Git、CMake 3.21+、Ninja，以及 vcpkg 所需的系統建置工具 |
 
-三個平台都可使用 Node.js 24 和 npm 準備前端環境。前端下載指令碼會重複使用符合 [package.json](../src_frontend/package.json) 中 `packageManager` 版本的 pnpm。找不到相符版本時，指令碼會用 npm 把它安裝到 `src_frontend/build/dependencies/tools/`，無需全域安裝。Linux 和 macOS 的環境還需要 Perl、pkg-config、autoconf 等工具，完整清單見[後端環境需求](../src_backend/DEVELOPMENT.md#环境依赖)。
+三個平台都可使用 Node.js 26 LTS 或 24 LTS，搭配 npm 準備前端環境。前端下載指令碼會重複使用符合 [package.json](../src_frontend/package.json) 中 `packageManager` 版本的 pnpm。找不到相符版本時，指令碼會用 npm 把它安裝到 `src_frontend/build/dependencies/tools/`，無需全域安裝。Linux 和 macOS 的環境還需要 Perl、pkg-config、autoconf 等工具，完整清單見[後端環境需求](../src_backend/DEVELOPMENT.md#环境依赖)。
 
 **Windows（PowerShell）**
 

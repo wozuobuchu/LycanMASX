@@ -128,7 +128,10 @@ namespace {
         check(match.game->phase() == Phase::day_speech && match.room().at("speaker") == speaker, "the interrupted speaker must resume");
         const auto remaining = match.game->deadline().value() - match.now;
         check(remaining == 180s, "the resumed speaker must receive the full ordinary speech duration under the current ruling");
-        std::puts("Pending ruling: the interrupted speaker had one second left and resumed with 150 seconds.");
+        check(match.game->window() != match.last_action_window, "resuming must invalidate stale speech commands");
+        check(match.room().at("speech").at("current") == speaker, "the resumed speech must match the published order");
+        match.act(speaker, EndSpeech{});
+        check(match.room().at("speaker") != speaker, "the resumed turn ran twice");
     }
 
     void patrol_without_wolves() {
@@ -193,11 +196,13 @@ namespace {
             const auto cancelled = std::find_if(actions.begin(), actions.end(), [&](const auto& a) { return a.at("action") == "decision" && a.at("target") == target; });
             check(cancelled != actions.end(), "helper never received the first poison decision");
             const auto id = std::stoull(cancelled->at("decision_id").get<std::string>());
+            const auto before = match.self(helper).at("knowledge");
             match.remove(caster_leaves ? match.who("awakened_witch") : target);
             const auto remaining = match.self(helper).at("actions");
             check(std::ranges::count_if(remaining, [](const auto& a) { return a.at("action") == "decision"; }) == 1, "departure must withdraw only the orphaned invitation");
             const auto reply = match.game->process_command({1, match.game->window(), match.seats.at(helper), ++match.seq, match.now, DecisionResponse{id, Choice::accept, {}}});
             check(reply.error == CommandError::wrong_phase && !reply.state_changed, "cancelled poison decision accepted");
+            check(match.self(helper).at("knowledge") == before, "cancelled invitation left a choice or timeout");
             check(match.game->deadline() == deadline, "departure reset the outstanding invitation deadline");
             match.accept(helper);
             check(match.game->phase() != Phase::collaboration, "last reply failed to settle immediately");
@@ -310,21 +315,26 @@ namespace {
             match.until("night_actions", "modifiers", 2);
             const bool team_blocked = weakened_role != RoleId::invalid;
             if (team_blocked) match.use(match.who("day_scholar"), SkillId::weaken, weakened_role == RoleId::werewolf ? wolf : raven);
-            if (!team_blocked) match.until("night_actions", "wolves", 2);
+            match.until("night_actions", "wolves", 2);
             const auto actions = match.self(raven).at("actions");
             const bool team_knife = std::ranges::any_of(actions, [](const auto& action) { return action.value("skill", "") == "wolf_attack"; });
-            check(team_knife != team_blocked, "weakening either wolf must disable the team knife");
+            check(team_knife, "temporary weakening removed the raven's vote");
+            const auto team_target = match.who("villager", 1);
+            match.use(raven, SkillId::wolf_attack, team_target);
+            match.use(wolf, SkillId::wolf_attack, team_target);
             if (weakened_role != RoleId::raven_claw_wolf) match.until("night_actions", "extra_attack", 2);
             if (weakened_role == RoleId::raven_claw_wolf) {
                 const auto result = match.game->process_command({1, match.game->window(), match.seats.at(raven), ++match.seq, match.now, UseSkill{{}, SkillId::awakened_attack, SeatTargets{{target}, 1}}});
                 check(result.error != CommandError::none && !result.state_changed, "the weakened raven used its personal knife");
                 match.until("day_speech", "", 2);
                 check(match.alive(target), "a rejected personal knife dealt damage");
+                check(match.alive(team_target), "the weakened raven's pack dealt damage");
                 continue;
             }
             match.use(raven, SkillId::awakened_attack, target);
             match.until("day_speech", "", 2);
             check(!match.alive(target), "the unweakened raven's unlocked personal knife must resolve");
+            check(match.alive(team_target) == team_blocked, "weakening did not suppress only the team wound");
         }
     }
 

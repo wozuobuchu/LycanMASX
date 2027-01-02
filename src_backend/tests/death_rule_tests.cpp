@@ -41,6 +41,54 @@ namespace {
         check(!DeathRules::last_words({0, DeathCause::self_destruct, false, 0, S::self_destruct_attack}, 1), "king speech");
     }
 
+    void dream_defenses() {
+        NightProtection shield;
+        shield.dreams.push_back({1, 2, Defense::dream, false, 7});
+        DeathSource hit{2, DeathCause::template_specific, true, 1, S::dream};
+        hit.source_instance = 7;
+        check(!shield.prevents(hit), "instance blocked its own direct effect");
+        shield.dreams.push_back({1, 2, Defense::dream, false, 8});
+        check(shield.prevents(hit), "another instance from the same actor lost its protection");
+        hit.bypass_protection = true;
+        check(!shield.prevents(hit), "dream stopped a piercing effect");
+        hit.bypass_protection = false;
+        hit.cause = DeathCause::dream;
+        check(!shield.prevents(hit) && shield.prevents(hit.transferred_to(2)), "ordinary dream exception reached a substitute");
+
+        for (const bool defended : {false, true}) {
+            Match m(board({R::dream_weaver, R::dream_weaver, R::awakened_wolf_beauty, R::werewolf, R::villager, R::villager, R::seer}));
+            const auto actor = m.who("dream_weaver"), other = m.who("dream_weaver", 1);
+            const auto beauty = m.who("awakened_wolf_beauty"), substitute = m.who("villager");
+            m.until("night_actions", "dream");
+            m.use(actor, S::dream, beauty);
+            m.use(other, S::dream, m.who("werewolf"));
+            m.until("night_actions", "dream", 2);
+            m.use(actor, S::dream, beauty);
+            m.use(other, S::dream, defended ? substitute : m.who("villager", 1));
+            m.until("night_actions", "bindings", 2);
+            m.use(beauty, S::awakened_charm, substitute);
+            m.until("day_speech", "", 2);
+            check(m.alive(beauty) && m.alive(substitute) == defended, "consecutive dream ignored substitute protection");
+        }
+    }
+
+    void guard_cooldown() {
+        Match m(board({R::guard, R::guard, R::werewolf, R::villager, R::villager, R::seer}));
+        const auto first = m.who("guard"), second = m.who("guard", 1), seat = m.who("villager");
+        m.until("night_actions", "guard");
+        m.use(first, S::protect, seat);
+        m.until("night_actions", "guard", 2);
+        const auto rejected = m.game->process_command({1, m.game->window(), m.seats.at(first), ++m.seq, m.now, UseSkill{{}, S::protect, SeatTargets{{seat}, 1}}});
+        check(rejected.error == CommandError::invalid_target, "consecutive target accepted");
+        m.use(second, S::protect, seat);
+        m.until("night_actions", "guard", 3);
+        m.use(first, S::protect, seat);
+        m.until("night_actions", "wolves", 3);
+        m.use(m.who("werewolf"), S::wolf_attack, seat);
+        m.until("day_speech", "", 3);
+        check(m.alive(seat), "another holder or a rejected selection extended the cooldown");
+    }
+
     void shared_position() {
         DeathBatch batch;
         batch.before.count = 4;
@@ -93,6 +141,42 @@ namespace {
         }
     }
 
+    void check_substitution(Match& m, SeatId actor, bool triggered) {
+        const auto reports = m.reports(actor, "skill_triggered");
+        const auto reveals = m.events("card_revealed");
+        const auto announcements = m.events("public_skill_used");
+        const auto count = triggered ? 1 : 0;
+        check(reports.size() == static_cast<std::size_t>(count), "wrong substitute trigger count");
+        check(std::count_if(reveals.begin(), reveals.end(), [&](const auto& e) {
+                  return e.at("seat") == actor && e.at("role") == m.self(actor).at("role");
+              }) == count,
+              "substitute did not reveal the holder's real card exactly once");
+        check(std::count_if(announcements.begin(), announcements.end(), [&](const auto& e) {
+                  return e.at("actor") == actor && e.at("skill") == "awakened_charm" && e.at("targets").empty();
+              }) == count,
+              "missing or premature substitute announcement");
+        if (!triggered) return;
+        const auto choices = m.reports(actor, "skill_choice");
+        const auto choice = std::find_if(choices.begin(), choices.end(), [](const auto& entry) { return entry.at("skill") == "awakened_charm"; });
+        const auto& trigger = reports.front();
+        check(choice != choices.end() && trigger.at("skill") == "awakened_charm" && trigger.at("skill_instance_id") == choice->at("skill_instance_id") && trigger.size() == 6, "trigger disclosed the hit or lost its instance");
+    }
+
+    void copied_substitute() {
+        Match m(board({R::awakened_hidden_wolf, R::awakened_wolf_beauty, R::werewolf, R::knight, R::villager, R::villager, R::villager}));
+        const auto mimic = m.who("awakened_hidden_wolf"), beauty = m.who("awakened_wolf_beauty"), substitute = m.who("villager");
+        m.until("night_actions", "copy");
+        m.use(mimic, S::copy_skill, beauty);
+        m.until("night_actions", "bindings", 2);
+        m.use(mimic, S::awakened_charm, substitute);
+        m.until("day_speech", "", 2);
+        check_substitution(m, mimic, false);
+        m.use(m.who("knight"), S::duel, mimic);
+        check_substitution(m, mimic, true);
+        check_substitution(m, beauty, false);
+        check(m.alive(mimic) && !m.alive(substitute) && m.reports(substitute, "skill_triggered").empty(), "copied trigger reached another seat");
+    }
+
     void replacement_cycle() {
         Match m(board({R::awakened_wolf_beauty, R::awakened_wolf_beauty, R::werewolf, R::villager, R::witch, R::seer}));
         const auto first = m.who("awakened_wolf_beauty"), other = m.who("awakened_wolf_beauty", 1);
@@ -103,6 +187,8 @@ namespace {
         m.use(m.who("werewolf"), S::wolf_attack, first);
         m.until("day_speech");
         check(!m.alive(first) && m.alive(other) && m.events("death").size() == 1 && !m.game->last_failure(), "transfer cycle failed to terminate");
+        check_substitution(m, first, true);
+        check_substitution(m, other, true);
     }
 
     void substitute_leaves() {
@@ -123,6 +209,7 @@ namespace {
         const auto deaths = m.events("death");
         check(deaths.size() == 3 && deaths[0].at("seat") == substitute && deaths[1].at("seat") == beauty && deaths[2].at("seat") == wolf, "departure consumed charm or reordered the original hit");
         check(Projection::outcome(*m.game).at("winning_factions") == Json::array({WOLF_FACTION}), "departure lost its confirmed position");
+        check_substitution(m, beauty, false);
     }
 
     void transfer_then_follow() {
@@ -145,8 +232,13 @@ namespace {
             m.until("night_actions", "witch");
             m.use(m.who("witch"), S::poison, e);
             m.until("alchemy");
+            check_substitution(m, a, false);
+            check_substitution(m, b, false);
             if (mode == Mode::rescue) m.accept(m.who("alchemist"), SeatTargets{{a}, 1});
             m.until("last_words");
+            check_substitution(m, a, mode != Mode::rescue);
+            check_substitution(m, b, mode != Mode::rescue);
+            check(m.reports(c, "skill_triggered").empty(), "substitute learned the private trigger");
             const auto deaths = m.events("death");
             check(m.alive(a) && m.alive(b) && !m.alive(e), "incorrect transfer recipients");
             if (mode == Mode::hit)
@@ -336,11 +428,14 @@ namespace {
 int main() {
     try {
         cause_and_order();
+        dream_defenses();
+        guard_cooldown();
         shared_position();
         first_lethal_hit();
         transferred_hit();
         overlapping_follows();
         replacement_cycle();
+        copied_substitute();
         substitute_leaves();
         response_order();
         transfer_then_follow();

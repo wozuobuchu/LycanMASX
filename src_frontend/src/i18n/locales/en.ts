@@ -12,6 +12,37 @@ export const badgeExplosion = {
 export const avatarNames = ["Owl","Hare","Fox","Deer","Finch","Bear","Red panda","Snow leopard","Penguin","Orca","Luna moth","Jellyfish","Ginkgo","Lighthouse","Planet","Camellia","Balloon","Record","Raccoon","Otter","Kingfisher","Koi","Sea turtle","Firefly","Lily","Peak","Sailboat","Camera","Hourglass","Compass"];
 
 export const roleText = {
+    awakened_guard: {
+        name: "Awakened Guard",
+        brief: "Secretly shield one seat at night or during exile speeches until the end of the day.",
+        summary: "A night shield lasts through the next day, including the election. If you saved your use, guard silently during exile speeches. It blocks all new damage, including piercing attacks, exile, duels, shots, linked deaths and explosions.",
+        play: "Protect a likely victim at night or wait to hear the key speeches before deciding."
+    },
+    awakened_knight: {
+        name: "Awakened Knight",
+        brief: "Reveal and duel once. Pursue after hitting a wolf. Hitting a villager deals lethal damage to both of you.",
+        summary: "Start a duel during exile speeches. On a wolf, you may pursue another seat even if the wolf was saved or a substitute died. Death skills and victory resolve after each strike. Badge transfers and last words wait for the chain to end.",
+        play: "Challenge your most likely wolf first. Sheathing ends the day, so consider your confidence before pursuing."
+    },
+    awakened_white_wolf_king: {
+        name: "Awakened White King",
+        brief: "Can vote to attack yourself. Instead of a normal explosion, secretly invite one seat to explode, including yourself.",
+        summary: "Join the pack vote. Once during exile speeches, interrupt the speaker by inviting someone to explode and take a victim. Everyone sees the invitee. Your identity stays secret. A refusal still spends your use.",
+        play: "Invite yourself to take a key victim or invite another player who may attack a rival."
+    },
+    awakened_dream_weaver: {
+        name: "Awakened Dream Weaver",
+        brief: "Send another player sleepwalking every night. From night two, learn whether they acted and decide their fate.",
+        summary: "Sleepwalking stops ordinary attacks, poison and consecutive dreams. Your death does not kill the sleeper. From night two you receive a report and can execute them before dawn, even if attacked or poisoned.",
+        play: "Compare activity with claimed roles. Acting alone does not prove a player attacked anyone."
+    },
+    awakened_gargoyle: {
+        name: "Awakened Gargoyle",
+        brief: "Meet the pack. After its first vote, choose a wolf’s neighbor to try to recruit them.",
+        summary: "Conversion resolves after all first-night skills, before dawn deaths. The recruit learns privately by day, retains skills and never meets the pack. When nobody can vote for the pack attack, recruits lose their skills and join the vote. You never learn whether conversion succeeded.",
+        play: "Choose a neighbor likely to survive. Avoid revealing pack plans to a possible recruit.",
+        copyNote: "Only a regular explosion and one normal extra attack, usable after gaining the pack vote"
+    },
     villager: {
         name: "Villager",
         brief: "No innate skills. Counts as a villager in group mode.",
@@ -21,7 +52,7 @@ export const roleText = {
     werewolf: {
         name: "Werewolf",
         brief: "Vote with the pack at night. Explode to cut day speeches short.",
-        summary: "You and mutually known wolves see each other's attack votes. Vote for anyone, including yourself or an ally, or abstain. Whoever gets the most votes is attacked. Ties are broken at random. You can explode during any campaign, day or runoff speech, even someone else's, to skip exile.",
+        summary: "You and mutually known wolves see each other's attack votes. Vote for anyone, including yourself or an ally, or abstain. Whoever gets the most votes is attacked. Ties are broken at random. You can explode during any campaign, day or runoff speech, even someone else's. Your death skips exile. Surviving restores the full speech.",
         play: "Agree on a victim or who will pose as the Seer. Speak like a villager by day."
     },
     seer: {
@@ -63,7 +94,7 @@ export const roleText = {
     white_wolf_king: {
         name: "White Wolf King",
         brief: "Explode to take one player and skip exile. Neither gets last words.",
-        summary: "During campaign, day or runoff speeches, you may explode alone or take a player with you. Taking someone during the election immediately destroys the badge. You die first. As the last wolf you lose even if you take the final villager or power role with you.",
+        summary: "During campaign, day or runoff speeches, you may explode alone or take a player with you. During the election you destroy the badge if your explosive kill costs your own life. You die first. As the last wolf you lose even if you take the final villager or power role with you.",
         play: "Identify power roles from speech. Act before the seer reveals a new result."
     },
     knight: {
@@ -98,8 +129,8 @@ export const roleText = {
     },
     gargoyle: {
         name: "Gargoyle",
-        brief: "Check one role nightly, once per player. Unknown to the pack, you attack only as the last wolf.",
-        summary: "You and the pack do not recognize each other. Privately check one other player's role each night, once per seat. An Awakened Hidden Wolf who has copied someone shows that role. As the last wolf you choose the attack before receiving that night's result.",
+        brief: "Check one role nightly, once per player. Unknown to the pack, you gain the pack vote when no eligible voter remains.",
+        summary: "You and the pack do not recognize each other. Privately check one other player's role each night, once per seat. An Awakened Hidden Wolf who has copied someone shows that role. When no eligible voter remains, you choose the attack before receiving that night's result.",
         play: "Use checks to find allies and village power roles."
     },
     dark_knight: {
@@ -164,8 +195,8 @@ export const roleText = {
     },
     night_mentor: {
         name: "Night Mentor",
-        brief: "Unknown to the pack. Attack as last wolf. From night two, boost and weaken once each on separate nights.",
-        summary: "You do not know the pack. You can attack only as the last wolf. From night two, boost another wolf for an extra strike or seal a player's night skills. Weakening a wolf also stops the pack attack. Each skill is usable once on separate nights. If you and the Day Scholar both target wolves, you take damage. If you target the same village player, they take damage. Both effects cancel.",
+        brief: "Unknown to the pack. Gain the pack vote when no eligible voter remains. From night two, boost and weaken once each on separate nights.",
+        summary: "You do not know the pack. You gain the pack vote when no eligible voter remains. From night two, boost another wolf for an extra strike or seal a player's night skills. Weakening a wolf also stops the pack attack. Each skill is usable once on separate nights. If you and the Day Scholar both target wolves, you take damage. If you target the same village player, they take damage. Both effects cancel.",
         play: "Weaken the seer while finding allies. Boost a known wolf for an extra kill."
     },
     light_count: {
@@ -176,8 +207,8 @@ export const roleText = {
     },
     sun_devouring_maid: {
         name: "Sun Eater",
-        brief: "Know the wolves and attack as the last one. From night two borrow village skills until dawn.",
-        summary: "You know the pack but attack only as its last wolf. From night two borrow one village player's innate skills. No consecutive repeats. You can use the skills whose turns have yet to come. Missed phases stay closed and spent uses stay spent at dawn. Wolves and the Cursed Fox give no skills. Devouring the Count of Light or a village player under his shelter causes backlash.",
+        brief: "Know the wolves and gain the pack vote when no eligible voter remains. From night two borrow village skills until dawn.",
+        summary: "You know the pack but gain the pack vote when no eligible voter remains. From night two borrow one village player's innate skills. No consecutive repeats. You can use the skills whose turns have yet to come. Missed phases stay closed and spent uses stay spent at dawn. Wolves and the Cursed Fox give no skills. Devouring the Count of Light or a village player under his shelter causes backlash.",
         play: "Listen for claims. Borrow the witch's remaining poison to kill a villager."
     },
     magician: {
@@ -218,8 +249,8 @@ export const roleText = {
     },
     awakened_hidden_wolf: {
         name: "Awakened Hidden Wolf",
-        brief: "Copy a role and its skills but stay a wolf. Unknown to the pack, you attack only as the last wolf.",
-        summary: "You and the pack do not recognize each other. You get the attack only as the last wolf. Once at night you can copy another player's original card and learn it privately. Checks show it immediately. You gain the corresponding skills at night end without taking theirs. You still win with the wolves.",
+        brief: "Copy a role and its skills but stay a wolf. Unknown to the pack, you gain the pack vote when no eligible voter remains.",
+        summary: "You and the pack do not recognize each other. You gain the pack vote when no eligible voter remains. Once at night you can copy another player's original card and learn it privately. Checks show it immediately. You gain the corresponding skills at night end without taking theirs. You still win with the wolves.",
         play: "Copy on the first night to fool investigators, or wait until you find a powerful role to copy."
     },
     awakened_fool: {
@@ -242,8 +273,8 @@ export const roleText = {
     },
     scent_phantom: {
         name: "Scent Phantom",
-        brief: "Learn one random ally on night one and attack as the last wolf. Bind two players nightly to die together. Triggers once.",
-        summary: "You learn one random wolf ally on night one and attack only as the last wolf. Bind two different players, possibly yourself. You may repeat a pair. Until next night, if one dies the other follows without a shot. Your own death does not cancel the bond. It can trigger only once per game.",
+        brief: "Learn one random ally on night one and gain the pack vote when no eligible voter remains. Bind two players nightly to die together. Triggers once.",
+        summary: "You learn one random wolf ally on night one and gain the pack vote when no eligible voter remains. Bind two different players, possibly yourself. You may repeat a pair. Until next night, if one dies the other follows without a shot. Your own death does not cancel the bond. It can trigger only once per game.",
         play: "Bind a threatened ally to a power role. Include yourself if suspected."
     },
     awakened_wolf_king: {
@@ -308,22 +339,47 @@ export const roleText = {
     },
     hidden_wolf: {
         name: "Hidden Wolf",
-        brief: "Know the wolves but read as village on faction checks. Attack only as the last wolf.",
-        summary: "You see the other wolves' seats. Ordinary wolves do not learn yours. Both single and pair faction checks read you as village, but role checks reveal Hidden Wolf. You cannot attack until all other wolves are dead, even if only the Awakened Hidden Wolf remains with you.",
+        brief: "Know the wolves but read as village on faction checks. Gain the pack vote when no eligible voter remains.",
+        summary: "You see the other wolves' seats. Ordinary wolves do not learn yours. Both single and pair faction checks read you as village, but role checks reveal Hidden Wolf. When no eligible voter remains, all waiting wolves gain the pack vote together.",
         play: "Hunt publicly and avoid defending allies too early. Redirect votes once cleared."
     }
 };
 
 export const skillText = {
+    awakened_protect: {
+        name: "Awakened shield",
+        brief: "Guard one seat at night or during exile speeches through the end of the day.",
+        effect: "Once per night and following day combined. You can guard yourself. Day use is secret during exile speeches, runoffs and extra speeches before a revote. Never choose the same original seat in adjacent rounds. Blocks all new damage without undoing pending delayed eliminations."
+    },
+    awakened_duel: {
+        name: "Awakened duel",
+        brief: "Once per game, reveal and duel. Pursue a wolf hit. Both take lethal damage on a village hit.",
+        effect: "Reveal during exile speeches. A wolf takes lethal damage. You may pursue even if the wolf survives or a substitute dies. Each instance can choose each original seat only once. Sheathing or timing out starts night. On a village hit both take lethal damage and speeches resume."
+    },
+    induce_explosion: {
+        name: "Induce explosion",
+        brief: "Once per game, secretly invite a player, including yourself, to explode and take another.",
+        effect: "During exile speeches only the invitee is named. Accepting means exploding without revealing and choosing another victim. Damage resolves independently. Only the victim may use death skills. If the exploder dies, those eliminated get last words before night. Refusal, timeout or the exploder surviving restores the full speech."
+    },
+    awakened_dream: {
+        name: "Awakened dream",
+        brief: "Choose another sleeper nightly. From night two, check activity and decide whether to execute them.",
+        effect: "No consecutive repeats by original seat. Timeout picks at random. Stops normal attacks, poison, consecutive dreams and other dream executions. From night two your execution bypasses only this instance’s protection. Your death does not kill the sleeper. A pack strike counts for all eligible voters."
+    },
+    convert_neighbor: {
+        name: "Recruit a neighbor",
+        brief: "After the first pack vote, choose a wolf’s neighbor to try to convert them.",
+        effect: "Choose either neighbor of any actual wolf, excluding yourself and known wolf allies. Timeout picks at random. A hidden wolf or Cursed Fox wastes the use without a reroll. No outcome is reported. The recruit keeps skills until gaining the pack vote and never meets the pack."
+    },
     wolf_attack: {
         name: "Pack attack",
         brief: "Each eligible wolf votes or abstains. The top target is hit. Ties are random. No votes usually means no hit.",
-        effect: "Each eligible wolf votes for one victim or abstains nightly. Whoever gets the most votes is attacked. Ties are broken at random. If all abstain, there is no hit unless Mist forces a random choice."
+        effect: "Each eligible wolf votes for one victim or abstains nightly. Whoever gets the most votes is attacked. Ties are broken at random. If all abstain, there is no hit unless Mist forces a random choice. If nobody has the pack vote, all successors join one shared vote. A temporary block cancels damage only."
     },
     self_destruct: {
         name: "Explode",
         brief: "Explode during a campaign, day or runoff speech to interrupt it and skip that day's exile.",
-        effect: "Reveal and die during campaign, day or tie speeches, even another's, to skip that day's exile. No extra kill or shot."
+        effect: "Reveal and die during campaign, day or tie speeches, even another's, to skip that day's exile. No extra kill or shot. If saved, reveal and expend this skill only. The full speech resumes without affecting the election or badge."
     },
     inspect_alignment: {
         name: "Scan side",
@@ -363,7 +419,7 @@ export const skillText = {
     self_destruct_attack: {
         name: "Explosive kill",
         brief: "Explode during speeches to take one player with you and end the day. Neither gets last words.",
-        effect: "During any speech that allows explosions, choose another player to die with you and end the day. Neither gets last words. You die first. During campaign or election runoff speeches the badge is immediately lost."
+        effect: "During any speech that allows explosions, choose another player to die with you and end the day. Neither gets last words. Damage resolves independently, yours first. Your death during the election destroys the badge. If saved, reveal and spend only this skill. The full speech resumes."
     },
     duel: {
         name: "Duel",
@@ -523,7 +579,7 @@ export const skillText = {
     awakened_charm: {
         name: "Awakened charm",
         brief: "Choose a stand-in for one fatal hit per game. You must skip a night between choices.",
-        effect: "Choose another as substitute until next night. If alive they take a fatal hit for you once per game. Cannot select on consecutive nights."
+        effect: "Choose another player as your substitute until the next night. If alive, they take a fatal hit for you once per game. When the hit transfers, your card is revealed. The substitute’s seat stays secret. You cannot choose on consecutive nights."
     },
     delay_elimination: {
         name: "Delay death",
@@ -563,6 +619,9 @@ export const skillText = {
 };
 
 export const presetNames = {
+    moonlit_abyss: "Moonlit Abyss",
+    awakened_knight: "Awakened Knight",
+    awakened_dream_weaver: "Awakened Dream Weaver",
     six_player_open: "Open Six",
     standard: "Standard",
     wolf_king_guard: "King & Guard",
@@ -598,6 +657,39 @@ export const presetNames = {
 };
 
 export const messages = {
+    decisionRecord: "{when}{phase} · Selected “{choice}”",
+    decisionTimeoutRecord: "{when}{phase} · Timed out, defaulted to “{choice}”",
+    noReplyInTime: "Timed out without replying",
+    invitedHelpers: "Helpers {helpers}",
+    randomSkillChoice: "{when}Server picked at random · {skill}",
+    acquiredSkill: "Gained {skill}",
+    skillSourceSeat: "From {seat}",
+    nightOnly: "That night only",
+    permanentSkill: "Permanent",
+    packVoteAcquired: "You gained the pack vote",
+    packVoteReplacedSkills: "You gained the pack vote and lost all previous skills",
+    inheritedIdentity: "{when}After inheriting from {target}, your role is {role} and your faction is {faction}",
+    knownRoleFaction: "{when}{target} is {role} on the {faction} side",
+    substitution: "{skill} triggered. A substitute took the fatal hit.",
+    duelPursuit: "Duel pursuit",
+    inducedExplosion: "Induced explosion",
+    dreamExecution: "Dream execution",
+    conversion: "Recruitment",
+    continueDuel: "Pursue",
+    sheathe: "Sheathe",
+    detonate: "Explode",
+    executeDream: "Execute",
+    spareDream: "Spare",
+    duelChoice: "Choose another candidate to duel. Sheathing or timing out starts night.",
+    explosionChoice: "You are invited to explode without revealing. Accept to take another player. Refusal or timeout resumes the speech.",
+    dreamChoice: "Execute this sleeper through your own dream protection only. Spare or time out to leave them unharmed.",
+    explosionInvited: "{target} is invited to explode",
+    explosionAccepted: "{actor} accepts and explodes, targeting {target}",
+    dreamActed: "{when}Selected {target} · The actual sleeper acted tonight",
+    dreamIdle: "{when}Selected {target} · The actual sleeper did not act tonight",
+    joinedWolves: "{when}You joined the wolves privately. You lose your old skills when you gain the pack vote.",
+    dayGuardTask: "Secretly protect a player until day ends without interrupting the speech.",
+    convertedSkills: "You now win with the wolves. Keep your skills until you gain the pack vote, then lose them.",
     invalidTarget: "invalid_target — server rejected {targets}. Check current candidates, counts and skill rules.",
     previousCandidacyRetained: "Previous candidacy retained",
     speechClosedHandoffUnconfirmed: "Speech closed, handoff unconfirmed",
@@ -687,45 +779,11 @@ export const messages = {
     failedToReadProfiles: "Failed to read profiles",
     saveFailedOrProfileChanged: "Save failed or profile changed. Reload.",
     enterProviderModelKeyAnd: "Enter provider, model, key and a 1–16 byte nickname",
-    claimSeer: "claim Seer and invent one check, clearing or accusing a seat",
-    claimPair: "claim Awakened Seer and invent a pair and whether it contains a wolf",
-    allySeer: "the likely real Seer or another villager",
-    allyVillage: "a likely villager",
-    wolfPush: "Push by publicly defending an ally and voting with them. Justify it with public speech or votes.",
-    wolfHide: "Stay low by briefly explaining your read and vote when called on.",
-    wolfCover: "For cover, publicly support {ally}. Question or vote out an ally if needed to earn trust.",
-    wolfClaim: "You may {claims}. Keep later claims consistent.",
-    alternative: " or ",
-    wolfSheriff: " When running for sheriff name the next check and who would get the badge for each result.",
-    withdrawRule: "Only standing=false is valid to withdraw. Anyone who ran cannot vote in this election. Endorsement is only speech.",
-    stayCandidate: "Finish speaking and stay in the race. To withdraw use sheriff_candidacy.",
-    packAdvice: " Discuss targets or daytime tactics with known allies. Accept or amend suggested assignments.",
-    publicAdvice: " Everyone hears this. Follow your cover story and earn trust. Even if revealed, exploded or eliminated, use last words to help wolves win.",
-    packAttack: "Decide quickly from what you know. Call {tool} in this reply to cast your attack vote with one legal seat in targets. Skip lookups, chat-only replies and wait.",
-    packVote: "Vote in this reply without calling wait. If private.wolf_attack_votes is available, favor the legal target with the most votes. Break ties yourself. A target of 0 is a seat number and null means abstention. With no votes to follow, consider a clear proposal from this window. If none, choose independently.",
-    packChat: "You may send one short pack message in the same reply as your attack vote. Chat alone casts no vote.",
-    saveExplosion: "Normally save your explosion. With no public speech or concrete threat on day one, wait when listening and speak then yield on your turn. New notes, guesses and repeated tool offers are not new evidence. Keep your prior choice unless new evidence shows a concrete gain, e.g. an exposed wolf can interrupt a coordinated vote against an ally. Running, a seer claim, routine doubt or a single-explosion badge rule alone is insufficient.",
-    explosiveKill: "If your evidence identifies a valuable target you may explode and kill them while hidden. Choose this explosion and specify the seat in targets.",
-    giveYourLastWords: "Give your last words. ",
     listSeparator: ", ",
     clauseSeparator: ", ",
     sentenceSeparator: ". ",
     voteTitle: "{kind} {round}",
     seatNumber: "#{seat}",
-    incompleteRecords: " (incomplete records)",
-    alreadySpoke: "Spoke this round: {seats}. ",
-    skipped: "Skipped {seats}{gap}. ",
-    skipRecordsIncomplete: "Skip records incomplete. ",
-    noSkips: "No skips{gap}. ",
-    visibleSpeakingOrder: "Visible speaking order",
-    speakingOrder: "Speaking order",
-    speechSequence: "{scope} is {order}. You are {index} of {count}. ",
-    stillToSpeak: "Still to speak — {seats}. ",
-    noFurtherSpeakers: "No further speakers. ",
-    asSheriffSpeakingLastRecommend: "As sheriff speaking last, recommend a seat to vote for and explain why.",
-    seatIsSpeakingWhileListening: "Seat {seat} is speaking. While listening use wait unless new evidence warrants immediate action. ",
-    yourTurnNormallyCallSpeak: "Your turn. Normally call speak and end_speak together. Decided withdrawals or skills may be in the same reply. Handoff executes last among game actions. ",
-    youMayYieldNowIf: "You may yield now. If done and there is no reason to act, call end_speak directly. ",
     evidenceGuide: "Faction 1 village, 2 wolves, 3 cursed fox. Use your current role and faction. deckGuide lists the public deck. Infer seat roles. Top-level chat gives permissions. Chat events are claims. Published ballots confirm votes. Stream seq is for your lookups only.",
     observedWindowGuide: "period is game day or night, null if unknown. truncated marks a 32-character prefix. Recall the full statement if the ending matters. omittedCount counts records left out. observed_window is the last continuous opening before an announcement. It proves neither cause nor time of death.",
     off: "Off",
@@ -748,6 +806,7 @@ export const messages = {
     consecutiveFailures: "{count} consecutive failures",
     allCallsUsed: "All {count} calls used",
     onlyHandoffLeft: "Only handoff left",
+    noSkillTargets: "No eligible targets. Declined automatically.",
     cannotProcessDecision: "Cannot process decision",
     optionsChangedReassessing: "Options changed. Reassessing.",
     setChoiceToClockwiseOr: "Set choice to clockwise or counterclockwise to act in that direction",
@@ -1480,6 +1539,52 @@ export const messages = {
 export const dictionary = {badgeExplosion,avatarNames,roleText,skillText,presetNames,messages};
 
 export const prompts = {
+    decisionKnowledgeGuide: "decision_choice records only your response. accept means agreement, reject means refusal, and timeout means no reply before the deadline. Skill selections use skill_choice.",
+    speechOrderGuide: "speech_order records your direction and defaults to clockwise on timeout.",
+    collaborationGuide: "In collaboration, target and helpers describe the invitation. They reveal neither the proposer nor the other replies.",
+    dreamKnowledgeGuide: "Match dream_activity by window_id. Its target is your original selection. Its acted flag describes the actual sleeper, who may differ after a swap. The sleeper can survive an execution attempt.",
+    automaticChoiceGuide: "automatic set to true in skill_choice means the server picked a mandatory target at random.",
+    alchemyWoundGuide: "alchemy_wound reports only the pack strike. A null target means no pack strike. Extra hits and deaths are separate.",
+    acquiredSkillGuide: "skill_acquired gives the skill and visible source. A duration of night lasts that night only. A permanent skill persists. Check current actions for availability.",
+    packVoteGuide: "team_vote_acquired means you gained the pack vote. If lost_skills is true, you lost all previous skills.",
+    inheritanceGuide: "In inheritance, target is your original idol selection. The role and faction are yours after inheritance. Any inspection of the idol is a separate report.",
+    triggeredSkillGuide: "skill_triggered confirms your substitute took the fatal hit. They may still be saved.",
+    bearGuide: "bear_result reports whether a roar was heard at dawn. The bear and its neighbors remain unidentified.",
+    substitutionGuide: "A public awakened_charm confirms the substitution. The substitute's seat stays private.",
+    claimSeer: "claim Seer and invent one check, clearing or accusing a seat",
+    claimPair: "claim Awakened Seer and invent a pair and whether it contains a wolf",
+    allySeer: "the likely real Seer or another villager",
+    allyVillage: "a likely villager",
+    wolfPush: "Push by publicly defending an ally and voting with them. Justify it with public speech or votes.",
+    wolfHide: "Stay low by briefly explaining your read and vote when called on.",
+    wolfCover: "For cover, publicly support {ally}. Question or vote out an ally if needed to earn trust.",
+    wolfClaim: "You may {claims}. Keep later claims consistent.",
+    alternative: " or ",
+    wolfSheriff: " When running for sheriff name the next check and who would get the badge for each result.",
+    withdrawRule: "Only standing=false is valid to withdraw. Anyone who ran cannot vote in this election. Endorsement is only speech.",
+    stayCandidate: "Finish speaking and stay in the race. To withdraw use sheriff_candidacy.",
+    packAdvice: " Discuss targets or daytime tactics with known allies. Accept or amend suggested assignments.",
+    publicAdvice: " Everyone hears this. Follow your cover story and earn trust. Even if revealed, exploded or eliminated, use last words to help wolves win.",
+    packAttack: "Decide quickly from what you know. Call {tool} in this reply to cast your attack vote with one legal seat in targets. Skip lookups, chat-only replies and wait.",
+    packVote: "Vote in this reply without calling wait. If private.wolf_attack_votes is available, favor the legal target with the most votes. Break ties yourself. A target of 0 is a seat number and null means abstention. With no votes to follow, consider a clear proposal from this window. If none, choose independently.",
+    packChat: "You may send one short pack message in the same reply as your attack vote. Chat alone casts no vote.",
+    saveExplosion: "Normally save your explosion. With no public speech or concrete threat on day one, wait when listening and speak then yield on your turn. New notes, guesses and repeated tool offers are not new evidence. Keep your prior choice unless new evidence shows a concrete gain, e.g. an exposed wolf can interrupt a coordinated vote against an ally. Running, a seer claim, routine doubt or a single-explosion badge rule alone is insufficient.",
+    explosiveKill: "If your evidence identifies a valuable target you may explode and kill them while hidden. Choose this explosion and specify the seat in targets.",
+    giveYourLastWords: "Give your last words. ",
+    incompleteRecords: " (incomplete records)",
+    alreadySpoke: "Spoke this round: {seats}. ",
+    skipped: "Skipped {seats}{gap}. ",
+    skipRecordsIncomplete: "Skip records incomplete. ",
+    noSkips: "No skips{gap}. ",
+    visibleSpeakingOrder: "Visible speaking order",
+    speakingOrder: "Speaking order",
+    speechSequence: "{scope} is {order}. You are {index} of {count}. ",
+    stillToSpeak: "Still to speak — {seats}. ",
+    noFurtherSpeakers: "No further speakers. ",
+    asSheriffSpeakingLastRecommend: "As sheriff speaking last, recommend a seat to vote for and explain why.",
+    seatIsSpeakingWhileListening: "Seat {seat} is speaking. While listening use wait unless new evidence warrants immediate action. ",
+    yourTurnNormallyCallSpeak: "Your turn. Normally call speak and end_speak together. Decided withdrawals or skills may be in the same reply. Handoff executes last among game actions. ",
+    youMayYieldNowIf: "You may yield now. If done and there is no reason to act, call end_speak directly. ",
     speechDay: "State your current judgment and one key reason. ",
     speechPlans: " You decide whether to share any future plans.",
     speechSeer: "As sheriff, you can choose to share your next check and who would inherit the badge for each result if you die that night.",

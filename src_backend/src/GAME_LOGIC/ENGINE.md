@@ -151,7 +151,7 @@ sequenceDiagram
 #### 骑士决斗落空后恢复发言
 
 1. 在[决斗回调](skills/impl/duel.cpp) 观察 `wolf` 和 `effect.interrupt`。先保存决斗时的真实阵营判断，避免骑士死亡引起的身份变化反过来改变决斗结果。
-2. 决斗已生效且目标是好人时，`apply_follow_up_effect` 处理骑士出局。`finish_skill` 保存 `day_.suspended_phase` 和 `day_.suspended_speech`，把续接方向设为 `resume_speech`。回调本身未生效时不会发生这次中断。
+2. 决斗已生效且目标是好人时，`apply_follow_up_effect` 处理骑士出局。`finish_skill` 保存 `day_.suspended_speech` 中的阶段和发言进度，把续接方向设为 `resume_speech`。回调本身未生效时不会发生这次中断。
 3. 完成死亡响应且未分胜负时，`resume_speech` 从原游标开始保留仍有发言资格的席位，`open_speeches` 为首位重新计时。原发言者仍有资格就从本人继续。放逐 PK 的候选人和轮次保留在 `day_.voting`，发言结束后继续重投。
 
 ### 改规则时从哪里下手
@@ -218,7 +218,8 @@ sequenceDiagram
 - `TemplateKey` 以模板 ID 和人数定位[预设](templates/template_catalog.hpp)。`GameDefinition` 只持有本局的阵营和 `GameTemplate`，后者包含牌组、人数和房规。[配置编解码](../GAME_NET/template_config.cpp) 只处理数据，[房间适配器](../GAME_RT/lobby.cpp) 负责应用。自定义牌组与锁定身份都沿用固定角色定义。[房间配置协议](../../BACKEND_PROTOCOL.md#configuration)
 - [窗口推导](templates/template_catalog.cpp) 从原生技能开始，沿复制、继承与 `grants` 遍历可能获得的技能，再合并 `extra_windows`，按 `NIGHT_ORDER` 排列。推导只决定本局可能需要的夜窗，开窗时仍要核验具体实例。
 - `PlayerState` 分别保存原始牌、当前身份、展示身份、实际阵营、屠边分组和个人胜方。狼队互认、继承刀权、警徽和崇拜关系分别记录。生死有存活、待公布出局、延期出局、已出局四态，连接可用性单独记录。
-- `Knowledge` 按时间保留玩家提交的技能与原选目标、查验或身份报告、有权获知的药剂窗刀口（含空刀）和协作毒药整体裁定。联合查验只记录两席以及其中是否有狼。协作邀请记录目标与协助者，各人的具体答复留在决策状态中。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../../BACKEND_PROTOCOL.md#events)
+- `Knowledge` 按时间保留原选目标、强制随机补选、查验、技能取得和触发、接刀及继承报告。女巫按药剂窗保存刀口，炼金魔女按 `sees_team_knife` 每夜首次可见时保存团队刀口，均含空刀。联合查验只记录两席以及其中是否有狼。同步层在 owner worker 上分别构造同一版本的公私载荷，按原受众追加有界日志并支持按游标恢复。[同步与重连协议](../../BACKEND_PROTOCOL.md#events)
+- [`remember_decision`](rules/actions.cpp) 按答复席当时可见的选项记录独立决策。成功发动的技能已有 `skill_choice`，警徽处置已有 `badge_changed`。协作答复按邀请分别保存在本人历史，提议者只获得整体裁定。仅 [`advance_time`](game.cpp) 到达截止时间时对未答复席记录 `timeout`，失去资格触发的自动关窗不写答复。梦语决策和行动报告共用窗口号，答复中不带实际梦游者。
 
 ## 静态技能与角色
 
@@ -368,6 +369,10 @@ RoleDefinition{
 ### 阶段续接与死亡批次
 
 `PhaseState` 保存外部阶段、当日、当夜和单调窗口号。`WindowState` 保存起点和截止时间。worker 用命令的可信接收时刻校验原窗口，用实际处理时刻确定下一可操作窗口的起点。每次受理、到期或离场后统一检查剩余机会。[窗口时限与超时](RULES.md#窗口时限与超时)
+
+[白天独立决策](rules/day_decisions.cpp)只接收 `ActionRules` 已校验的答复。诱导由原技能扣次，决策只关联受邀席，公开事件中没有发起者字段。追击复用首击持有的技能实例，在死亡技能和判胜之后、交徽和遗言之前开窗。收剑、误中好人或失去技能时关闭追击。普通自爆获救在累计吞徽次数前就改为恢复发言。
+
+[夜间收尾](rules/night.cpp)在协作答复后用已记录的行动席逐一开梦语窗口。梦游保护和处决保留实例编号，实际目标只映射一次。首夜转化在冻结伤害前由[技能归属逻辑](rules/ownership.cpp)落实。阵营变化本身可能触发终局，此时在黎明响应结束后按完整存活名单判胜，不生成虚构的出局记录。团队投刀资格与临时封刀的区分见[能力检查](rules/abilities.cpp)。
 
 `SpeechState` 保存发言顺序和游标。`VoteState` 保存候选、资格、票重和轮次，警选另记曾报名者。`day_.completed_vote` 在投票结算期间持有本轮有效票型。`Continuation` 记录当前死亡批次完成后应开始白天、恢复被打断的发言、进入放逐投票或入夜。各分支中的实际响应顺序见[白天行动窗口](RULES.md#白天行动窗口按玩家响应顺序)。
 

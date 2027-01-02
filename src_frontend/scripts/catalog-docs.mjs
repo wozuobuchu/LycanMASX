@@ -23,7 +23,7 @@ export function renderDocs(protocol, rules, facts, catalog) {
     const skillName = key => skills[key].name;
     const kinds = { passive: '自动', night: '夜间主动', speech: '发言主动', decision: '决策' };
     const counts = Object.values(times);
-    const count = kind => counts.filter(t => t.kind === kind).length;
+    const count = kind => counts.filter(t => t.kinds.includes(kind)).length;
     protocol = replaceSection(protocol, 'roles', table(['角色 key', '中文名', '初始阵营', '原生技能 key'],
         roleKeys.map(key => {
             const role = roles[key];
@@ -47,12 +47,13 @@ export function renderDocs(protocol, rules, facts, catalog) {
             return [role.name + '（' + code(key) + '）', role.faction + '／' + groups[group], list(role.nativeSkills, skillName),
                 list(copiedSkills, skillName) + (note ? '（' + note + '）' : '')];
         })));
-    rules = replaceSection(rules, 'totals', `服务端共登记 ${counts.length} 个技能。${count('night')} 个在夜间子窗主动使用，${count('speech')} 个在发言期间主动使用，均由玩家提交 \`use_skill\`。另有 ${count('decision')} 个由持有人在独立窗口提交 \`decision\`，${count('passive')} 个由服务端自动触发。`);
+    const overlap = counts.some(t => t.kinds.length > 1);
+    rules = replaceSection(rules, 'totals', `服务端共登记 ${counts.length} 个技能。${count('night')} 个在夜间子窗主动使用，${count('speech')} 个在发言期间主动使用，均由玩家提交 \`use_skill\`。${overlap ? '' : '另有 '}${count('decision')} 个由持有人在独立窗口提交 \`decision\`，${count('passive')} 个由服务端自动触发。${overlap ? '跨时机技能在各适用时机分别计数。' : ''}`);
     rules = replaceSection(rules, 'skills', table(['技能（静态 key）', '交互方式与时点', '优先级', '每实例局内次数', '目标、生效条件与可见结果'],
         skillKeys.map(key => {
             const skill = facts.skills[key];
-            const {kind, when} = times[key];
-            return [skillName(key) + '（' + code(key) + '）', kinds[kind] + ' · ' + when, skill.priority, skill.uses ?? '不限',
+            const {kinds: interactions, when} = times[key];
+            return [skillName(key) + '（' + code(key) + '）', interactions.map(kind => kinds[kind]).join('／') + ' · ' + when, skill.priority, skill.uses ?? '不限',
                 skills[key].effect + (skillText[key].ruleNote ?? '')];
         })));
     return { protocol, rules };

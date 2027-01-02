@@ -574,7 +574,14 @@ test('one browser hosts five isolated AI identities through the management drawe
         if(view.private.role!=='werewolf')assert.equal(chats.length,0);
         for(const entry of view.private.knowledge) {
             if(entry.kind==='skill_choice') assert.ok(view.private.skills.some(s=>s.skill_instance_id===entry.skill_instance_id && s.skill===entry.skill));
-            else assert.ok(view.private.role==='seer' && 'faction' in entry);
+            else if(entry.kind==='decision_choice') {
+                assert.equal(view.private.role,'hunter');
+                assert.equal(entry.phase,'death_skill');
+                assert.equal(entry.skill,'shoot');
+                assert.ok(['reject','timeout'].includes(entry.choice));
+                assert.deepEqual(entry.targets,[]);
+                assert.ok(view.private.skills.some(s=>s.skill_instance_id===entry.skill_instance_id && s.skill==='shoot'));
+            } else assert.ok(view.private.role==='seer' && !('kind' in entry) && 'faction' in entry);
         }
         assert.ok(seats.every(provider=>!JSON.stringify(view).includes('mock-'+provider)));
     }

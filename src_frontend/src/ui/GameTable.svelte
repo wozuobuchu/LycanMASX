@@ -71,7 +71,7 @@
     let settings:HTMLDialogElement, table:HTMLElement, heading:HTMLElement, roster:HTMLElement;
     let chat=$state<Chat>(), editing=$state(false), unread=$state(0), compact=$state(false);
     const sheets=new TableSheets(()=>compact);
-    const choices=$derived(pendingChoices(turn.tasks, self.current_game?.submitted ?? [],windowKey,turn.active));
+    const choices=$derived(pendingChoices(turn.tasks, self.current_game?.submitted ?? [],windowKey,room.current_game?.phase,turn.active));
     onMount(()=>observeTable(table,heading,roster,value=>compact=value));
 
     let seconds=$state<number|null>(null);

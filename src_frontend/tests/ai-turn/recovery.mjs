@@ -153,6 +153,7 @@ test('reconnecting '+(ended?'after settlement':'in the next window')+' waits for
 test('an accepted interrupt still fences its handoff when reconnecting before the paired board',async t=>{
     const actions=[{action:'use_skill',skill_instance_id:'1',skill:'self_destruct'},{action:'end_speech'}];
     const pair=player(actions), writes=[], deadline=performance.now()+20000;
+    Object.assign(pair.room.current_game,{phase:'day_speech',day:2,speaker:pair.self.current_game.seat});
     pair.self.current_game.last_sequence=null;
     const queue={receiptFor(){},submitTracked(action){
         const sequence=String(writes.length);

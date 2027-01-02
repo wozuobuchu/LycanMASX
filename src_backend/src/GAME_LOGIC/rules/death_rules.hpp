@@ -9,7 +9,7 @@ namespace game_logic {
     struct DawnPlan {
         std::vector<DeathSource> hits;
         std::vector<std::shared_ptr<SkillState>> spent_shields;
-        std::vector<std::shared_ptr<SkillState>> spent_substitutes;
+        std::vector<Link> spent_substitutes;
     };
 
     // Earlier decisions in an uncommitted plan, never fed back into the live roster.
@@ -63,14 +63,14 @@ namespace game_logic {
         std::shared_ptr<SkillState> replacement_skill(const Link& link, const DeathPreview* preview = nullptr) const;
         /** @brief Follow this night's transfer chain. @param hit Effective wound. @param spent Budgets reserved by this pass.
          * @return Final wound or empty when the substitute is protected. */
-        std::optional<DeathSource> redirect(DeathSource hit, std::vector<std::shared_ptr<SkillState>>& spent) const;
+        std::optional<DeathSource> redirect(DeathSource hit, std::vector<Link>& spent) const;
         /** @brief Test whether succession depends on an unresolved earlier death.
          * @param seat Starting seat. @param order Candidate order. @param include_idols Include the idol chain. @return True if settlement must wait. */
         bool awaits_earlier_death(SeatId seat, std::uint64_t order, bool include_idols = true) const;
 
     private:
         const Game& g;
-        bool can_replace(const DawnReplacement& link) const;
-        std::optional<DeathSource> transfer(const DeathSource& hit, const DawnReplacement& link) const;
+        bool can_replace(const Link& link) const;
+        std::optional<DeathSource> transfer(const DeathSource& hit, const Link& link) const;
     };
 } // namespace game_logic

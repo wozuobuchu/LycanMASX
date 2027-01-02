@@ -36,7 +36,7 @@ const groups = { villager: '平民', deity: '神职', werewolf: '狼人', indepe
 const nights = {
     guard: '保护', wolves: '团队狼刀', seer: '查验', witch: '药剂', fear: '封锁', devour: '吞噬',
     exchange: '换位', redirect: '反射', modifiers: '增幅／削弱', idol: '崇拜', copy: '模仿', grant: '授予',
-    transfer: '狼王爪转移', dream: '摄梦', bindings: '绑定', extra_attack: '额外袭击', hunt: '狩猎', mist: '迷雾',
+    transfer: '狼王爪转移', dream: '摄梦', bindings: '绑定', extra_attack: '额外袭击', hunt: '狩猎', mist: '迷雾', conversion: '转化',
 };
 const passive = {
     night_start: '入夜', dawn: '黎明', before_elimination: '实际出局前', investigated_or_poisoned: '受到查验或毒药',
@@ -47,16 +47,31 @@ const speeches = { sheriff_speech: '警上', day_speech: '普通', tie_speech: '
 
 function timing({ trigger, night, windows }) {
     if (night === undefined && windows === undefined && Object.hasOwn(passive, trigger))
-        return { kind: 'passive', when: passive[trigger], trigger: '自动触发' };
-    if (trigger === 'active' && windows === undefined && Object.hasOwn(nights, night))
-        return { kind: 'night', when: nights[night], trigger: '主动技能' };
-    if (trigger === 'active' && night === undefined && Array.isArray(windows)) {
-        if (windows.length && windows.every(id => Object.hasOwn(speeches, id)))
-            return { kind: 'speech', when: windows.map(id => speeches[id]).join('／') + ' 发言', trigger: '主动技能' };
-        if (windows.length === 1 && Object.hasOwn(decisions, windows[0]))
-            return { kind: 'decision', when: decisions[windows[0]] + ' `' + windows[0] + '`', trigger: '决策响应' };
+        return { kinds: ['passive'], when: passive[trigger], trigger: '自动触发' };
+    const invalid = () => new Error('Unknown skill window ' + JSON.stringify({ trigger, night, windows }));
+    if (trigger !== 'active') throw invalid();
+    const kinds = [], when = [];
+    if (night !== undefined) {
+        if (!Object.hasOwn(nights, night)) throw invalid();
+        kinds.push('night');
+        when.push(nights[night]);
     }
-    throw new Error('Unknown skill window ' + JSON.stringify({ trigger, night, windows }));
+    if (windows !== undefined) {
+        if (!Array.isArray(windows) || !windows.length || new Set(windows).size !== windows.length) throw invalid();
+        const speech = windows.filter(id => Object.hasOwn(speeches, id));
+        const decision = windows.filter(id => Object.hasOwn(decisions, id));
+        if (speech.length + decision.length !== windows.length) throw invalid();
+        if (speech.length) {
+            kinds.push('speech');
+            when.push(speech.map(id => speeches[id]).join('／') + ' 发言');
+        }
+        if (decision.length) {
+            kinds.push('decision');
+            when.push(...decision.map(id => decisions[id] + ' `' + id + '`'));
+        }
+    }
+    if (!kinds.length) throw invalid();
+    return { kinds, when: when.join('、'), trigger: kinds[0] === 'decision' ? '决策响应' : '主动技能' };
 }
 
 // Validate once at build time. The text files supply wording only.
@@ -101,8 +116,8 @@ export function makeCatalog(rules, cards, glyphs, text) {
             throw new Error('Invalid skill definition for ' + id);
         const time = times[id] = timing(skill);
         skills[id] = { name, trigger: time.trigger, effect };
-        if (time.kind === 'passive') passiveSkills.push(id);
-        if (time.kind === 'speech') speechSkills.push(id);
+        if (time.kinds.includes('passive')) passiveSkills.push(id);
+        if (time.kinds.includes('speech')) speechSkills.push(id);
         if (skill.randomTarget) randomTargetSkills.push(id);
         if (icons.has(id)) skillGlyphs.push(id);
     }
@@ -120,9 +135,10 @@ export function makeCatalog(rules, cards, glyphs, text) {
     }
     for (const id of templateKeys) {
         const name = text.presetNames[id];
-        const {deck, sheriff, sheriffBadgeExplosion, victory, revealEliminatedRoles, firstNightActions} = rules.presets[id];
+        const {deck, sheriff, sheriffBadgeExplosion, victory, revealEliminatedRoles, firstNightActions, witchSelfSave} = rules.presets[id];
         if (!name.trim() || !Array.isArray(deck) || !deck.length) throw new Error('Incomplete preset ' + id);
         if (![sheriff, revealEliminatedRoles, firstNightActions].every(value => typeof value === 'boolean') ||
+            !['forbidden', 'first_night_only', 'allowed'].includes(witchSelfSave) ||
             !Object.hasOwn(badgeExplosion.modes, sheriffBadgeExplosion) || !['eliminate_group', 'eliminate_faction'].includes(victory))
             throw new Error('Invalid preset rules for ' + id);
         let players = 0;
@@ -131,7 +147,7 @@ export function makeCatalog(rules, cards, glyphs, text) {
             players += count;
         }
         const ordered = [...deck].sort(([a],[b]) => rules.roles[a].enumId - rules.roles[b].enumId);
-        templates[id] = { name, deck: ordered, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions } };
+        templates[id] = { name, deck: ordered, players, rules: { victory, revealEliminatedRoles, sheriff, sheriffBadgeExplosion, firstNightActions, witchSelfSave } };
     }
     return { facts:rules, roles, skills, templates, roleKeys, skillKeys, templateKeys, passiveSkills, speechSkills, randomTargetSkills, skillGlyphs, times, groups, text };
 }
@@ -140,7 +156,8 @@ export function typescript({facts, times, roles, skills, templates, roleKeys, sk
     const lines = ['// Generated by scripts/catalog.mjs from GAME_LOGIC. Text lives in src/i18n/locales.'];
     const ruleData = {
         roles:Object.fromEntries(roleKeys.map(id=>[id,{faction:facts.roles[id].faction, nativeSkills:roles[id].nativeSkills}])),
-        skills:Object.fromEntries(skillKeys.map(id=>[id,times[id].kind])),
+        // The label describes how a skill starts. The server supplies each follow-up decision.
+        skills:Object.fromEntries(skillKeys.map(id=>[id,times[id].kinds[0]])),
         templates:Object.fromEntries(templateKeys.map(id=>{const {name,...data}=templates[id]; return [id,data];})),
     };
     for (const [key, data] of Object.entries(ruleData))

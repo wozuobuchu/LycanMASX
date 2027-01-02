@@ -13,7 +13,7 @@
 <p align="center">
   <strong>Host your own game.</strong> Friends can join from a computer or phone. <strong>Humans and AI share the table</strong>, and each AI can use a different model.
   <br>
-  Seat 4–16 players. Pick one of <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">32 presets</a> or <strong>set your own rules and build a deck</strong> from <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">50 roles</a>.
+  Seat 4–16 players. Pick one of <a href="../src_backend/src/GAME_LOGIC/RULES.md#配牌">35 presets</a> or <strong>set your own rules and build a deck</strong> from <a href="../src_backend/src/GAME_LOGIC/RULES.md#全牌表">55 roles</a>.
 </p>
 
 <p align="center">
@@ -262,7 +262,7 @@ Choose a branch or tag on GitHub and use <kbd>Code</kbd> → <kbd>Download ZIP</
 | Linux | Git, CMake 3.21+, Ninja, GCC or Clang with C++20 support and the system build tools required by vcpkg |
 | macOS | Xcode Command Line Tools, Git, CMake 3.21+, Ninja and the system build tools required by vcpkg |
 
-Use Node.js 24 and npm for the frontend on all three platforms. The setup script reuses pnpm if it matches `packageManager` in [package.json](../src_frontend/package.json). Otherwise npm installs the required version under `src_frontend/build/dependencies/tools/`. No global installation is needed. On Linux and macOS, check the [backend prerequisites](../src_backend/DEVELOPMENT.md#环境依赖) for Perl, pkg-config, autoconf and other tools.
+Use Node.js 26 LTS or 24 LTS with npm for the frontend on all three platforms. The setup script reuses pnpm if it matches `packageManager` in [package.json](../src_frontend/package.json). Otherwise npm installs the required version under `src_frontend/build/dependencies/tools/`. No global installation is needed. On Linux and macOS, check the [backend prerequisites](../src_backend/DEVELOPMENT.md#环境依赖) for Perl, pkg-config, autoconf and other tools.
 
 **Windows (PowerShell)**
 

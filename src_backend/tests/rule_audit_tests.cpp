@@ -59,30 +59,43 @@ namespace {
             }
     }
 
+    void check_witch_self_save(GameDefinition definition, int night, bool allowed) {
+        Match match(std::move(definition));
+        const auto witch = match.who("witch");
+        match.until("night_actions", "wolves", night);
+        match.use(match.who("werewolf"), SkillId::wolf_attack, witch);
+        match.until("night_actions", "witch", night);
+
+        const auto before = match.self(witch);
+        check(before.at("rescue_targets") == Json::array({witch}), "self-save policy hid the wound");
+        const auto& actions = before.at("actions");
+        const auto offer = std::find_if(actions.begin(), actions.end(), [](const Json& action) { return action.value("skill", "") == "antidote"; });
+        check((offer != actions.end()) == allowed, "self-save offer ignored the room rule");
+        if (allowed) check(offer->at("candidates") == Json::array({witch}), "wrong self-save candidate");
+        const auto result = submit(match, witch, select_instance(owned_skill(match, witch, "antidote", "role"), witch));
+        check(result.error == (allowed ? CommandError::none : CommandError::invalid_target), "self-save validation disagreed with the offer");
+        if (!allowed) check(!result.state_changed && match.self(witch) == before, "rejected self-save changed private state");
+        match.until("day_speech");
+        check(match.alive(witch) == allowed && owned_skill(match, witch, "antidote", "role").at("remaining") == (allowed ? 0 : 1), "incorrect self-save outcome or cost");
+    }
+
     void witch_self_save() {
-        for (const auto policy : {SelfSavePolicy::forbidden, SelfSavePolicy::first_night_only, SelfSavePolicy::allowed}) {
-            for (int night : {1, 2}) {
+        for (int night : {1, 2}) {
+            for (const auto policy : {SelfSavePolicy::forbidden, SelfSavePolicy::first_night_only, SelfSavePolicy::allowed}) {
                 auto definition = make_definition({TemplateId::standard, 12}).value();
                 definition.game_template.rules.witch_self_save = policy;
-                Match match(std::move(definition));
-                const auto witch = match.who("witch");
-                match.until("night_actions", "wolves", night);
-                match.use(match.who("werewolf"), SkillId::wolf_attack, witch);
-                match.until("night_actions", "witch", night);
-
-                const bool allowed = policy == SelfSavePolicy::allowed || (policy == SelfSavePolicy::first_night_only && night == 1);
-                const auto before = match.self(witch);
-                check(before.at("rescue_targets") == Json::array({witch}), "self-save policy hid the wound");
-                const auto& actions = before.at("actions");
-                const auto offer = std::find_if(actions.begin(), actions.end(), [](const Json& action) { return action.value("skill", "") == "antidote"; });
-                check((offer != actions.end()) == allowed, "self-save offer ignored the room rule");
-                if (allowed) check(offer->at("candidates") == Json::array({witch}), "wrong self-save candidate");
-                const auto result = submit(match, witch, select_instance(owned_skill(match, witch, "antidote", "role"), witch));
-                check(result.error == (allowed ? CommandError::none : CommandError::invalid_target), "self-save validation disagreed with the offer");
-                if (!allowed) check(!result.state_changed && match.self(witch) == before, "rejected self-save changed private state");
-                match.until("day_speech");
-                check(match.alive(witch) == allowed && owned_skill(match, witch, "antidote", "role").at("remaining") == (allowed ? 0 : 1), "incorrect self-save outcome or cost");
+                check_witch_self_save(std::move(definition), night, policy == SelfSavePolicy::allowed || (policy == SelfSavePolicy::first_night_only && night == 1));
             }
+            // The ten-seat variant must not change the twelve-seat game or other ten-seat decks.
+            check_witch_self_save(make_definition({TemplateId::ten_miracle_merchant, 10}).value(), night, night == 1);
+            check_witch_self_save(make_definition({TemplateId::miracle_merchant, 12}).value(), night, false);
+            check_witch_self_save(make_definition({TemplateId::ten_knight_white_wolf_king, 10}).value(), night, false);
+        }
+        for (const auto id : {TemplateId::ten_miracle_merchant, TemplateId::ten_knight_white_wolf_king}) {
+            Match match(id, 10);
+            match.until("day_speech");
+            const bool election = std::ranges::any_of(match.events("window_opened"), [](const Json& e) { return e.at("phase") == "sheriff_signup"; });
+            check(election == (id == TemplateId::ten_miracle_merchant), "wrong first-day election for ten-seat preset");
         }
     }
 
@@ -235,6 +248,19 @@ namespace {
         check(rules.audience(seer, id, route) == CommandError::none && route.recipient_count == expected.size() && std::is_permutation(expected.begin(), expected.end(), route.recipients.begin()), "switching back to helper chat retained wolf recipients");
         check(rules.audience(witch, id, route) == CommandError::forbidden && route.recipient_count == 0 && !route.decision_id && route.channel == ChatChannel::spectator && route.recipients == decltype(route.recipients){}, "denied chat retained a previous route");
         check(route.sender == message.sender && route.text == message.text && route.seat == message.seat && route.game_id == message.game_id && route.window_id == message.window_id, "audience query changed the message payload");
+
+        const auto window = std::to_string(match.game->window());
+        auto seer_reports = match.self(seer).at("knowledge");
+        auto guard_reports = match.self(guard).at("knowledge");
+        Json answer{{"kind", "decision_choice"}, {"phase", "collaboration"}, {"decision_id", std::to_string(id)}, {"window_id", window}, {"day", 1}, {"night", 2}, {"target", wolf}, {"helpers", {seer, guard}}, {"choice", "accept"}, {"targets", Json::array()}};
+        match.accept(seer);
+        seer_reports.push_back(answer);
+        check(match.self(seer).at("knowledge") == seer_reports && match.self(guard).at("knowledge") == guard_reports, "helper response was lost or shared");
+        match.game->set_availability(match.seats.at(guard), Availability::disconnected);
+        match.tick();
+        answer["choice"] = "timeout";
+        guard_reports.push_back(answer);
+        check(match.self(guard).at("knowledge") == guard_reports && match.self(seer).at("knowledge") == seer_reports, "deadline recorded a timeout for the wrong helper");
     }
 
     void alchemist_information() {
@@ -247,12 +273,16 @@ namespace {
             match.use(match.who("dream_weaver"), SkillId::dream, protected_target);
             match.until("night_actions", "wolves");
             check(!match.self(alchemist).contains("team_attack_target"), "unsettled knife leaked");
+            check(match.reports(alchemist, "alchemy_wound").empty(), "premature knife report");
             if (index != 2) match.use(match.who("werewolf"), SkillId::wolf_attack, target);
             match.tick();
             const auto expected = index == 2 ? Json(nullptr) : Json(target);
             check(match.self(alchemist).at("team_attack_target") == expected, "incorrect locked team knife");
+            const auto reports = match.reports(alchemist, "alchemy_wound");
+            check(reports.size() == 1 && reports.front().at("target") == expected && reports.front().at("night") == 1, "incorrect locked knife history");
             match.until("day_speech");
             check(match.self(alchemist).at("team_attack_target") == expected && !match.self(protected_target).contains("team_attack_target"), "speech snapshot disclosed the wrong knife or audience");
+            check(match.reports(alchemist, "alchemy_wound") == reports && match.reports(protected_target, "alchemy_wound").empty() && match.events("bear_result").empty(), "repeated or misdirected knife or bear report");
             if (index < 2) {
                 match.until("alchemy");
                 check(match.self(alchemist).at("rescue_targets") == Json::array({target}), "wrong rescue candidates");

@@ -6,7 +6,7 @@
 
 ## 下载环境与本机服务
 
-`download-env` 先在 `build/dependencies/tools/` 和 `PATH` 中查找 `packageManager` 指定版本的 pnpm。缺少时用 npm 安装到项目内，npm 缓存位于 `build/dependencies/npm-cache/`。这一步失败时，请检查 npm 命令和软件源，脚本尚未开始更新项目依赖。
+`download-env` 先在 `build/dependencies/tools/` 和 `PATH` 中查找 `packageManager` 指定版本的 pnpm。探测版本时禁用 pnpm 和 Corepack 的自动切换，以便识别本机实际安装的版本。缺少时用 npm 安装到项目内，npm 缓存位于 `build/dependencies/npm-cache/`。这一步失败时，请检查 npm 命令和软件源，脚本尚未开始更新项目依赖。
 
 默认模式同时更新运行与开发依赖，更新失败时还原清单和锁文件。删除 `build/` 后，`node_modules` 中可能仍保留指向旧依赖的链接。按锁安装时脚本会跳过 pnpm 的快速判断，重新检查并恢复依赖。两种模式都禁用依赖的安装脚本。
 
@@ -41,7 +41,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 [GameSession](src/session/game-session.svelte.ts)按身份组装[登录](src/session/login.ts)、[重连退避](src/session/reconnect.ts)、[历史合并](src/session/history.ts)与[房间写入核对](src/session/room-management.svelte.ts)。[HumanSession](src/ui/session.svelte.ts)在快照配对后恢复操作，并处理聊天回显。[HostedSeat](src/ai/seat.svelte.ts)同步记录每张配对快照的变化，等该席历史和权限就绪后再恢复匹配窗口、批次和步骤的行动。丢失入房回执时保留待核对的身份。重连确认在大厅才释放，恢复到别的房间则暂停。
 
-[行动证据](src/protocol/actions/evidence.ts)区分序号消耗、选项失效与结果确认。仅凭序号消耗不能认定成功，已消耗的命令不得重发。连续发送相同正文时还要核对独立的聊天回显。手动核对和结束核对入口对真人与托管席均可用。
+[行动证据](src/protocol/actions/evidence.ts)区分序号消耗、选项失效与结果确认。仅凭序号消耗不能认定成功，已消耗的命令不得重发。独立答复或发言阶段的技能关闭原窗口后，仍可用本席发送后新增的 `decision_choice` 或 `skill_choice` 核对原窗选择。超时和服务端自动补选不能确认本人提交。连续发送相同正文时还要核对独立的聊天回显。手动核对和结束核对入口对真人与托管席均可用。
 
 ### 界面文案与模型词表
 
@@ -51,7 +51,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 - [界面语言](src/i18n/ui.ts)默认逐项匹配浏览器偏好，中文先匹配文字系统，再看地区。无法匹配时使用简体中文。手动偏好单独保存在本机，禁止存储时仍可在当前页面改选。[统一选单](src/ui/LanguagePicker.svelte)使用独立覆盖层，界面入口和每个配置的入口分别保存选择。
 - [界面图鉴](src/ui/catalog.ts)按当前语言提供响应式视图。被动技能来自[生成器](scripts/catalog-data.mjs)的时机分类，可执行的技能实例由服务端提供。
 - [系统提示词与版本](src/ai/prompt/system.ts)、[发言顺序](src/ai/prompt/speech.ts)和[行动提示](src/ai/prompt/options.ts)集中在 `src/ai/prompt/`。[工具策略](src/ai/tool-policy.ts)提供每项工具的基础说明、优先级、阻断和跨窗规则。[工具参数](src/ai/tool-input.ts)按本次候选和人数上下限构造说明及校验规则。
-- 模型从[席位词表](src/data/catalog.ts)取词。调用 `observation({language, pair, actions, rows, gap, remaining, recall, feedback, ...})` 时显式传入该席配置语言，保持 Worker、工具说明、反馈、回查和录像使用同一份配置。模型提示版本为 54。回查使用[统一解析](src/ai/context/recall.ts)，例如 `3 号`、`3 號`、`seat 3`、`3番` 查同一席，`public#` 与 `private#` 继续按原流检索。昵称、发言、笔记与厂商诊断保留原文。
+- 模型从[席位词表](src/data/catalog.ts)取词。调用 `observation({language, pair, actions, rows, gap, remaining, recall, feedback, ...})` 时显式传入该席配置语言，保持 Worker、工具说明、反馈、回查和录像使用同一份配置。模型提示版本见 [`PROMPT_VERSION`](src/ai/prompt/system.ts)。回查使用[统一解析](src/ai/context/recall.ts)，例如 `3 号`、`3 號`、`seat 3`、`3番` 查同一席，`public#` 与 `private#` 继续按原流检索。昵称、发言、笔记与厂商诊断保留原文。
 - 新增配置时读取界面语言，复制和编辑时读取来源配置。开始游戏后，[配置锁](src/ai/profile-lock.ts)按服务端地址、身份和配置 ID 记录局号、席位身份与版本号。标识中不含密钥。局中重试只能用原配置，模型故障也不能编辑或替换。重新托管时版本不匹配会沿用自动行动，收到本局结束快照才能解锁。不同席独立运行，同席行动队列与批次恢复顺序保持不变。
 - 跨标签页接管时，已记录的本局同席版本优先。复制配置时留空 Key 只沿用打开表单时的来源，切换厂商后须重新填写。编辑期间来源版本变化时，保存会失败，重新打开最新配置后再修改。
 
@@ -108,6 +108,8 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 团队狼刀优先直接投刀。其他夜间技能确实缺少关键事实时尽早一次查齐，回查后优先行动。仅在时间允许且仍缺少能改变选择的事实时定向补查。只有提供 `pass` 时才提示可主动放弃剩余可选行动。
 
+每次调度按当前私有动作检查技能所需的目标和协助人数。人数不足的主动技能不提供给模型。决策仅剩 `reject`，或已凑不齐目标且允许拒绝时，本席通过行动队列逐项自动拒绝，不为此请求模型。此时也会撤销可中断的旧请求，保留同窗其他有效行动。无需选座的方向、协作、处决等决策仍按服务端选项处理，客户端不根据原选座号推断换位结果。
+
 主动决策续问会并列显示本窗上次请求用时和剩余推理时间。上次用时含网络等待，扣除本地排队时间，可能来自笔记、发言等请求。相同耗时已来不及时提醒缩短判断。无有效样本时不估计上次耗时。旁听、仅私聊、未确认的命令不追加时间压力。
 
 ### 回查记忆和行动提示
@@ -120,7 +122,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 [本席记忆](src/ai/game-memory.ts)按对局、用户和私有流隔离，管理独立的笔记本和近期回查。换窗时按本窗成功回查的步骤顺序，把命中的编号事件放入一个有序 Map，按流和序号去重，保留最近 24 条。再次查到会刷新顺序，读取不会。每次请求用 `recentEvents` 补齐还未出现的全文，不截断原文。笔记不占事件名额。历史快照、页码、轮数和计时留在原窗，旧回执不再附带回查值。跨窗重托管从上窗检查点合并一次，存储不足时先舍弃跨窗缓存。
 
-[投票与中断记录](src/ai/prompt/ballots.ts)从裁剪前的公开事件构建 `ballotHistory`，按天、窗口、票种和轮次区分警选、放逐、PK 和重投。明票列出有效投票与权重、弃权或失效、未交。暗票只列公开裁定及匿名加票。重投作废的窗口单列。白天普通发言中自爆，公开记录连续且当天未进入放逐投票时标明 `noExileVote`。PK 中断保留首轮，决斗可能续发言。发言意向和笔记不参与票型统计。
+[投票与中断记录](src/ai/prompt/ballots.ts)从裁剪前的公开事件构建 `ballotHistory`，按天、窗口、票种和轮次区分警选、放逐、PK 和重投。明票列出有效投票与权重、弃权或失效、未交。暗票只列公开裁定及匿名加票。重投作废的窗口单列。普通或诱导自爆后，公开记录连续、能确认自爆者出局且当天未进入放逐投票时标明 `noExileVote`。PK 中断保留首轮。自爆获救、诱导被拒或决斗误中好人后可能恢复发言。诱导事件只记录受邀者，梦语决策只使用该席当前窗口的私有行动报告。发言意向和笔记不参与票型统计。
 
 投票工具说明沿用[发言进度](src/ai/prompt/speech.ts)的判断，按本席完整可见的公开事件回溯对应的警上、白天、PK 或重投发言轮次。只有窗口已经结束、公开记录连续且本人未在该窗公开发言，才计为空过。决斗前后同席发言合并。记录缺失时标明不完整，不根据候选名单、遗言或私聊推断空过。
 
@@ -315,6 +317,7 @@ Windows 启动新实例时，脚本先在前端项目目录中通过 `process.ex
 
 - **规则数据**只改[后端定义](../src_backend/src/GAME_LOGIC/ENGINE.md#静态技能与角色)。构建后端后，在 `src_frontend/` 运行 `node --run catalog:update`，将当前编译结果发布到[公开目录](../docs/game-catalog.json)并刷新两份 Markdown 的表格。普通构建只写 `build/`，不会自动覆盖已提交的文档。将更新后的目录与文档一起提交。
 - **编号和顺序**来自公开目录的 `enumId`，分别对应 `RoleId`、`SkillId` 和 `TemplateId`。[生成器](scripts/catalog-data.mjs)按编号检查连续性并排列条目，[前端目录](src/data/catalog.ts)为每类条目提供键和编号的双向查询。索引 0 无效。图鉴、牌桌和 AI 共用这套顺序。网络、录像和模型仍使用字符串键。同技能的实例按 `skill_instance_id` 区分。
+- **技能时机**允许同时登记夜间子窗 `night` 和其他主动阶段 `windows`。图鉴按首次发动方式标注，规则表列出各个时机。牌桌与 AI 根据当前阶段和服务端给出的行动识别发言期间可选的技能。独立答复按 `decision_id` 区分，回执核对还要匹配选择和目标。只有协作阶段的带目标答复显示为协作邀请。
 - **图鉴文案**分别维护在[简体中文](src/i18n/locales/zh-Hans.ts)、[繁體中文](src/i18n/locales/zh-Hant.ts)、[英文](src/i18n/locales/en.ts)和[日语](src/i18n/locales/ja.ts)文件中。简体中文是规则文档的文案来源。`roleText` 和 `skillText` 都填写名称 `name` 和独立简述 `brief`。角色简述突出互认、接刀、阵营变化或特殊胜负条件，技能简述写触发条件与关键结果。图鉴列表显示角色简述和初始阵营。[详情页](src/ui/RoleDetail.svelte)使用角色介绍 `summary`、参考玩法 `play` 和原生技能效果 `effect`。`presetNames` 填写预设名。复制特例和补充裁定可分别在 `copyNote` 和 `ruleNote` 里补充，这两项只进入规则文档。文案文件中的条目顺序不影响图鉴。修改规则文档使用的文案后运行 `node --run catalog:docs` 刷新表格。简述不写入规则表。
 - **生成与使用**。前端构建在类型检查之前校验公开目录、四语文案和 SVG 符号，把规则和索引写入 `build/catalog.ts`，Vite 开发服务启动时也会生成。无需编译本机后端或连接服务器。图鉴和牌桌读取[显示图鉴](src/ui/catalog.ts)，AI 使用[原始角色与技能词表](src/data/catalog.ts)。
 - **新增角色和技能**。新角色还需在 [cards.svg](assets/table/cards.svg) 添加同名徽记，在 [palette.ts](src/ui/guide/palette.ts) 的 `roleTone` 指定配色。新技能沿用已有时机和提交参数时，界面和 AI 从服务端给出的可用行动生成选项。[glyphs.svg](assets/table/glyphs.svg) 的同名技能图标自动识别，缺图回退问号。新增触发时机需同步[目录分类](scripts/catalog-data.mjs)。若引入新的参数或私有事件，还需核对[行动校验](src/protocol/actions/rules.ts)、[模型工具](src/ai/tool-input.ts)、[可见字段](src/ai/context/visibility.ts)和[界面反馈](src/ui/judge-events.ts)。

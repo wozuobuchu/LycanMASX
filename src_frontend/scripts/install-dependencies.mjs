@@ -20,8 +20,17 @@ function resolvePnpm() {
 
     const tools = 'build/dependencies/tools';
     const local = join(tools, 'node_modules', '.bin', 'pnpm');
+    // Corepack and pnpm can download the requested version even for --version.
+    // Probe the installed tool without letting it switch versions or go online.
+    const probeEnv = {
+        ...options.env,
+        COREPACK_ENABLE_PROJECT_SPEC: '0',
+        COREPACK_ENABLE_NETWORK: '0',
+        pnpm_config_pm_on_fail: 'ignore',
+        npm_config_manage_package_manager_versions: 'false',
+    };
     for (const command of [local, 'pnpm']) {
-        const probe = spawnSync(command + ' --version', { ...options, encoding: 'utf8' });
+        const probe = spawnSync(command + ' --version', { ...options, env: probeEnv, encoding: 'utf8' });
         if (probe.status === 0 && 'pnpm@' + probe.stdout.trim() === packageManager) return command;
     }
 

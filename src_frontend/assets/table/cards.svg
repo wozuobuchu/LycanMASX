@@ -232,4 +232,28 @@
     <path d="M6 34q5-16 11-23l9-7 10 13 6 20-10 3-7-6-7 6Z" fill="currentColor" fill-opacity=".24"/>
     <path d="M12 31q7-11 15-16l-2 10 11-3-8 10-4-2-5 4"/><path d="m18 25 6 1-4 3Z" fill="currentColor" stroke="none"/>
   </symbol>
+  <symbol id="awakened_guard" viewBox="0 0 48 48">
+    <path d="M24 5 8 12v10q0 13 16 21 16-8 16-21V12Z" fill="currentColor" fill-opacity=".2"/>
+    <path d="M14 19v5q0 7 10 13 10-6 10-13v-5M5 26l3 7m35-7-3 7"/>
+    <use href="#spark" transform="translate(24 21) scale(1.4)"/>
+  </symbol>
+  <symbol id="awakened_knight" viewBox="0 0 48 48">
+    <path d="m7 7 8 2 19 21-4 4L9 15Zm34 0-8 2-9 10 5 5 10-9ZM19 24l-5 6 4 4 6-6" fill="currentColor" fill-opacity=".25"/>
+    <path d="M11 27l10 10m16-10L27 37m-11-5-8 8m24-8 8 8"/>
+    <use href="#spark" transform="translate(24 8) scale(.7)"/>
+  </symbol>
+  <symbol id="awakened_white_wolf_king" viewBox="0 0 48 48">
+    <path d="m10 14 4 11-6 8 10 1 6 8 6-8 10-1-6-8 4-11-11 6h-6Z" fill="currentColor" fill-opacity=".2"/>
+    <path d="m14 7 5 5 5-8 5 8 5-5m-17 19 4 2m10-2-4 2m-5 5 2 2 2-2M6 18l2 6m34-6-2 6"/>
+  </symbol>
+  <symbol id="awakened_dream_weaver" viewBox="0 0 48 48">
+    <path d="M26 6a18 18 0 1 0 15 23A16 16 0 0 1 26 6Z" fill="currentColor" fill-opacity=".24"/>
+    <path d="M9 22q7-8 14 0t16 2M9 28q7-8 14 0t14 2"/>
+    <use href="#spark" transform="translate(35 13) scale(1.1)"/>
+  </symbol>
+  <symbol id="awakened_gargoyle" viewBox="0 0 48 48">
+    <path d="m20 20-8-10-8-4 2 21 6-5 4 9m12-11 8-10 8-4-2 21-6-5-4 9" fill="currentColor" fill-opacity=".25"/>
+    <path d="m17 15 2 8-3 7 8 8 8-8-3-7 2-8-7 5Zm4 12 3 2 3-2M13 42h22"/>
+    <use href="#spark" transform="translate(24 9) scale(.8)"/>
+  </symbol>
 </svg>

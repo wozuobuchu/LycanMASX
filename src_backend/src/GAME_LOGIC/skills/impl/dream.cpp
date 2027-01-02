@@ -10,7 +10,7 @@ namespace game_logic {
         const auto target = invocation.targets.seats[0];
         if (instance->last_used_night && *instance->last_used_night + 1 == game.state_.phase.night &&
             instance->previous_effect_targets.count && instance->previous_effect_targets.seats[0] == target)
-            game.add_damage(actor, target, DeathCause::dream, id);
+            game.add_damage(actor, target, DeathCause::dream, id, false, instance->instance_id);
         context.protect_targets(Defense::dream);
         return context.bind(LinkKind::dream);
     }

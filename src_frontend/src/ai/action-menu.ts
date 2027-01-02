@@ -1,4 +1,4 @@
-import { actionKey, allowed, sequenceConsumed } from '../protocol/actions.ts';
+import { actionKey, allowed, hasRequiredSeats, sequenceConsumed } from '../protocol/actions.ts';
 import type { Action, Pair } from '../protocol/messages.ts';
 import type { GameSession } from '../session/game-session.svelte';
 import type { BatchStep } from './batch.ts';
@@ -13,8 +13,9 @@ export function isPrivateChat(action: Action) {
     return action.action === 'game_chat' && action.channel !== 'game';
 }
 
-export function onlyFinishingActions(menu: Action[]) {
-    return menu.length > 0 && menu.every(a => a.action === 'end_speech' || a.action === 'pass');
+/** An empty candidate list is valid for direction choices and skills that do not select seats. */
+export function forcedDecline(a:Action) {
+    return a.action === 'decision' && a.choices?.includes('reject') && (a.choices.length === 1 || !hasRequiredSeats(a));
 }
 
 export function sameOptions(offered:Action[], live:Action[]) {
@@ -56,7 +57,7 @@ export function actionMenu(pair: Pair, session: SeatView, memory: GameMemory, st
             row.action === 'use_skill' && row.skill_instance_id === a.skill_instance_id);
         return !submitted || !allowed(pair,a,submitted);
     };
-    const skills = available.filter(a => a.action === 'use_skill');
+    const skills = available.filter(a => a.action === 'use_skill' && hasRequiredSeats(a));
     const pending = new Set(skills.filter(skillPending));
     const playable = available.filter(a => {
         const key = actionKey(a);

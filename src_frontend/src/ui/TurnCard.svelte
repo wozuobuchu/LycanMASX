@@ -8,6 +8,7 @@
     import { actionKey } from '../protocol/actions';
     import { choices, seatList, skillName, skillSamples, sourceName } from './game-labels';
     import { TableTurn } from './table-turn.svelte';
+    import { knowledgeText } from './judge-events.ts';
     import type { HumanSession } from './session.svelte';
     import ActionReceipt from './ActionReceipt.svelte';
     import GameGlyph from './GameGlyph.svelte';
@@ -20,7 +21,7 @@
         ((!!a && status.key===actionKey(a)) || (!!skip && status.key===actionKey(skip.action))));
     const blocked=$derived(expired || !session.game.online || busy);
     const confirmLabel=$derived(a?.action === 'end_speech' ? t('speak') : a?.action === 'vote' ? t('confirmVote') :
-        a?.action === 'decision' ? t('reply') : signup ? t('run') : a?.action === 'sheriff_candidacy' ? t('withdraw') : t('use'));
+        a?.action === 'decision' ? t(turn.decision?.accept ?? 'reply') : signup ? t('run') : a?.action === 'sheriff_candidacy' ? t('withdraw') : t('use'));
     let sendingSide=$state<'skip'|'accept'>();
     let strip=$state<HTMLElement>();
     let description=$state<HTMLElement>();
@@ -101,7 +102,11 @@
             <p role="status"><strong><Caption id={standing ? 'running' : 'declined'}/></strong></p>
             <small><Caption wrap id={expired ? 'waitingForSignupToClose' : standing ? 'withdrawalWillNotRestoreYour' : 'youMayChangeBeforeAll'}/></small>
         {:else if a.action === 'sheriff_candidacy'}<p><Caption id={signup ? 'runForSheriffThisRound' : 'withdrawPermanentlyFromThisElection'} wrap/></p>
-        {:else if a.action === 'decision' && a.target !== undefined}<p>{t('helperRespondToThisInvitation', {helpers:seatList(a.helpers)})}</p>
+        {:else if turn.invitation}<p>{t('helperRespondToThisInvitation', {helpers:seatList(a.helpers)})}</p>
+        {:else if turn.decision && a.choices?.includes('accept')}
+            {#if turn.dream}<p><strong>{knowledgeText(turn.dream)}</strong></p>{/if}
+            <p><Caption id={turn.decision.hint} wrap/></p>
+        {:else if turn.dayGuard}<p><Caption id="dayGuardTask" wrap/></p>
         {:else if a.action === 'pass'}<p><Caption id="youMayPassRemainingActions" wrap/></p>
         {:else if a.action==='use_skill' && !a.max_targets}<p><Caption id={a.skill==='self_destruct' ? 'explodingRevealsYouAndInterrupts' : 'noTargetNeededConfirmTo'} wrap/></p>
         {:else if !a.max_targets}<p><Caption id={a.choices?.includes('clockwise') ? 'chooseDirectionAndConfirm' : 'chooseAResponse'} wrap/></p>{/if}
@@ -144,7 +149,7 @@
                 disabled={blocked || standing===false || !skip || !turn.valid(skip.action,skip.args) || !!session.game.sending[actionKey(skip.action)]}
                 aria-busy={busy && sendingSide==='skip'} aria-label={skip?.label} title={skip?.label} onclick={decline}>
                 <GameGlyph name={standing===false ? 'confirm' : 'skip'}/>
-                {#if a.action==='decision' && a.target!==undefined}<Caption id="declineInviteShort"/>
+                {#if turn.invitation}<Caption id="declineInviteShort"/>
                 {:else}<Caption value={skip?.label ?? t('skip')} sample={base(skip?.action.action==='pass' ? 'passActions' : skip?.action.action==='end_speech' ? 'endTalk' : signup ? 'decline' : 'skip')}/>{/if}
             </button>
         {/if}

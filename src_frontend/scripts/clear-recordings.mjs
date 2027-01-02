@@ -26,7 +26,10 @@ function edgePaths() {
         return { binary: [join('/Applications', app), join(homedir(), 'Applications', app)].find(existsSync) ?? 'msedge',
             data: join(homedir(), 'Library/Application Support/Microsoft Edge') };
     }
-    return { binary: 'microsoft-edge', data: join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'microsoft-edge') };
+    // Linux installations may lack the system-wide microsoft-edge link.
+    const binaries = ['/opt/microsoft/msedge/microsoft-edge', '/opt/microsoft/msedge/msedge'];
+    return { binary: binaries.find(existsSync) ?? 'microsoft-edge',
+        data: join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'microsoft-edge') };
 }
 
 async function confirmed() {

@@ -52,6 +52,7 @@ namespace game_logic {
         extra_attack, // Unlocked or granted additional attacks.
         hunt,         // Demon-hunter actions.
         mist,         // Restrict ordinary attack candidates.
+        conversion,   // Mandatory first-night recruitment after the pack vote.
         SIZE          // Not a collection slot.
     };
 
@@ -86,6 +87,9 @@ namespace game_logic {
         before_exile,     // Prince decision before applying an exile vote.
         after_vote,       // Pufferfish response to a completed vote.
         alchemy,          // Alchemist rescue before publishing night deaths.
+        duel_pursuit,
+        induced_explosion,
+        dream_execution,
         SIZE              // Number of entries; not a valid value.
     };
     /** @brief Coarse faction affiliation; exact faction identity remains separate. */

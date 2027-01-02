@@ -64,6 +64,7 @@ export type GameTemplate = {
     deck: readonly (readonly [RoleId, number])[];
     rules: {
         sheriffBadgeExplosion: BadgeExplosionMode;
+        witchSelfSave: 'forbidden' | 'first_night_only' | 'allowed';
         victory: 'eliminate_group' | 'eliminate_faction';
         revealEliminatedRoles: boolean;
         sheriff: boolean;
@@ -73,8 +74,8 @@ export type GameTemplate = {
 /** Select the victory condition for the private hand and the applied room rules. */
 export function victoryObjective(role: RoleId, faction: unknown, hasIdol: boolean, victory: string | boolean, t = defaultText) {
     if (hasIdol) return t('idolGoal');
-    if (role === 'lonely_maiden') return t('maidenGoal');
     if (faction === 3) return t('foxGoal');
     if (faction === 2) return victory === 'eliminate_group' ? t('groupGoal') : t('wolfGoal');
+    if (role === 'lonely_maiden') return t('maidenGoal');
     return t('villageGoal');
 }

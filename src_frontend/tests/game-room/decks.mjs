@@ -324,12 +324,14 @@ test('preset variants apply their rules, show their decks and deal the first nig
             deck:{werewolf:3,villager:3,seer:1,witch:1,dream_weaver:1,awakened_lonely_maiden:1}},
         {key:'cursed_fox_crow', name:'咒狐乌鸦', step:'bindings', sheriff:true, actor:'crow', skill:'crow_curse',
             deck:{werewolf:2,wolf_king:1,villager:4,seer:1,witch:1,hunter:1,crow:1,cursed_fox:1}},
-        {key:'ten_knight_white_wolf_king', name:'10人骑士白狼王', step:'wolves', sheriff:true, actor:'werewolf', skill:'wolf_attack',
+        {key:'ten_knight_white_wolf_king', name:'10人骑士白狼王', step:'wolves', sheriff:false, actor:'werewolf', skill:'wolf_attack',
             deck:{seer:1,witch:1,knight:1,fool:1,villager:3,werewolf:2,white_wolf_king:1}},
-        {key:'ten_miracle_merchant', name:'10人奇迹商人', step:'grant', sheriff:false, actor:'miracle_merchant', skill:'grant_skill',
+        {key:'ten_miracle_merchant', name:'10人奇迹商人', step:'grant', sheriff:true, badge:'double', selfSave:'first_night_only', actor:'miracle_merchant', skill:'grant_skill',
             deck:{seer:1,witch:1,miracle_merchant:1,villager:4,werewolf:2,wolf_king:1}},
+        {key:'salon_night', name:'沙龙之夜', step:'redirect', sheriff:true, badge:'double', victory:'eliminate_faction', actor:'time_wolf_consort', skill:'redirect_to_caster',
+            deck:{werewolf:1,awakened_wolf_beauty:1,sun_devouring_maid:1,time_wolf_consort:1,awakened_seer:1,mirror_maiden:1,witch:1,miracle_merchant:1,dream_weaver:1,cursed_fox:1,demon_hunter:2}},
     ];
-    for (const {key,name,step,sheriff,badge='single',actor,skill,deck} of presets) {
+    for (const {key,name,step,sheriff,badge='single',selfSave='forbidden',victory='eliminate_group',actor,skill,deck} of presets) {
         const expected = Object.entries(deck).flatMap(([role,copies]) => Array(copies).fill(role)).sort();
         const count = expected.length;
         await configure(host,key,true);
@@ -341,7 +343,8 @@ test('preset variants apply their rules, show their decks and deal the first nig
         await host.getByText('已配 '+count+' 张',{exact:false}).waitFor();
         assert.equal(await host.getByLabel('警长',{exact:true}).isChecked(),sheriff,key);
         assert.equal(await host.getByLabel('自爆吞警徽').inputValue(),badge,key);
-        assert.equal(await host.getByLabel('胜利条件').inputValue(),'eliminate_group',key);
+        assert.equal(await host.getByLabel('胜利条件').inputValue(),victory,key);
+        assert.equal(await host.getByLabel('女巫自救').inputValue(),selfSave,key);
         assert.ok(await host.getByLabel('公开票型').isChecked(),key);
         await button(host,'应用配牌与房规').click();
         await host.locator('.live-table[data-preset="'+key+'"]').waitFor();
@@ -352,7 +355,9 @@ test('preset variants apply their rules, show their decks and deal the first nig
         const view = guest.getByRole('dialog',{name:'配牌',exact:true});
         await view.getByText(name+' '+count+' 张',{exact:true}).waitFor();
         const labels = await view.getByRole('list',{name:'本局房规'}).getByRole('listitem').allTextContents();
-        assert.ok(['胜利条件 屠边','警长 '+(sheriff?'开启':'关闭'),'自爆吞警徽 '+(badge==='double'?'固定双爆':'固定单爆'),'出局亮牌 关闭'].every(r=>labels.includes(r)),key);
+        assert.ok(['胜利条件 '+(victory==='eliminate_group'?'屠边':'屠城'),'警长 '+(sheriff?'开启':'关闭'),
+            '女巫自救 '+(selfSave==='first_night_only'?'仅首夜':'禁止'),'自爆吞警徽 '+(badge==='double'?'固定双爆':'固定单爆'),
+            '出局亮牌 关闭'].every(r=>labels.includes(r)),key);
         const visible = await view.locator('.card-name').allTextContents();
         assert.deepEqual(visible.sort(),expected.map(role=>roles[role].name).sort(),key);
         await button(guest,'关闭配牌').click();

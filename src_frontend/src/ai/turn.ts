@@ -1,12 +1,12 @@
 import { Language, type Translate } from '../i18n/index.ts';
-import { promptTranslator } from '../i18n/prompts.ts';
-import { object, type Action, type Board, type Pair } from '../protocol/messages.ts';
+import { promptTranslator, type PromptTranslate } from '../i18n/prompts.ts';
+import { object, type Action, type Board, type Fields, type Pair } from '../protocol/messages.ts';
 import type { HistoryEntry, Waters } from '../protocol/history.ts';
 import type { EvidenceFrame } from '../protocol/snapshot-evidence.ts';
 import { toolName } from './action-adapter.ts';
 import { promptHistory, type Memory } from './context/history.ts';
 import { recallVisible, type recallPage } from './context/recall.ts';
-import { fields, handFields, anonymousGift, publicTable } from './context/visibility.ts';
+import { fields, handFields, anonymousGift, publicTable, visibleKnowledge } from './context/visibility.ts';
 import { promptEvidence } from './context/feedback.ts';
 import type { RecallLog } from './context/recall-log.ts';
 import { instanceRule, promptOptions, wolfTactics } from './prompt/options.ts';
@@ -34,6 +34,25 @@ function focus(actions:Action[], board:Board, t:Translate) {
     if (actions.some(a => a.action === 'decision')) return t('answerDecisions');
     if (actions.some(a => a.action === 'use_skill')) return t('chooseSkills');
     return t('turnTask');
+}
+
+function knowledgeGuide(reports:Fields[], t:PromptTranslate) {
+    if (!reports.length) return;
+    const kinds = new Set(reports.map(record => record.kind));
+    const decisions = new Set(reports.filter(record => record.kind === 'decision_choice').map(record => record.phase));
+    return [
+        t('knowledgeGuide'),
+        decisions.size > 0 && t('decisionKnowledgeGuide'),
+        decisions.has('speech_order') && t('speechOrderGuide'),
+        decisions.has('collaboration') && t('collaborationGuide'),
+        (decisions.has('dream_execution') || kinds.has('dream_activity')) && t('dreamKnowledgeGuide'),
+        reports.some(record => record.kind === 'skill_choice' && record.automatic) && t('automaticChoiceGuide'),
+        kinds.has('alchemy_wound') && t('alchemyWoundGuide'),
+        kinds.has('skill_acquired') && t('acquiredSkillGuide'),
+        kinds.has('team_vote_acquired') && t('packVoteGuide'),
+        kinds.has('inheritance') && t('inheritanceGuide'),
+        kinds.has('skill_triggered') && t('triggeredSkillGuide'),
+    ].filter(Boolean).join(' ');
 }
 
 type Observation = {
@@ -69,11 +88,13 @@ export function observation({pair, actions, rows, gap, remaining, recall, feedba
     const {skills,roles} = catalog;
     const board = pair.room.current_game!;
     const hand = pair.self.current_game!;
+    const knowledge = hand.knowledge?.map(visibleKnowledge);
     const {history,memory,publicEvents} = promptHistory(rows,board.participants,previous,!!recall && !recalled,board);
     const page = recalled ?? (recall ? recallVisible(memory,recall,undefined,recalledSnapshots,language) : undefined);
     const isWolf = hand.faction === 2;
+    const converted = isWolf && hand.knowledge?.some(record => record.kind === 'converted');
     const role = hand.role as RoleId;
-    const objective = victoryObjective(role, hand.faction, hand.idol != null && hand.dealt_role !== 'awakened_lonely_maiden', board.configuration.rules.victory,t);
+    const objective = victoryObjective(role, hand.faction, !converted && hand.idol != null && hand.dealt_role !== 'awakened_lonely_maiden', board.configuration.rules.victory,t);
     const deck = orderedDeck(board.configuration.deck);
     const listening = passive ?? (board.speaker != null && board.speaker !== hand.seat);
     const pending = pendingCommands(feedback,board.window_id);
@@ -114,16 +135,20 @@ export function observation({pair, actions, rows, gap, remaining, recall, feedba
         clock:{day:board.day,night:board.night,phase:board.phase,step:board.night_step,window:board.window_id,
             remainingMs:Math.max(0,Math.round(remaining)),windowRemainingMs:windowRemainingMs === undefined ? undefined : Math.max(0,Math.round(windowRemainingMs)),requestsRemaining,
             ...progress.clock},
-        roleRule:roles[role]?.summary, referencePlay:showPlaybook ? speech.referencePlay ?? roles[role]?.play : undefined,
+        roleRule:converted ? t('convertedSkills') : roles[role]?.summary,
+        referencePlay:showPlaybook && !converted ? speech.referencePlay ?? roles[role]?.play : undefined,
         configuration:{...board.configuration, deck:Object.fromEntries(deck)},
         wolfTactics:showPlaybook && isWolf && actions.some(a => a.action === 'game_chat') ? wolfTactics(board.configuration,t) : undefined,
         deckGuide:deckGuide(board.configuration.deck,catalog), roster,
         electionRule: board.configuration.rules.sheriff ? electionExplosionRule(board.configuration.rules.sheriff_badge_explosion,language) : t('noBadge'),
         public:publicTable(board),
         ballotHistory:ballotHistory(publicEvents,board.configuration.rules.public_ballots === true,gap),
-        private:{...fields(hand,handFields),skills:ownSkills,knowledge:hand.knowledge?.map(anonymousGift),submitted:hand.submitted?.map(anonymousGift)},
-        chat:pair.self.chat, evidenceGuide:t('evidenceGuide'),
-        knowledgeGuide:hand.knowledge?.length ? t('knowledgeGuide') : undefined,
+        private:{...fields(hand,handFields),skills:ownSkills,knowledge,submitted:hand.submitted?.map(anonymousGift)},
+        chat:pair.self.chat, evidenceGuide:[t('evidenceGuide'),
+            (typeof board.bear_roared === 'boolean' || publicEvents.some(event => event.event === 'bear_result')) && t('bearGuide'),
+            publicEvents.some(event => event.event === 'public_skill_used' && event.skill === 'awakened_charm') && t('substitutionGuide'),
+        ].filter(Boolean).join(' '),
+        knowledgeGuide:knowledgeGuide(knowledge ?? [],t),
         observedWindowGuide:needsGuide ? t('observedWindowGuide') : undefined,
         ...evidence, historyGap:gap, notes, noteStatus:noteStatus ?? t('ready'), options,
     });

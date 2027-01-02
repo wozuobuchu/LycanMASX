@@ -11,7 +11,7 @@ import { ProfileLock, recoverableSeats } from '../../src/ai/profile-lock.ts';
 import { recallPage, recallQuery, recallVisible } from '../../src/ai/context/recall.ts';
 import { toolInput, parseToolInput } from '../../src/ai/tool-input.ts';
 import { correctDecision } from '../../src/ai/decision-feedback.ts';
-import { judgeEvent, submissionText } from '../../src/ui/judge-events.ts';
+import { judgeEvent, knowledgeText, submissionText } from '../../src/ui/judge-events.ts';
 import { mockDecisionRequest, player, decision } from './fixtures.mjs';
 
 test('browser language priority, script overrides, region variants and invalid preferences',()=>{
@@ -72,6 +72,38 @@ test('four concurrent seats keep their own model language under every UI prefere
         }
         assert.equal(descriptions.size,4);
         assert.equal(uiLanguage(),ui);
+    }
+});
+
+test('new announcements and private reports localize independently for the table and hosted seat',async t=>{
+    mockLanguageEnvironment(t);
+    const request=mockDecisionRequest(t), pair=player([decision('1')]);
+    const records=[
+        {kind:'decision_choice',phase:'collaboration',decision_id:'2',target:0,helpers:[1,2],choice:'timeout',targets:[]},
+        {kind:'skill_acquired',skill:'shoot',skill_instance_id:'8',source:{origin:'borrowed',seat:0},duration:'night'},
+        {kind:'inheritance',target:0,role:'awakened_lonely_maiden',faction:3},
+        {kind:'team_vote_acquired',lost_skills:true},
+        {kind:'alchemy_wound',target:null},
+        {kind:'skill_triggered',skill:'awakened_charm',skill_instance_id:'5'},
+    ];
+    pair.self.current_game.knowledge=records;
+    const dawn={event:'bear_result',seq:'1',day:2,night:2,roared:false};
+    for (const [index,ui] of languages.entries()) {
+        setLanguage(ui);
+        const {messages,roleText,skillText}=dictionaries[ui];
+        const labels=records.map(knowledgeText);
+        for (const [i,label] of [messages.noReplyInTime,messages.nightOnly,roleText.awakened_lonely_maiden.name,
+            messages.packVoteReplacedSkills,messages.noHit,skillText.awakened_charm.name].entries())
+            assert.ok(labels[i].includes(label),labels[i]);
+        assert.ok(labels[2].includes(messages.cursedFox));
+        assert.doesNotMatch(labels.join(' '),/undefined|\{\w+\}/);
+        assert.ok(judgeEvent(dawn).text.includes(messages.noRoar));
+        const language=languages[(index+1)%languages.length];
+        const view=await request(pair,[{stream:'public',event:dawn}],false,'',{language});
+        assert.ok(view.evidenceGuide.includes(prompts[language].bearGuide));
+        assert.ok(view.knowledgeGuide.includes(prompts[language].inheritanceGuide));
+        assert.ok(view.knowledgeGuide.includes(prompts[language].collaborationGuide));
+        assert.deepEqual(view.private.knowledge,records);
     }
 });
 

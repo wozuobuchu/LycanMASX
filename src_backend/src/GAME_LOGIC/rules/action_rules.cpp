@@ -79,13 +79,25 @@ namespace game_logic {
             offer.helpers = group.invocation->helpers;
             return offer;
         }
-        if (g.window_.choice_actor != actor) return offer;
+        const auto& decisions = g.window_.decisions;
+        if (decisions.empty() || decisions.front().id != id || g.window_.choice_actor != actor) return offer;
         if (g.phase() == Phase::speech_order) {
             offer.choices = {Choice::clockwise, Choice::counterclockwise};
+        } else if (g.phase() == Phase::dream_execution) {
+            offer.choices = {Choice::reject, Choice::accept};
+        } else if (g.phase() == Phase::induced_explosion || g.phase() == Phase::duel_pursuit) {
+            offer.choices = {Choice::reject};
+            auto& candidates = offer.recipients.emplace();
+            for (const auto& [seat, identity] : g.seats_) {
+                if (seat == actor || !g.election_eligible(seat)) continue;
+                if (g.phase() == Phase::duel_pursuit && g.day_.pursuit->skill->selections.used_targets.contains(seat)) continue;
+                candidates.push_back(seat);
+            }
+            if (!candidates.empty()) offer.choices.push_back(Choice::accept);
         } else if (g.phase() == Phase::badge_transfer) {
             offer.choices = {Choice::reject};
             offer.recipients = g.living(true);
-            if (!offer.recipients.empty()) offer.choices.push_back(Choice::accept);
+            if (!offer.recipients->empty()) offer.choices.push_back(Choice::accept);
         } else if (separate_skill() && g.window_.choice_skill) {
             offer.skill = skill_options(actor, g.window_.choice_skill);
             offer.choices = {Choice::reject};
@@ -127,15 +139,15 @@ namespace game_logic {
             if (answer.targets.count || (answer.choice != Choice::accept && answer.choice != Choice::reject)) return CommandError::invalid_command;
             return invitation(actor, answer.decision_id, out.index);
         }
-        const auto& decisions = g.window_.decisions;
-        if (decisions.empty() || decisions.front().id != answer.decision_id || g.window_.choice_actor != actor) return CommandError::wrong_phase;
         const auto offer = describe_decision(actor, answer.decision_id);
-        if (phase == Phase::badge_transfer && answer.choice == Choice::accept && answer.targets.count == 1)
-            return std::ranges::find(offer.recipients, answer.targets.seats[0]) == offer.recipients.end() ? CommandError::invalid_target : CommandError::none;
+        if (offer.choices.empty()) return CommandError::wrong_phase;
+        if (offer.recipients && answer.choice == Choice::accept) {
+            if (answer.targets.count != 1) return CommandError::invalid_command;
+            return std::ranges::find(*offer.recipients, answer.targets.seats[0]) == offer.recipients->end() ? CommandError::invalid_target : CommandError::none;
+        }
         if (std::ranges::find(offer.choices, answer.choice) == offer.choices.end()) return CommandError::invalid_command;
-        if (answer.choice == Choice::reject || phase == Phase::speech_order)
+        if (answer.choice == Choice::reject || !offer.skill)
             return answer.targets.count == 0 ? CommandError::none : CommandError::invalid_command;
-        if (!offer.skill) return CommandError::invalid_command;
         out.instance = g.window_.choice_skill;
         UseSkill use{out.instance, out.instance->skill_id, answer.targets};
         if (answer.choice != Choice::accept) use.direction = answer.choice;

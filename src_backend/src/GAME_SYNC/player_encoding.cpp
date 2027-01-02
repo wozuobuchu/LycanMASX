@@ -33,9 +33,9 @@ namespace game_sync {
                     action["target"] = *offer.target;
                     action["helpers"] = seats(offer.helpers);
                 }
-                if (!offer.recipients.empty()) {
+                if (offer.recipients && !offer.recipients->empty()) {
                     action["min_targets"] = action["max_targets"] = 1;
-                    action["candidates"] = offer.recipients;
+                    action["candidates"] = *offer.recipients;
                 }
                 if (offer.skill) {
                     action.update(skill_action(*offer.skill));

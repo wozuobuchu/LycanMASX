@@ -19,6 +19,7 @@ namespace game_logic {
         --*claws->remaining_uses;
         auto gift = game.grant_skill(target, SkillId::shoot, SkillOrigin::granted, actor);
         gift->remaining_uses = std::uint16_t{1};
+        game.remember_acquisition(target, *gift);
         return SkillResult::applied;
     }
 } // namespace game_logic

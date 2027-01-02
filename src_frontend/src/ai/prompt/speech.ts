@@ -1,4 +1,3 @@
-import { defaultText, type Translate } from '../../i18n/index.ts';
 import type { PromptTranslate } from '../../i18n/prompts.ts';
 import type { RoleId } from '../../data/catalog.ts';
 import { object, type Action, type Board, type Fields } from '../../protocol/messages.ts';
@@ -9,7 +8,7 @@ import { toolPolicy } from '../tool-policy.ts';
 type Turn = {id:string; seat:number};
 
 // Walk only the contiguous public suffix. A vote, a previous PK round or another
-// day ends the search. A duel or delayed dawn can interrupt the same round.
+// day ends the search. A duel or a prevented explosion can interrupt the same round.
 function precedingTurns(board:Board, events:Fields[], firstWindow:string, phase:string) {
     const turns:Turn[] = [];
     const start = events.findIndex(e => e.event === 'window_opened' && e.window_id === firstWindow &&
@@ -22,14 +21,14 @@ function precedingTurns(board:Board, events:Fields[], firstWindow:string, phase:
         if (event.phase === phase && event.day === board.day && event.night === board.night && typeof event.speaker === 'number') {
             turns.push({id:String(event.window_id),seat:event.speaker});
         } else if (event.day !== board.day || event.night !== board.night ||
-            !['last_words','death_skill','badge_transfer','alchemy'].includes(String(event.phase))) {
+            !['last_words','death_skill','badge_transfer','alchemy','duel_pursuit','induced_explosion'].includes(String(event.phase))) {
             return {turns:turns.reverse(), knownStart:true};
         }
     }
     return {turns:turns.reverse(), knownStart:false};
 }
 
-function summarize(board:Board, phase:string, events:Fields[], turns:Turn[], prefixUnknown:boolean, historyGap:boolean, t:Translate) {
+function summarize(board:Board, phase:string, events:Fields[], turns:Turn[], prefixUnknown:boolean, historyGap:boolean, t:PromptTranslate) {
     const windows = turns.map(({id,seat}) => ({
         id, seat, spoke:false, complete:false,
     }));
@@ -51,7 +50,7 @@ function summarize(board:Board, phase:string, events:Fields[], turns:Turn[], pre
             if (window && window.seat === event.seat) window.spoke = true;
         }
     }
-    // With a truncated prefix the first visible speaker may already have spoken before the duel.
+    // With a truncated prefix the first visible speaker may have spoken before an interruption.
     if (prefixUnknown && windows.length) windows[0].complete = false;
     const prior = [...new Set(turns.map(w => w.seat))].map(seat => {
         const parts = windows.filter(w => w.seat === seat);
@@ -66,20 +65,27 @@ function summarize(board:Board, phase:string, events:Fields[], turns:Turn[], pre
 }
 
 /** Summarize the speaking round immediately preceding this ballot, even after speech state has cleared. */
-export function ballotProgress(board:Board, events:Fields[], historyGap:boolean, t = defaultText) {
+export function ballotProgress(board:Board, events:Fields[], historyGap:boolean, t:PromptTranslate) {
     const phase = board.phase === 'tie_vote' ? 'tie_speech' : board.phase === 'sheriff_vote' ? 'sheriff_speech' : 'day_speech';
     const {turns,knownStart} = precedingTurns(board,events,board.window_id,phase);
     if (!turns.length) return t('skipRecordsIncomplete');
-    const interrupted = !knownStart && board.configuration.deck.knight > 0 && (phase === 'day_speech' || board.vote?.kind === 'exile');
+    const interrupted = !knownStart && canResumeSpeech(board,phase);
     const {past,seats,spoken} = summarize(board,phase,events,turns,interrupted,historyGap || !knownStart,t);
     return (spoken.length ? t('alreadySpoke',{seats:seats(spoken)}) : '') + past;
 }
 
-function speechOrder(board:Board, speech:NonNullable<Board['speech']>, events:Fields[], historyGap:boolean, t = defaultText) {
+function canResumeSpeech(board:Board, phase:string) {
+    const {deck}=board.configuration;
+    // A night shield also covers campaign and sheriff runoff speeches.
+    if (deck.awakened_guard > 0) return true;
+    const exile = phase === 'day_speech' || (phase === 'tie_speech' && board.vote?.kind === 'exile');
+    return exile && (deck.knight > 0 || deck.awakened_knight > 0 || deck.awakened_white_wolf_king > 0);
+}
+
+function speechOrder(board:Board, speech:NonNullable<Board['speech']>, events:Fields[], historyGap:boolean, t:PromptTranslate) {
     const firstWindow = BigInt(board.window_id) - BigInt(speech.index);
-    const canResume = board.phase === 'day_speech' || (board.phase === 'tie_speech' && board.vote?.kind === 'exile');
-    const before = canResume ? precedingTurns(board,events,String(firstWindow),board.phase) : {turns:[], knownStart:true};
-    const prefixUnknown = !before.knownStart && board.configuration.deck.knight > 0;
+    const before = precedingTurns(board,events,String(firstWindow),board.phase);
+    const prefixUnknown = !before.knownStart && canResumeSpeech(board,board.phase);
     const order = [...new Set([...before.turns.map(w => w.seat), ...speech.order])];
     const index = order.indexOf(speech.current);
     const current = speech.order.slice(0,speech.index).map((seat,i) => ({

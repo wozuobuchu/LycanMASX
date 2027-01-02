@@ -217,6 +217,10 @@ namespace game_logic {
             if (now < now_) return;
             now_ = now;
             if (state_.status == GameStatus::running && window_.deadline && now >= *window_.deadline) {
+                // Automatic closure after loss of eligibility is not a timeout.
+                for (const auto& decision : window_.decisions)
+                    for (std::uint8_t i = 0; i < decision.actors.count; ++i)
+                        remember_decision(decision.actors.seats[i], {decision.id, Choice::none, {}});
                 run_until_waiting(FlowStep::close_window);
             }
         } catch (...) {

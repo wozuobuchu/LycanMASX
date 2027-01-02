@@ -309,7 +309,7 @@ test('a four-player room keeps its table route and publishes the bear result at 
     await host.getByText(/当前仍在房间/).waitFor();
     assert.equal(new URL(host.url()).hash,'#/table');
     assert.equal(await host.locator('.main-nav [aria-current="page"]').innerText(),'牌桌');
-    const roar = table.getByText(/听到了熊的咆哮/);
+    const roar = table.locator('.phase-strip').getByText(/听到了熊的咆哮/);
     for (let i=0; i<40; ++i) {
         const view = await readGameWindow(host);
         if (await roar.count()) break;
@@ -317,6 +317,12 @@ test('a four-player room keeps its table route and publishes the bear result at 
         await host.waitForFunction(id=>document.querySelector('.live-phase')?.dataset.window!==id,view.window);
     }
     await roar.waitFor();
+    for (const page of [host,pages[1]]) {
+        await openChat(page);
+        const announcement = page.locator('.chat-history li.judge').filter({hasText:/第 1 天.*听到了熊的咆哮/});
+        await announcement.waitFor();
+        assert.equal(await announcement.count(),1);
+    }
 });
 
 test('dark ballots announce the crow bonus without revealing the caster', {timeout:90000}, async t => {
@@ -397,8 +403,13 @@ test('awakened maiden privately inherits her departing idol and enters the pack'
     assert.equal(await inherited.isVisible(),false);
     await girl.locator('.table-fold summary').click();
     await inherited.waitFor();
+    const log = girl.locator('.table-fold ol li');
+    await log.filter({hasText:/为狼人，属于狼人阵营/}).waitFor();
+    await log.filter({hasText:/继承崇拜目标.*觉醒孤独少女，属于狼人阵营/}).waitFor();
+    await log.filter({hasText:'你获得了团队狼刀投票权'}).waitFor();
     const seer = seats[roles.indexOf('seer')];
     await seer.locator('.table-fold summary').click();
     assert.equal(await seer.getByText('查验所见身份　狼人',{exact:true}).count(),0);
+    assert.equal(await seer.locator('.table-fold ol li').filter({hasText:/继承崇拜目标|获得了团队狼刀投票权/}).count(),0);
     assert.equal(await seer.locator('[data-chat-tab="faction"]').count(),0);
 });

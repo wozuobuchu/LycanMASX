@@ -454,6 +454,7 @@ export class HostedSeat {
             case 'failures': return this.text('consecutiveFailures',{count:this.window.failures});
             case 'requests': return this.text('allCallsUsed',{count:MAX_WINDOW_REQUESTS});
             case 'handoff': return this.text('onlyHandoffLeft');
+            case 'noTargets': return this.text('noSkillTargets');
         }
     }
 

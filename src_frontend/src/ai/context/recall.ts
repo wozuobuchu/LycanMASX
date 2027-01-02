@@ -49,6 +49,7 @@ function matchingEvents(rows: Memory[], filters: RecallSearch, language:Language
         if (seat) {
             const n=Number(seat);
             return [event.seat,event.actor,event.speaker,event.target,event.paired_target,event.holder,event.previous].includes(n)
+                || event.kind === 'skill_acquired' && object(event.source) && event.source.seat === n
                 || [event.targets,event.seats,event.helpers].some(group=>Array.isArray(group) && group.includes(n))
                 || Array.isArray(event.votes) && event.votes.some(v=>object(v) && (v.seat===n || v.target===n));
         }

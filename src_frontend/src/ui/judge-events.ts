@@ -1,7 +1,8 @@
 import { localized, t } from '../i18n/ui.ts';
 import type { Glyph } from '../data/game-art';
+import { skillDecision } from '../data/skill-decisions.ts';
 import { roles, type RoleId } from './catalog.ts';
-import { isId, object, type Fields } from '../protocol/messages.ts';
+import { identifiesMerchantDonor, isId, object, type Fields } from '../protocol/messages.ts';
 import { periodOf, type Period } from '../protocol/period.ts';
 import { actions, choices, factions, outcomeNames, phaseNames, roleName, seatList, seatName, skillName, sourceName, voteTitle } from './game-labels.ts';
 
@@ -27,9 +28,11 @@ function cue(text: string, motion: Motion, glyph: Glyph, affected: number[] = []
 const phaseGlyphs: Record<string, Glyph> = {
     sheriff_signup:'signup', sheriff_vote:'vote', exile_vote:'vote', tie_vote:'vote', badge_transfer:'signup',
     night_actions:'night', night_resolution:'night', dawn:'day', dealing:'deck', death_skill:'out', speech_order:'speaking',
+    duel_pursuit:'awakened_duel', induced_explosion:'induce_explosion', dream_execution:'awakened_dream',
 };
 const skillEffects: Record<string, [Motion, Glyph]> = {
     duel:['duel','duel'], shoot:['shot','shoot'], awakened_shoot:['shot','awakened_shoot'],
+    awakened_duel:['duel','awakened_duel'],
     self_destruct:['burst','self_destruct'], self_destruct_attack:['burst','self_destruct_attack'],
     exile_immunity:['shield','protect'], awakened_exile_immunity:['shield','protect'], delay_elimination:['delay','clock'],
     restart_vote:['revote','restart_vote'], patrol:['sweep','patrol'], retaliate_against_voters:['return','retaliate_against_voters'],
@@ -57,12 +60,18 @@ const catalog: Record<string, Describe> = {
         return {...cue(text, speakers.length ? 'speech' : 'window', speakers.length ? 'speaking' : phaseGlyphs[phase] ?? 'judge', speakers), ...caption};
     },
     death: m => cue(t('seatEliminated', {seat:seat(m.seat)}), 'out', 'out', seats(m.seat)),
+    bear_result: m => cue(t('dayNumber', {day:m.day}) + ' · ' + t(m.roared ? 'bearRoared' : 'noRoar'), 'skill', 'day'),
+    explosion_invitation: m => cue(t('explosionInvited', {target:seat(m.target)}), 'skill', 'induce_explosion', seats(m.target)),
+    induced_explosion: m => cue(t('explosionAccepted', {actor:seat(m.actor), target:seat(m.target)}),
+        'burst', 'induce_explosion', seats(m.actor,m.target)),
     card_revealed(m) {
         const known = typeof m.role === 'string' && Object.hasOwn(roles, m.role);
         return {...cue(t('reveals', {seat:seat(m.seat), role:roleName(m.role)}), 'reveal', 'hand', seats(m.seat)),
             role: known ? m.role as RoleId : undefined};
     },
     public_skill_used(m) {
+        if (m.skill === 'awakened_charm')
+            return cue(seat(m.actor) + ' · ' + t('substitution', {skill:skillName(m.skill)}), 'shield', 'awakened_charm', seats(m.actor));
         const targets = Array.isArray(m.targets) ? seats(...m.targets) : [];
         const [motion, glyph] = Object.hasOwn(skillEffects, String(m.skill)) ? skillEffects[String(m.skill)] : ['skill', 'judge'] as const;
         const text = t('uses', {actor:seat(m.actor), skill:skillName(m.skill), targets:targets.length ? t('targetSuffix', {seats:listed(targets)}) : ''});
@@ -158,18 +167,59 @@ export function turnResult(phase: string, submitted: Fields[], acceptedKey?: str
     }
 }
 
+function decisionText(record: Fields, when: string) {
+    const {phase, choice} = record;
+    const answer = (title:string, label:string) =>
+        t(choice === 'timeout' ? 'decisionTimeoutRecord' : 'decisionRecord', {when, phase:title, choice:label});
+    if (phase === 'speech_order' && (choice === 'clockwise' || choice === 'counterclockwise' || choice === 'timeout'))
+        return answer(phaseNames[phase], choices[choice === 'timeout' ? 'clockwise' : choice]);
+    if (choice !== 'accept' && choice !== 'reject' && choice !== 'timeout') return t('newPrivateRecord');
+    if (phase === 'collaboration') {
+        const invite = t('teamInvite', {target:seatName(record.target), id:record.decision_id});
+        const reply = choice === 'timeout' ? t('noReplyInTime') : t(choice);
+        return when + [invite, t('invitedHelpers', {helpers:seatList(record.helpers)}), reply].join(' · ');
+    }
+    if (choice !== 'accept' && (phase === 'death_skill' || phase === 'before_exile' || phase === 'after_vote' || phase === 'alchemy'))
+        return answer(typeof record.skill === 'string' ? skillName(record.skill) : phaseNames[phase], t('pass'));
+    const decision = skillDecision(String(phase));
+    if (!decision) return t('newPrivateRecord');
+    const text = answer(t(decision.title), t(choice === 'accept' ? decision.accept : decision.reject));
+    return Array.isArray(record.targets) && record.targets.length ? text + ' · ' + t('target',{seats:seatList(record.targets)}) : text;
+}
+
 export function knowledgeText(record: Fields): string {
     const period = periodOf(record);
     const when = period ? (period.startsWith('night/') ? t('nightNumber', {night:record.night}) : t('dayNumber', {day:record.day})) + ' · ' : '';
     const target = seatName(record.target);
+    const faction = factions[String(record.faction)] ?? record.faction;
+    if (record.kind === 'dream_activity' && typeof record.acted === 'boolean')
+        return t(record.acted ? 'dreamActed' : 'dreamIdle',{when,target});
+    if (record.kind === 'converted') return t('joinedWolves',{when});
+    if (record.kind === 'team_vote_acquired') return when + t(record.lost_skills ? 'packVoteReplacedSkills' : 'packVoteAcquired');
+    if (record.kind === 'inheritance') return t('inheritedIdentity', {when, target, role:roleName(record.role), faction});
+    if (record.kind === 'skill_triggered' && record.skill === 'awakened_charm')
+        return when + t('substitution', {skill:skillName(record.skill)});
     if (record.kind === 'skill_received') return t('oneUseGift', {when, skill:skillName(record.skill)});
+    if (record.kind === 'skill_acquired' && object(record.source)) {
+        const source = record.source;
+        const origin = sourceName(source.origin);
+        const from = typeof source.seat === 'number' && !identifiesMerchantDonor(record)
+            ? t('skillSourceSeat', {seat:seatName(source.seat)}) : '';
+        return when + [t('acquiredSkill', {skill:skillName(record.skill)}), origin, from,
+            t(record.duration === 'night' ? 'nightOnly' : 'permanentSkill')].filter(Boolean).join(' · ');
+    }
+    if (record.kind === 'alchemy_wound')
+        return when + t('packTarget', {seats:record.target === null ? t('noHit') : target});
     if (record.kind === 'witch_wounds' && Array.isArray(record.targets))
         return when + (record.targets.length ? t('hit', {seats:seatList(record.targets)}) : t('noHit'));
-    if (record.kind === 'skill_choice') return t('skillRecord', {when, skill:skillChoiceText(record)});
+    if (record.kind === 'skill_choice') return t(record.automatic ? 'randomSkillChoice' : 'skillRecord', {when, skill:skillChoiceText(record)});
+    if (record.kind === 'decision_choice') return decisionText(record, when);
     if (record.kind === 'cooperative_poison_result')
         return t('jointPoisonOn', {when, target, result:record.approved ? t('approved') : t('denied')});
+    if (typeof record.role === 'string' && record.faction != null)
+        return t('knownRoleFaction', {when, target, role:roleName(record.role), faction});
     if (typeof record.role === 'string') return t('knownRole', {when, target, role:roleName(record.role)});
-    if (record.faction != null) return t('knownFaction', {when, target, faction:factions[String(record.faction)] ?? record.faction});
+    if (record.faction != null) return t('knownFaction', {when, target, faction});
     if (typeof record.paired_target === 'number' && typeof record.contains_wolf === 'boolean')
         return t('pairResult', {when, target, pair:seatName(record.paired_target), result:record.contains_wolf ? t('includeAWolf') : t('haveNoWolves')});
     return t('newPrivateRecord');
@@ -177,8 +227,17 @@ export function knowledgeText(record: Fields): string {
 
 export function privateKnowledge(event: Fields): Bulletin | undefined {
     // The action card acknowledges the choice. Keep it in private history without delaying the actual result.
-    if (event.event !== 'knowledge' || event.kind === 'skill_choice') return;
+    if (event.event !== 'knowledge' || event.kind === 'decision_choice') return;
+    if (event.kind === 'skill_choice')
+        return event.automatic ? cue(knowledgeText(event), 'knowledge', 'judge', Array.isArray(event.targets) ? seats(...event.targets) : []) : undefined;
+    if (event.kind === 'skill_acquired') return cue(knowledgeText(event), 'knowledge', 'hand');
+    if (event.kind === 'team_vote_acquired') return cue(knowledgeText(event), 'knowledge', 'wolf_attack');
+    if (event.kind === 'alchemy_wound') return cue(knowledgeText(event), 'knowledge', 'alchemical_antidote', seats(event.target));
+    if (event.kind === 'inheritance') return cue(knowledgeText(event), 'knowledge', 'choose_idol', seats(event.target));
+    if (event.kind === 'skill_triggered') return cue(knowledgeText(event), 'knowledge', 'awakened_charm');
     if (event.kind === 'skill_received') return cue(knowledgeText(event), 'knowledge', 'grant_skill');
+    if (event.kind === 'converted') return cue(knowledgeText(event), 'knowledge', 'convert_neighbor');
+    if (event.kind === 'dream_activity') return cue(knowledgeText(event), 'knowledge', 'awakened_dream', seats(event.target));
     const affected = seats(event.target, event.paired_target, ...(Array.isArray(event.targets) ? event.targets : []));
     const glyph = event.kind === 'witch_wounds' ? 'wolf_attack' :
         event.kind === 'cooperative_poison_result' ? 'cooperative_poison' : 'inspect_role';

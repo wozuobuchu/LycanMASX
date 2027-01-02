@@ -124,13 +124,27 @@ test('a new card, skill and preset need no additional frontend registration', ()
     assert.match(docs.rules, /主动查验/);
 });
 
+test('one skill can be offered at night, during speech and for an independent decision', () => {
+    const {rules,build} = sample();
+    rules.skills.watch.windows = ['day_speech','tie_speech','after_vote'];
+    const catalog = build();
+    assert.deepEqual(catalog.speechSkills,['watch']);
+    assert.deepEqual(catalog.times.watch.kinds,['night','speech','decision']);
+    assert.equal(catalog.skills.watch.trigger,'主动技能');
+    const sections = (...names) => names.map(name => '<!-- catalog:' + name + ' -->\n<!-- /catalog:' + name + ' -->').join('\n');
+    const docs = renderDocs(sections('roles','skills','presets'),sections('decks','roles','totals','skills'),rules,catalog);
+    assert.match(docs.rules, /夜间主动／发言主动／决策 · 查验、普通／PK 发言、投票后/);
+    assert.match(docs.rules, /共登记 1 个技能。1 个在夜间子窗主动使用，1 个在发言期间主动使用/);
+});
+
 test('catalog rejects malformed skill metadata and incompatible preset rules', () => {
-    for (const override of [{priority: undefined}, {uses: 0}, {randomTarget: 'false'}, {windows: ['day_speech']}]) {
+    for (const override of [{priority: undefined}, {uses: 0}, {randomTarget: 'false'}, {windows: ['day_speech','unknown']},
+        {windows: []}, {windows: ['day_speech','day_speech']}, {night:undefined}, {trigger:'night_start',windows:['day_speech']}]) {
         const {rules, build} = sample();
         Object.assign(rules.skills.watch, override);
         assert.throws(build, /skill (definition|window)/);
     }
-    for (const override of [{sheriff: 'false'}, {victory: undefined}, {sheriffBadgeExplosion: 'invalid'}]) {
+    for (const override of [{sheriff: 'false'}, {victory: undefined}, {sheriffBadgeExplosion: 'invalid'}, {witchSelfSave: undefined}, {witchSelfSave: 'first'}]) {
         const {rules, build} = sample();
         Object.assign(rules.presets.example, override);
         assert.throws(build, /preset rules.*example/);

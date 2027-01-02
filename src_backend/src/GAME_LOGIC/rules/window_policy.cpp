@@ -29,11 +29,14 @@ namespace game_logic {
             {Phase::last_words, {&A::speaking, F::finish_choice, WindowKind::speech}},
             {Phase::badge_transfer, {&A::needs_badge, F::finish_choice}},
             {Phase::finished, {}},
-            {Phase::speech_order, {&A::needs_direction, F::begin_day_speech}},
+            {Phase::speech_order, {&A::needs_personal_choice, F::begin_day_speech}},
             {Phase::collaboration, {&A::needs_collaboration, F::finish_collaborations}},
             {Phase::before_exile, {&A::needs_skill, F::finish_choice, WindowKind::skill}},
             {Phase::after_vote, {&A::needs_skill, F::finish_choice, WindowKind::skill}},
             {Phase::alchemy, {&A::needs_skill, F::finish_choice, WindowKind::skill}},
+            {Phase::duel_pursuit, {&A::needs_personal_choice, F::finish_choice}},
+            {Phase::induced_explosion, {&A::needs_personal_choice, F::finish_choice}},
+            {Phase::dream_execution, {&A::needs_personal_choice, F::finish_choice}},
         };
         static_assert(std::size(WINDOWS) == static_cast<std::size_t>(Phase::SIZE));
         static_assert([] {
@@ -70,10 +73,15 @@ namespace game_logic {
         return false;
     }
     bool ActionRules::needs_skill(SeatId actor) const {
-        return g.window_.choice_actor == actor && g.window_.choice_skill && skill_options(actor, g.window_.choice_skill).has_value();
+        return g.window_.choice_actor == actor && g.owns_skill(actor, g.window_.choice_skill) && skill_options(actor, g.window_.choice_skill).has_value();
     }
     bool ActionRules::needs_badge(SeatId actor) const { return g.window_.choice_actor == actor && !g.living(true).empty(); }
-    bool ActionRules::needs_direction(SeatId actor) const { return g.window_.choice_actor == actor; }
+    bool ActionRules::needs_personal_choice(SeatId actor) const {
+        // Only the server knows which sleeper an exchange selected. Keep the activity report even if the choice lapses.
+        if (g.phase() == Phase::dream_execution && (g.night_.dreams.empty() || !g.alive(g.night_.dreams.front().target))) return false;
+        // A departure can hand the pack vote to the chooser and revoke the pending power.
+        return g.window_.choice_actor == actor && (!g.window_.choice_skill || g.owns_skill(actor, g.window_.choice_skill));
+    }
     bool ActionRules::needs_ballot(SeatId actor) const {
         std::size_t index{};
         return g.day_.voting && g.day_.voting->candidates.count && ballot(actor, index) == CommandError::none;

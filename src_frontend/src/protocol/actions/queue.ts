@@ -2,7 +2,7 @@ import type { GameClient } from '../client.ts';
 import type { HistoryEntry } from '../history.ts';
 import { GameError, isId, localId, UINT64_MAX, type Action, type Fields, type Pair, type Reply } from '../messages.ts';
 import { sameStep, isInvalidated, type Intent, type ReceiptState, type LateReceipt, type LateUpdate, type StepRef, type Update } from './types.ts';
-import { actionKey, canInterruptSpeech, isLastSequence, passWouldForfeitSkill, type PassScope } from './rules.ts';
+import { actionKey, isSpeechSkill, isLastSequence, passWouldForfeitSkill, type PassScope } from './rules.ts';
 import { matchesChat, sameGame, sameWindow, sequenceUnused } from './evidence.ts';
 import { ActionDelivery, deliveryError, isInterrupted, isTransient, type Probe } from './delivery.ts';
 import { deadlineResult, observationPlan, verificationPlan } from './reconciliation.ts';
@@ -379,7 +379,8 @@ export class ActionQueue {
                 intent.attempts++;
             }
             this.observeSequence(pair,intent.sequence);
-            if (canInterruptSpeech(intent.action) && intent.knowledgeBefore === undefined && sequenceUnused(intent,previous))
+            if ((intent.action.action === 'decision' || isSpeechSkill(intent.action,pair.room.current_game?.phase)) &&
+                intent.knowledgeBefore === undefined && sequenceUnused(intent,previous))
                 intent.knowledgeBefore = hand.knowledge?.length;
         }
         this.remember(intent);

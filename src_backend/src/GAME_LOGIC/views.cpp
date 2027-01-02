@@ -80,7 +80,7 @@ namespace game_logic {
         }
         if (status() != GameStatus::running) return view;
         view.menu = ActionRules(*this).menu(actor);
-        if (night_.team_knife_settled && election_eligible(actor) && skill_ready(actor, SkillId::alchemical_antidote, true)) {
+        if (sees_team_knife(actor)) {
             view.sees_knife = true;
             view.knife = night_.wolf_target;
         }

@@ -9,7 +9,7 @@ namespace game_logic {
             auto& victim = roster[death.seat];
             victim.alive = false;
             for (auto& heir : roster)
-                if (heir.alive && heir.inherits && heir.idol == death.seat)
+                if (heir.alive && heir.inherits && !heir.converted && heir.idol == death.seat)
                     heir.allegiance = inherited_allegiance(victim.allegiance, death.cause);
         }
 
@@ -47,7 +47,7 @@ namespace game_logic {
         const VictorySeat& personal_target(std::span<const VictorySeat> roster, SeatId seat) {
             std::bitset<MAX_PLAYERS> seen;
             auto current = seat;
-            while (!roster[current].inherits && roster[current].idol) {
+            while (!roster[current].inherits && !roster[current].converted && roster[current].idol) {
                 if (seen.test(current)) return roster[seat];
                 seen.set(current);
                 current = *roster[current].idol;
@@ -56,7 +56,7 @@ namespace game_logic {
             return roster[current];
         }
 
-        VictoryResult personal_results(std::span<const VictorySeat> roster, FactionId winner, std::uint64_t order) {
+        VictoryResult personal_results(std::span<const VictorySeat> roster, FactionId winner, std::optional<std::uint64_t> order) {
             VictoryResult result;
             result.winner = winner;
             result.decisive_death_order = order;
@@ -70,7 +70,7 @@ namespace game_logic {
         }
     } // namespace
 
-    std::optional<VictoryResult> judge_victory(const VictoryRules& rules, const VictorySnapshot& before, std::span<const DeathRecord> deaths) {
+    std::optional<VictoryResult> judge_victory(const VictoryRules& rules, const VictorySnapshot& before, std::span<const DeathRecord> deaths, VictoryTiming timing) {
         if (before.count > MAX_PLAYERS) throw std::logic_error("Invalid victory roster");
         auto seats = before.seats;
         const std::span roster{seats.data(), before.count};
@@ -79,9 +79,15 @@ namespace game_logic {
             if (record.order <= previous_order) throw std::logic_error("Unordered deaths");
             previous_order = record.order;
             apply_death(roster, record.death);
+            if (timing == VictoryTiming::after_conversion) continue;
             const auto winner = ordinary_winner(rules, roster);
             if (winner != UNASSIGNED_FACTION)
                 return personal_results(roster, intercept(rules, roster, winner), record.order);
+        }
+        if (timing == VictoryTiming::after_conversion) {
+            const auto winner = ordinary_winner(rules, roster);
+            if (winner != UNASSIGNED_FACTION)
+                return personal_results(roster, intercept(rules, roster, winner), {});
         }
         return {};
     }

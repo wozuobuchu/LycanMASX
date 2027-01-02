@@ -52,6 +52,9 @@ namespace game_logic {
         std::optional<Continuation> interrupt;
         Explosion explosion = Explosion::none;
         bool disable_death_skills = false;
+        bool reveal_actor = true;
+        bool pursue = false;
+        std::optional<SeatId> invite_explosion;
     };
 
     // Keep the accepted invocation and its cost until any prerequisite passives finish.

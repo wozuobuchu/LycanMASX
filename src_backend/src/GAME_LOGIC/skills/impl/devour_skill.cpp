@@ -27,6 +27,7 @@ namespace game_logic {
             borrowed->borrowed_from = original;
             original->suppressed = true;
             owner.skills.push_back(std::move(borrowed));
+            game.remember_acquisition(actor, *owner.skills.back());
             borrowed_any = true;
         }
         if (game.player(target).dealt_role == RoleId::light_count) game.add_damage(actor, actor, DeathCause::backlash, id);

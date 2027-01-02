@@ -6,16 +6,44 @@ namespace game_logic {
     namespace {
         constexpr int MAX_WOLVES_FOR_RAVEN_CLAW = 2;
         constexpr bool living_wolf(const PlayerState& player) noexcept {
-            return player.faction == WOLF_FACTION && player.life != LifeState::eliminated && player.availability != Availability::removed;
+            return player.faction == WOLF_FACTION && player.in_play();
         }
     } // namespace
-    bool Game::wolf_attack_enabled(const PlayerState& actor) const {
+    bool Game::has_team_vote(const PlayerState& actor) const {
         if (!living_wolf(actor)) return false;
+        if (actor.converted && !actor.inherited_team_vote) return false;
         const auto attack = role_definition(actor.current_role).attack;
-        if (attack == PackAttack::raven) return night_.raven_unlocked;
-        return attack != PackAttack::last_wolf || std::ranges::none_of(state_.players, [&](const auto& other) {
-                   return other.player_id != actor.player_id && living_wolf(other);
-               });
+        if (attack == PackAttack::raven && !persistent_.raven_unlocked) return false;
+        if (attack == PackAttack::successor && !actor.inherited_team_vote) return false;
+        return std::ranges::any_of(actor.skills, [](const auto& skill) {
+            return is_team_vote(skill->skill_id) && !skill->effect_spent && skill->remaining_uses != 0;
+        });
+    }
+    void Game::transfer_team_vote() {
+        // Decide once for the entire cohort. A newly entitled seat must not block its peers.
+        if (std::ranges::any_of(state_.players, [&](const auto& actor) { return has_team_vote(actor); })) return;
+        for (const auto& [seat, id] : seats_) {
+            auto& actor = player(seat);
+            if (!living_wolf(actor) || actor.inherited_team_vote) continue;
+            if (!actor.converted && role_definition(actor.current_role).attack != PackAttack::successor) continue;
+            actor.inherited_team_vote = true;
+            if (actor.converted) {
+                night_.intents.erase(seat);
+                night_.pending_copies.erase(seat);
+                actor.idol.reset();
+                return_loans(actor);
+                actor.skills.clear();
+                grant_skill(seat, SkillId::wolf_attack, SkillOrigin::role, {});
+            }
+            learn(seat, window(), TeamVoteAcquired{actor.converted});
+        }
+    }
+    bool Game::team_vote_open() const {
+        return state_.phase.night != 1 || definition_.game_template.rules.first_night_attacks;
+    }
+    bool Game::team_attack_allowed() const {
+        // Temporary blocks affect the team attack independently of personal knife eligibility.
+        return team_vote_open() && !night_.wolf_pack_feared && !night_.team_attack_weakened && night_.disrupted_wolves.empty();
     }
     bool Game::owns_skill(SeatId actor, const std::shared_ptr<SkillState>& skill) const {
         const auto& skills = player(actor).skills;
@@ -35,7 +63,7 @@ namespace game_logic {
         if (used >= definition.max_uses_per_window) return false;
         if (skill->disabled_from_night && state_.phase.night >= *skill->disabled_from_night) return false;
         if (skill->enabled_from_night && state_.phase.night < *skill->enabled_from_night) return false;
-        if (at_night && night_.suppressed.contains(actor)) return false;
+        if (at_night && night_.suppressed.contains(actor) && definition.history != HistoryPolicy::team_vote) return false;
         return !definition.ready || definition.ready(*this, actor, *skill);
     }
     bool Game::has_ability(SeatId actor, SkillId id) const {
@@ -60,14 +88,20 @@ namespace game_logic {
     }
     void Game::update_wolf_knowledge() {
         std::vector<SeatId> wolves;
-        for (auto seat : living())
-            if (player(seat).faction == WOLF_FACTION) wolves.push_back(seat);
+        std::size_t meeting_count = 0;
+        for (auto seat : living()) {
+            const auto& participant = player(seat);
+            if (participant.faction != WOLF_FACTION) continue;
+            // Converted wolves count toward the raven threshold but never appear in recognition lists.
+            ++meeting_count;
+            if (!participant.converted) wolves.push_back(seat);
+        }
         const auto& schedule = rule_index_.night;
         const bool before_first_fear = state_.phase.night == 1 && schedule.contains(NightStep::fear) && night_.index <= schedule[NightStep::fear];
         for (const auto& [seat, identity] : seats_) {
             (void)identity;
             auto& actor = player(seat);
-            if (actor.faction != WOLF_FACTION) continue;
+            if (actor.faction != WOLF_FACTION || actor.converted) continue;
             const auto& role = role_definition(actor.current_role);
             if (role.recognition == Recognition::all)
                 for (auto other : wolves)
@@ -78,7 +112,7 @@ namespace game_logic {
                 if (!others.empty()) actor.known_wolves.remember(others[std::uniform_int_distribution<std::size_t>{0, others.size() - 1}(random_)]);
             }
             // Recognition uses the wolves present at the meeting; raven attacks use the night-opening count.
-            if (role.recognition == Recognition::meeting && (role.attack != PackAttack::raven || wolves.size() <= MAX_WOLVES_FOR_RAVEN_CLAW) && !before_first_fear)
+            if (role.recognition == Recognition::meeting && (role.attack != PackAttack::raven || meeting_count <= MAX_WOLVES_FOR_RAVEN_CLAW) && !before_first_fear)
                 for (auto other : wolves) {
                     const auto target = player(other).current_role;
                     if (other != seat && !role_definition(target).hidden_from_pack) actor.known_wolves.remember(other);
@@ -87,7 +121,8 @@ namespace game_logic {
     }
     void Game::prepare_night() {
         // Raven claws use the opening count even if a wolf leaves before the attack windows.
-        night_.raven_unlocked = std::ranges::count_if(state_.players, living_wolf) <= MAX_WOLVES_FOR_RAVEN_CLAW;
+        const bool previously_unlocked = persistent_.raven_unlocked;
+        persistent_.raven_unlocked = std::ranges::count_if(state_.players, living_wolf) <= MAX_WOLVES_FOR_RAVEN_CLAW;
         std::erase_if(persistent_.links, [&](const auto& link) { return link.expires_night < state_.phase.night; });
         for (const auto& [seat, identity] : seats_) {
             (void)identity;
@@ -95,7 +130,10 @@ namespace game_logic {
             if (actor.life != LifeState::eliminated) actor.death_skills_disabled = false;
             std::erase_if(actor.skills, [&](const auto& skill) { return skill->expires_after_night && *skill->expires_after_night < state_.phase.night; });
             if (persistent_.sealed_night == state_.phase.night && actor.faction == GOOD_FACTION) night_.suppressed.insert(seat);
+            if (!previously_unlocked && role_definition(actor.current_role).attack == PackAttack::raven && has_team_vote(actor))
+                learn(seat, window(), TeamVoteAcquired{false});
         }
+        transfer_team_vote();
         update_wolf_knowledge();
         for (auto seat : living())
             invoke_passive(seat, SkillTrigger::night_start, true);

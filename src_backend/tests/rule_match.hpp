@@ -48,6 +48,21 @@ namespace rule_test {
             std::erase_if(entries, [](const auto& entry) { return entry.contains("kind"); });
             return reports;
         }
+        // Verify both the live private stream and the owner's reconnect snapshot.
+        Json reports(SeatId seat, std::string_view kind) {
+            auto reports = self(seat).at("knowledge");
+            std::erase_if(reports.get_ref<Json::array_t&>(), [&](const auto& entry) { return entry.value("kind", "") != kind; });
+            auto live = Json::array();
+            for (const auto& event : game->pending_events()) {
+                if (!std::holds_alternative<Learned>(event) || event_owner(event) != seats.at(seat)) continue;
+                auto entry = Projection::encode(event);
+                if (entry.value("kind", "") != kind) continue;
+                entry.erase("event");
+                live.push_back(std::move(entry));
+            }
+            if (live != reports) throw std::runtime_error("private report stream differs from owner history");
+            return reports;
+        }
         SeatId who(std::string name, unsigned index = 0) {
             for (auto [s, id] : seats)
                 if (self(s).at("role") == name && index-- == 0) return s;
